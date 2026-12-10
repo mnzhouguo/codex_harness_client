@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Markdown WYSIWYG</title>
+    <link rel="stylesheet" href="dist/index.css" />
+    <style>
+      /* studio-editorial-paper + single-editor-scroll */
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #FFFFFF;
+        overflow: hidden;
+      }
+      #vditor,
+      .vditor {
+        height: 100%;
+        border: none !important;
+        box-sizing: border-box;
+      }
+      .vditor {
+        --border-color: transparent;
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        overflow: hidden !important;
+      }
+      .vditor-toolbar,
+      .vditor-toolbar--hide {
+        display: none !important;
+        height: 0 !important;
+        overflow: hidden !important;
+        border: none !important;
+        padding: 0 !important;
+      }
+      .vditor-content {
+        flex: 1 1 auto;
+        min-height: 0 !important;
+        overflow: hidden !important;
+      }
+      .vditor-wysiwyg {
+        height: 100%;
+        min-height: 0 !important;
+        overflow: hidden !important;
+        background: #FFFFFF !important;
+      }
+      .vditor-wysiwyg,
+      .vditor-reset {
+        color: #111827 !important;
+        font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif !important;
+        font-size: 15.5px !important;
+        line-height: 1.72 !important;
+        letter-spacing: -0.008em !important;
+      }
+      .vditor-wysiwyg h1,
+      .vditor-reset h1 {
+        font-size: 27px !important;
+        font-weight: 700 !important;
+        letter-spacing: -0.03em !important;
+        line-height: 1.28 !important;
+        margin: 1.15em 0 0.55em !important;
+        padding-bottom: 0.32em !important;
+        border-bottom: 1px solid #EAECF0 !important;
+        color: #111827 !important;
+      }
+      .vditor-wysiwyg h2,
+      .vditor-reset h2 {
+        font-size: 21px !important;
+        font-weight: 600 !important;
+        letter-spacing: -0.02em !important;
+        line-height: 1.32 !important;
+        margin: 1.15em 0 0.45em !important;
+        color: #111827 !important;
+      }
+      .vditor-wysiwyg h3,
+      .vditor-reset h3 {
+        font-size: 17.5px !important;
+        font-weight: 600 !important;
+        letter-spacing: -0.015em !important;
+        margin: 1em 0 0.35em !important;
+        color: #111827 !important;
+      }
+      .vditor-wysiwyg h4,
+      .vditor-wysiwyg h5,
+      .vditor-wysiwyg h6,
+      .vditor-reset h4,
+      .vditor-reset h5,
+      .vditor-reset h6 {
+        font-size: 15px !important;
+        font-weight: 600 !important;
+        letter-spacing: -0.01em !important;
+        margin: 0.9em 0 0.3em !important;
+        color: #344054 !important;
+      }
+      .vditor-wysiwyg p,
+      .vditor-reset p {
+        margin: 0.6em 0 !important;
+        color: #1F2937 !important;
+      }
+      .vditor-wysiwyg ul,
+      .vditor-wysiwyg ol,
+      .vditor-reset ul,
+      .vditor-reset ol {
+        padding-left: 1.45em !important;
+        margin: 0.6em 0 !important;
+      }
+      .vditor-wysiwyg li,
+      .vditor-reset li {
+        margin: 0.25em 0 !important;
+      }
+      .vditor-wysiwyg hr,
+      .vditor-reset hr {
+        border: none !important;
+        border-top: 1px solid #E4E7EC !important;
+        margin: 1.6em 0 !important;
+      }
+      .vditor-wysiwyg a,
+      .vditor-reset a {
+        color: #2457C5 !important;
+        text-decoration: none !important;
+        border-bottom: 1px solid rgba(36, 87, 197, 0.28);
+      }
+      .vditor-wysiwyg a:hover,
+      .vditor-reset a:hover {
+        border-bottom-color: #2457C5;
+      }
+      .vditor-wysiwyg blockquote,
+      .vditor-reset blockquote {
+        border-left: 3px solid #2457C5 !important;
+        background: #F8FAFC !important;
+        border-radius: 0 8px 8px 0 !important;
+        color: #475467 !important;
+        padding: 10px 16px !important;
+        margin: 0.9em 0 !important;
+      }
+      .vditor-wysiwyg code,
+      .vditor-reset code {
+        background: #F3F5F8 !important;
+        color: #1E293B !important;
+        border: 1px solid #E4E7EC !important;
+        border-radius: 5px !important;
+        padding: 0.1em 0.38em !important;
+        font-family: "Cascadia Code", "Consolas", monospace !important;
+        font-size: 0.88em !important;
+      }
+      .vditor-wysiwyg pre:not(.vditor-reset),
+      .vditor-reset pre:not(.vditor-reset) {
+        background: #F6F8FA !important;
+        border: 1px solid #E4E7EC !important;
+        border-radius: 8px !important;
+        padding: 14px 16px !important;
+        margin: 1em 0 !important;
+      }
+      .vditor-wysiwyg pre:not(.vditor-reset) code,
+      .vditor-reset pre:not(.vditor-reset) code {
+        background: transparent !important;
+        border: none !important;
+        padding: 0 !important;
+      }
+      .vditor-wysiwyg table,
+      .vditor-reset table {
+        width: 100% !important;
+        border-collapse: collapse !important;
+        margin: 1em 0 !important;
+        font-size: 14px !important;
+      }
+      .vditor-wysiwyg th,
+      .vditor-wysiwyg td,
+      .vditor-reset th,
+      .vditor-reset td {
+        border: 1px solid #E4E7EC !important;
+        padding: 8px 12px !important;
+      }
+      .vditor-wysiwyg th,
+      .vditor-reset th {
+        background: #F8FAFC !important;
+        font-weight: 600 !important;
+        color: #111827 !important;
+      }
+      .vditor-wysiwyg pre.vditor-reset {
+        height: 100% !important;
+        max-height: 100% !important;
+        overflow: auto !important;
+        overflow-x: hidden !important;
+        padding: 36px max(40px, calc((100% - 760px) / 2)) 96px !important;
+        box-sizing: border-box !important;
+        background: #FFFFFF !important;
+        scrollbar-width: thin;
+        scrollbar-color: rgba(71, 84, 103, 0.28) transparent;
+      }
+      .vditor-wysiwyg pre.vditor-reset::-webkit-scrollbar {
+        width: 8px;
+      }
+      .vditor-wysiwyg pre.vditor-reset::-webkit-scrollbar-track {
+        background: transparent;
+      }
+      .vditor-wysiwyg pre.vditor-reset::-webkit-scrollbar-thumb {
+        background: rgba(71, 84, 103, 0.28);
+        border-radius: 8px;
+        border: 2px solid transparent;
+        background-clip: content-box;
+      }
+      .vditor-wysiwyg pre.vditor-reset::-webkit-scrollbar-button {
+        display: none;
+        height: 0;
+        width: 0;
+      }
+      /* hide-block-chrome: 去掉块操作浮条与标题/代码块 gutter 标识 */
+      .vditor-wysiwyg .vditor-panel {
+        display: none !important;
+      }
+      .vditor-wysiwyg > .vditor-reset > h1:before,
+      .vditor-wysiwyg > .vditor-reset > h2:before,
+      .vditor-wysiwyg > .vditor-reset > h3:before,
+      .vditor-wysiwyg > .vditor-reset > h4:before,
+      .vditor-wysiwyg > .vditor-reset > h5:before,
+      .vditor-wysiwyg > .vditor-reset > h6:before,
+      .vditor-wysiwyg div.vditor-wysiwyg__block:before,
+      .vditor-wysiwyg div[data-type="link-ref-defs-block"]:before,
+      .vditor-wysiwyg div[data-type="footnotes-block"]:before,
+      .vditor-wysiwyg .vditor-toc:before {
+        content: none !important;
+        display: none !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="vditor"></div>
+    <script src="dist/index.min.js"></script>
+    <script>
+      function post(type, payload) {
+        var message = JSON.stringify(Object.assign({ type: type }, payload || {}));
+        try {
+          if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) {
+            window.chrome.webview.postMessage(message);
+            return;
+          }
+        } catch (_) {}
+      }
+
+      function headingAtOffset(md, offset) {
+        var before = md.slice(0, Math.max(0, Math.min(offset, md.length)));
+        var lines = before.split(/\n/);
+        for (var i = lines.length - 1; i >= 0; i--) {
+          var m = /^(#{1,6})\s+(.+)$/.exec(lines[i]);
+          if (m) return { level: m[1].length, title: m[2].trim() };
+        }
+        return null;
+      }
+
+      var suppress = false;
+      var vditor = new Vditor("vditor", {
+        mode: "wysiwyg",
+        cdn: "https://md.local",
+        height: "100%",
+        placeholder: "开始书写…",
+        cache: { enable: false },
+        // 格式工具由 Flutter 顶栏驱动；此处只保留所见即所得正文区。
+        toolbar: [],
+        toolbarConfig: { hide: true, pin: false },
+        preview: { hljs: { enable: false }, math: { enable: false } },
+        after: function () {
+          var content = document.querySelector(".vditor-content");
+          var wysiwyg = document.querySelector(".vditor-wysiwyg");
+          var reset = document.querySelector(".vditor-wysiwyg pre.vditor-reset");
+          if (content) {
+            content.style.overflow = "hidden";
+            content.style.minHeight = "0";
+          }
+          if (wysiwyg) {
+            wysiwyg.style.overflow = "hidden";
+            wysiwyg.style.minHeight = "0";
+            wysiwyg.style.height = "100%";
+          }
+          if (reset) {
+            reset.style.overflow = "auto";
+            reset.style.height = "100%";
+            reset.style.maxHeight = "100%";
+          }
+
+          function emitChange() {
+            post("change", {
+              text: vditor.getValue(),
+              offset: 0,
+              canUndo: true,
+              canRedo: true,
+            });
+          }
+
+          function runFormat(cmd, value) {
+            vditor.focus();
+            document.execCommand(cmd, false, value);
+            emitChange();
+          }
+
+          window.mdEditor = {
+            getText: function () {
+              return vditor.getValue();
+            },
+            setText: function (text) {
+              var next = text == null ? "" : String(text);
+              if (vditor.getValue() === next) return;
+              suppress = true;
+              vditor.setValue(next);
+              suppress = false;
+            },
+            jumpTo: function (offset) {
+              var md = vditor.getValue();
+              var heading = headingAtOffset(md, offset | 0);
+              var root = document.querySelector(".vditor-wysiwyg pre.vditor-reset");
+              if (!root) return;
+              if (!heading) {
+                root.scrollTop = 0;
+                return;
+              }
+              var nodes = root.querySelectorAll("h1,h2,h3,h4,h5,h6");
+              for (var i = 0; i < nodes.length; i++) {
+                var el = nodes[i];
+                var level = parseInt(el.tagName.substring(1), 10);
+                if (level === heading.level && (el.textContent || "").trim() === heading.title) {
+                  var top = el.offsetTop - 24;
+                  root.scrollTop = top > 0 ? top : 0;
+                  break;
+                }
+              }
+            },
+            focus: function () {
+              vditor.focus();
+            },
+            undo: function () {
+              runFormat("undo");
+            },
+            redo: function () {
+              runFormat("redo");
+            },
+            bold: function () {
+              runFormat("bold");
+            },
+            italic: function () {
+              runFormat("italic");
+            },
+            unorderedList: function () {
+              runFormat("insertUnorderedList");
+            },
+            orderedList: function () {
+              runFormat("insertOrderedList");
+            },
+            link: function () {
+              var url = window.prompt("链接地址", "https://");
+              if (!url) return;
+              runFormat("createLink", url);
+            },
+            image: function () {
+              vditor.insertValue("![说明](path)");
+              emitChange();
+            },
+            table: function () {
+              vditor.insertValue("\n| 列1 | 列2 |\n| --- | --- |\n|  |  |\n");
+              emitChange();
+            },
+            horizontalRule: function () {
+              vditor.insertValue("\n\n---\n\n");
+              emitChange();
+            },
+            heading: function (level) {
+              var n = Math.max(1, Math.min(level | 0, 6));
+              runFormat("formatBlock", "H" + n);
+            },
+            blockquote: function () {
+              runFormat("formatBlock", "BLOCKQUOTE");
+            },
+            fencedCode: function () {
+              vditor.insertValue("\n```\n\n```\n");
+              emitChange();
+            },
+          };
+          post("ready", {
+            text: vditor.getValue(),
+            offset: 0,
+            canUndo: false,
+            canRedo: false,
+          });
+        },
+        input: function (value) {
+          if (suppress) return;
+          post("change", {
+            text: value,
+            offset: 0,
+            canUndo: true,
+            canRedo: false,
+          });
+        },
+      });
+    </script>
+  </body>
+</html>

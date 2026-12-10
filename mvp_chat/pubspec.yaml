@@ -1,0 +1,38 @@
+name: mvp_chat
+description: 企业 AI 空间端侧 — 知识库 + Markdown + 对话
+publish_to: "none"
+version: 0.2.0+1
+
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+
+dependencies:
+  cupertino_icons: ^1.0.8
+  ffi: ^2.1.3
+  file_picker: ^13.4.1
+  flutter:
+    sdk: flutter
+  flutter_markdown_plus: ^1.0.12
+  path: ^1.9.0
+  shared_preferences: ^2.3.3
+  # Windows WebView2 承载离线 Vditor 所见即所得 Markdown
+  webview_windows: 0.4.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/md_wysiwyg/
+    - assets/md_wysiwyg/dist/
+    - assets/md_wysiwyg/dist/css/
+    - assets/md_wysiwyg/dist/css/content-theme/
+    - assets/md_wysiwyg/dist/images/
+    - assets/md_wysiwyg/dist/images/emoji/
+    - assets/md_wysiwyg/dist/js/
+    - assets/md_wysiwyg/dist/js/i18n/
+    - assets/md_wysiwyg/dist/js/icons/
+    - assets/md_wysiwyg/dist/js/lute/

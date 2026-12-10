@@ -1,0 +1,18 @@
+# 二次开发 CODEX_HOME —— 与官方 %USERPROFILE%\.codex 隔离
+# CLI / app-server 本身不需要 OpenAI 登录；不要放 auth.json。
+# 使用与 NAR 相同的网关：启动前设置 NAR_API_KEY（或在 shell 中 export）。
+
+model = "glm-5.3-flash"
+model_provider = "talkweb"
+
+[model_providers.talkweb]
+name = "Talkweb Gateway"
+base_url = "https://llm.talkweb.com.cn/v1"
+env_key = "NAR_API_KEY"
+wire_api = "responses"
+
+[projects.'d:\code\codex_harness']
+trust_level = "trusted"
+
+[projects.'d:\code\codex_harness_client']
+trust_level = "trusted"

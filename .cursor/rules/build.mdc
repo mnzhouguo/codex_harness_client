@@ -1,0 +1,11 @@
+---
+description: Building, linking or packaging the Flutter client.
+globs: "**/pubspec.yaml,mvp_chat/windows/**"
+alwaysApply: false
+---
+
+- 使用 Flutter 官方 Windows 构建链路。
+- 修改依赖后执行 `flutter pub get`。
+- 修改构建或原生库路径后，必须重新编译并检查结果。
+- NAR 共享库路径不得硬编码进业务逻辑的死路径作为唯一方式；允许开发默认值，但设置页可配置。
+- 不得隐瞒编译错误或未经验证声称构建成功。
