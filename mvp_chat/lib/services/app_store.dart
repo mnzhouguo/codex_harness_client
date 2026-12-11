@@ -344,6 +344,43 @@ class AppStore extends ChangeNotifier {
     await refreshFileTree();
   }
 
+  Future<void> updateKnowledgeBase({
+    required String id,
+    required String name,
+    required String rootPath,
+  }) async {
+    KnowledgeBase? target;
+    for (final k in knowledgeBases) {
+      if (k.id == id) {
+        target = k;
+        break;
+      }
+    }
+    if (target == null) {
+      throw StateError('知识库不存在');
+    }
+    var path = rootPath.trim();
+    while (path.length > 3 && (path.endsWith('\\') || path.endsWith('/'))) {
+      path = path.substring(0, path.length - 1);
+    }
+    final pathChanged = target.rootPath != path;
+    target.name = name.trim();
+    target.rootPath = path;
+    if (pathChanged && activeKbId == id) {
+      if (editorDirty && openFilePath != null) {
+        await saveOpenFile();
+      }
+      openFilePath = null;
+      editorText = '';
+      editorDirty = false;
+    }
+    notifyListeners();
+    await save();
+    if (activeKbId == id) {
+      await refreshFileTree();
+    }
+  }
+
   Future<void> removeKnowledgeBase(String id) async {
     knowledgeBases.removeWhere((k) => k.id == id);
     if (activeKbId == id) {
@@ -495,8 +532,8 @@ class AppStore extends ChangeNotifier {
     final kb = activeKb;
     if (kb != null) {
       kbLabel =
-          '知识库「${kb.name}」为只读参考资料，路径：${kb.rootPath}。'
-          '工程可写目录：${workDirectory.trim().isEmpty ? "（未配置）" : workDirectory.trim()}。';
+          '知识库「${kb.name}」，路径：${kb.rootPath}。'
+          '工程可写目录：${workDirectory.trim().isEmpty ? "（未配置）" : workDirectory.trim()}。'
     }
 
     String? openDoc;
