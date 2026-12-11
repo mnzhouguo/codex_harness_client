@@ -1,3 +1,16 @@
+/// 将 `00_系统索引` / `1_行业层.md` 收成可读标题，仅影响展示。
+String kbDisplayName(String raw) {
+  var name = raw.trim();
+  if (name.toLowerCase().endsWith('.md')) {
+    name = name.substring(0, name.length - 3);
+  } else if (name.toLowerCase().endsWith('.markdown')) {
+    name = name.substring(0, name.length - 9);
+  }
+  final prefixed = RegExp(r'^(\d+)[_\-\.\s]+(.+)$').firstMatch(name);
+  if (prefixed != null) return prefixed.group(2)!.trim();
+  return name;
+}
+
 class KnowledgeBase {
   KnowledgeBase({
     required this.id,

@@ -1,0 +1,1555 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>企业轻办公 · 工作台原型</title>
+    <link rel="stylesheet" href="../mvp_chat/assets/md_wysiwyg/dist/index.css">
+    <style>
+      :root {
+        --ink: #18243a;
+        --muted: #626f83;
+        --line: #dfe5ee;
+        --blue: #2859c4;
+        --pale: #eaf0fe;
+        --rail: #f6f7fa;
+        font:
+          14px/1.5 "Segoe UI",
+          "Microsoft YaHei UI",
+          "Microsoft YaHei",
+          sans-serif;
+        color: var(--ink);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+      }
+      button,
+      textarea {
+        font: inherit;
+        color: inherit;
+      }
+      button,
+      summary {
+        cursor: pointer;
+      }
+      button {
+        border: 0;
+        background: none;
+        border-radius: 7px;
+        padding: 7px 10px;
+      }
+      button:hover,
+      summary:hover {
+        background: #e9edf4;
+      }
+      button:focus-visible,
+      summary:focus-visible,
+      textarea:focus-visible {
+        outline: 2px solid var(--blue);
+        outline-offset: 2px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      .icon {
+        font:
+          16px/1 "Segoe Fluent Icons",
+          "Segoe MDL2 Assets";
+        font-style: normal;
+        flex: none;
+      }
+      .desktopBar { height:36px; display:flex; align-items:center; padding-left:4px; background:#f6f8fa; color:#58616b; font-size:13px; position:relative; z-index:6; }
+      .desktopBar > button,.desktopBar summary { padding:5px 10px; border-radius:4px; }
+      .desktopBar > button:disabled { color:#bcc2c9; cursor:default; }
+      .desktopBar details { position:relative; }
+      .desktopBar summary::after { display:none; }
+      .desktopBar details > div { position:absolute; top:100%; left:0; width:max-content; min-width:144px; padding:5px; background:white; border:1px solid var(--line); border-radius:7px; box-shadow:0 5px 16px #23375018; }
+      .desktopBar details button { display:block; width:100%; text-align:left; }
+      .windowControls { margin-left:auto; display:flex; align-self:stretch; }
+      .windowControls i { width:46px; display:grid; place-items:center; font-size:10px; }
+      @media(max-width:650px) { .windowControls {display:none;} }
+      .shell {
+        position:relative;
+        display: grid;
+        --nav-width: clamp(205px, 16vw, 258px);
+        grid-template-columns: var(--nav-width) minmax(0, 1fr)
+          clamp(280px, var(--doc-width, clamp(292px, 24vw, 394px)), calc(100% - var(--nav-width) - 420px));
+        height: calc(100dvh - 36px);
+        overflow: hidden;
+      }
+      .shell.fold {
+        grid-template-columns: var(--nav-width) minmax(0, 1fr) 0;
+      }
+      .side,
+      .reader,
+      main {
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+      }
+      .side {
+        background: var(--rail);
+        border-right: 1px solid var(--line);
+        overflow: auto;
+      }
+      .brand,
+      .bar,
+      .readerHead,
+      .user {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .brand {
+        font-size: 18px;
+        font-weight: 650;
+        letter-spacing: -0.6px;
+        padding: 24px 19px 27px;
+      }
+      .logo {
+        width: 34px;
+        height: 34px;
+        position: relative;
+        flex: none;
+        background: #213e58;
+        border-radius: 10px;
+      }
+      .logo::before, .logo::after {
+        content: "";
+        position: absolute;
+        inset: 7px 6px;
+      }
+      .logo::before {
+        background: #f4fbff;
+        clip-path: polygon(0 38%,100% 0,40% 62%,34% 88%,27% 55%);
+      }
+      .logo::after {
+        background: #86efda;
+        clip-path: polygon(42% 64%,100% 0,78% 98%);
+      }
+      .nav {
+        padding: 0 13px;
+      }
+      .row,
+      .history button,
+      .files button {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+        text-align: left;
+        font-size: 13px;
+      }
+      .row {
+        padding: 10px 12px;
+      }
+      .row.primary {
+        background: var(--ink);
+        color: white;
+        font-weight: 600;
+        margin-bottom: 6px;
+      }
+      .primary:hover {
+        background: #304363;
+      }
+      .key {
+        margin-left: auto;
+        font-size: 11px;
+        opacity: 0.72;
+      }
+      .group {
+        margin: 27px 13px 0;
+      }
+      .caption {
+        margin: 0 10px 7px;
+        font-size: 12px;
+        color: var(--muted);
+        font-weight: 550;
+      }
+      .history button {
+        padding: 8px 10px;
+      }
+      .history button[aria-current="true"] {
+        background: #e3e6eb;
+      }
+      .history button[aria-current="true"] .histText {
+        font-weight: 600;
+      }
+      .histText {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .history small {
+        margin-left: auto;
+        color: var(--muted);
+        font-size: 11px;
+        flex: none;
+      }
+      .files {
+        padding-left: 15px;
+        margin-left: 14px;
+        border-left: 1px solid var(--line);
+      }
+      .files button {
+        font-size: 12px;
+        margin: 3px 0;
+      }
+      .selected {
+        background: var(--pale);
+        color: var(--blue);
+      }
+      summary {
+        list-style: none;
+        border-radius: 6px;
+      }
+      summary::-webkit-details-marker {
+        display: none;
+      }
+      summary:after {
+        content: "›";
+        margin-left: auto;
+        display: inline-block;
+        font: 18px/1 "Segoe UI";
+        transition: transform 0.15s;
+      }
+      details[open] > summary:after {
+        transform: rotate(90deg);
+      }
+      .user {
+        padding: 15px 19px;
+        border-top: 1px solid var(--line);
+        margin-top: auto;
+        font-size: 13px;
+      }
+      .avatar {
+        background: #dce5f5;
+        color: #284b87;
+        border-radius: 9px;
+        width: 32px;
+        height: 32px;
+        display: grid;
+        place-items: center;
+        font-weight: 650;
+      }
+      main {
+        position: relative;
+        background: white;
+      }
+      .bar,
+      .readerHead {
+        height: 60px;
+        min-height: 60px;
+        border-bottom: 1px solid var(--line);
+        padding: 0 22px;
+        font-size: 13px;
+      }
+      .bar {
+        gap: 10px;
+      }
+      .muted,
+      .bar > .icon {
+        color: var(--muted);
+      }
+      .crumb {
+        color: #a5aebb;
+      }
+      .bar strong {
+        font-weight: 600;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        overflow: hidden;
+      }
+      .bar button:last-child {
+        margin-left: auto;
+      }
+      .desk {
+        flex: 1;
+        min-height: 0;
+        position: relative;
+        display: grid;
+        place-items: center;
+        overflow: auto;
+        padding: 24px;
+      }
+      .stage {
+        width: min(100%, 710px);
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+      }
+      .intro {
+        text-align: center;
+        margin-bottom: 48px;
+      }
+      h1 {
+        font-size: clamp(26px, 2.4vw, 38px);
+        letter-spacing: -1.5px;
+        margin: 15px 0 5px;
+        font-weight: 650;
+      }
+      .intro p {
+        color: var(--muted);
+        margin: 0;
+        font-size: 14px;
+      }
+      .composer {
+        position: relative;
+        border: 1px solid #bdcadc;
+        border-radius: 22px;
+        padding: 17px 18px 12px;
+        background: linear-gradient(to bottom, white 60%, #f6f8fc);
+        box-shadow:
+          0 3px 0 -1px #e9eef6,
+          0 10px 25px -14px #374f7740;
+      }
+      .composer:focus-within {
+        border-color: #83a3d8;
+      }
+      .mascot {
+        position: absolute;
+        width: 90px;
+        height: 66px;
+        right: 26px;
+        bottom: calc(100% - 9px);
+        pointer-events: none;
+        transform-origin: bottom right;
+      }
+      .mascot::before {
+        content: "";
+        position: absolute;
+        inset: auto 3px 4px;
+        height: 7px;
+        border-radius: 50%;
+        background: #33486b42;
+        filter: blur(2px);
+      }
+      .robot-head {
+        position: absolute;
+        inset: 17px 7px 6px;
+        transform: rotate(-3deg);
+        transform-origin: 50% 90%;
+      }
+      .robot-head::before, .robot-head::after {
+        content: "";
+        position: absolute;
+        top: -10px;
+        width: 19px;
+        height: 24px;
+        border-radius: 5px 12px 3px 9px;
+        border: 3px solid #c7d4e5;
+        background: linear-gradient(145deg, #182c49, #6496d5);
+        transform: rotate(-16deg);
+      }
+      .robot-head::before { left: 5px; }
+      .robot-head::after { right: 4px; transform: scaleX(-1) rotate(-19deg); }
+      .helmet {
+        position: absolute;
+        z-index: 1;
+        inset: 0;
+        border-radius: 44% 43% 35% 34% / 57% 60% 39% 40%;
+        border: 1px solid #9fadc4;
+        background: linear-gradient(155deg, white 17%, #edf2f9 50%, #adbdd3 83%, #7689a8);
+        box-shadow: inset 1px 2px 2px white, inset -2px -2px 2px #7b8ca753;
+      }
+      .visor {
+        position: absolute;
+        inset: 8px 8px 6px;
+        border-radius: 44% 42% 35% 35% / 55% 52% 42% 39%;
+        background: radial-gradient(ellipse at 21% -10%, #62819c, transparent 63%), #122337;
+        box-shadow: 0 1px 1px white, inset 0 2px 3px #0d1828;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+      }
+      .eyes {
+        display: flex;
+        gap: 12px;
+        transition: translate 300ms ease-out;
+      }
+      .composer:has(textarea:focus) .eyes { translate: -3px 2px; }
+      .composer:has(.send:enabled:hover) .eyes { translate: 2px 2px; }
+      .eyes::before, .eyes::after {
+        content: "";
+        width: 7px;
+        height: 9px;
+        border-radius: 65%;
+        background: #89ffe6;
+        box-shadow: 0 0 5px #7bffe78c;
+        animation: blink 6.7s linear infinite;
+      }
+      @keyframes blink {
+        0%, 69%, 72%, 100% { transform: scaleY(1); }
+        70.3% { transform: scaleY(.13); }
+      }
+      .visor b {
+        position: absolute;
+        bottom: 5px;
+        width: 6px;
+        height: 3px;
+        border-bottom: 1.5px solid #89ffe6;
+        border-radius: 50%;
+      }
+      .paws::before, .paws::after {
+        content: "";
+        position: absolute;
+        bottom: 1px;
+        width: 20px;
+        height: 13px;
+        border: 1px solid #a3b0c3;
+        border-radius: 60% 50% 42% 45%;
+        background: linear-gradient(105deg, transparent 40%, #aabcce 43%, transparent 48%) 2px bottom / 5px 5px repeat-x,
+          linear-gradient(155deg, white 20%, #e7edf5 56%, #afc0d2);
+        box-shadow: 0 2px 2px #283b6026;
+      }
+      .paws::before { left: 4px; transform: rotate(9deg); }
+      .paws::after { right: 4px; transform: rotate(-12deg); }
+      @media (max-width: 700px) {
+        .mascot { right: 14px; transform: scale(.78); }
+        .intro { margin-bottom: 62px; }
+      }
+      .context,
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+      }
+      .context {
+        font-size: 12px;
+        background: #eef3fe;
+        color: #375c9f;
+        padding: 4px 9px;
+        border-radius: 6px;
+      }
+      .context .icon {
+        font-size: 13px;
+      }
+      textarea {
+        display: block;
+        resize: none;
+        width: 100%;
+        border: 0;
+        background: none;
+        padding: 13px 1px 5px;
+        min-height: 68px;
+        outline: none !important;
+        font-size: 15px;
+      }
+      textarea::placeholder {
+        color: #788395;
+      }
+      .controls,
+      .actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .controls {
+        justify-content: space-between;
+        border-top: 1px solid #e4eaf2;
+        padding-top: 10px;
+      }
+      .engine { position: relative; }
+      #engine {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 34px;
+        padding: 5px 10px;
+        font-size: 12px;
+        font-weight: 600;
+        color: #34465d;
+        border-radius: 10px;
+        background: #edf1f5;
+      }
+      #engine::after {
+        content: "";
+        width: 5px;
+        height: 5px;
+        border: solid currentColor;
+        border-width: 0 1.5px 1.5px 0;
+        transform: translateY(-2px) rotate(45deg);
+      }
+      #engine[aria-expanded="true"]::after { transform: translateY(1px) rotate(225deg); }
+      #engineMenu {
+        position: absolute;
+        z-index: 3;
+        top: calc(100% + 7px);
+        right: 0;
+        width: 188px;
+        padding: 5px;
+        border: 1px solid #d7dfe6;
+        border-radius: 13px;
+        background: #fff;
+        box-shadow: 0 7px 22px #23375024;
+      }
+      #engineMenu button {
+        display: flex;
+        align-items: center;
+        width: 100%;
+        padding: 9px 11px;
+        font-size: 13px;
+        border-radius: 8px;
+      }
+      #engineMenu [aria-checked="true"] { color: #1e5142; background: #e8f3ef; font-weight: 600; }
+      #engineMenu [aria-checked="true"]::after { content: "✓"; margin-left: auto; }
+      #engineMenu button:focus-visible {
+        outline: 1px solid #508170;
+        outline-offset: -1px;
+      }
+      .send {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 9px;
+        padding: 0 17px;
+        height: 36px;
+        border-radius: 20px;
+        border: 1px solid #273d60;
+        background: linear-gradient(#354d70, #223652);
+        box-shadow: inset 0 1px #ffffff26, 0 2px 4px #273d6020;
+        color: white;
+        font-size: 13px;
+        font-weight: 600;
+        transition: background 140ms, transform 140ms;
+      }
+      .plane {
+        width: 17px;
+        height: 17px;
+        clip-path: polygon(0 37%, 100% 0, 70% 96%, 46% 65%, 80% 21%, 35% 54%);
+        background: #9bffe6;
+      }
+      .send:disabled {
+        background: #e8edf3;
+        border-color: #d7dfe9;
+        color: #627087;
+        box-shadow: inset 0 1px #ffffffb3;
+        cursor: default;
+      }
+      .send:disabled .plane { background: #8797ad; }
+      .send:hover:enabled {
+        background: #294a79;
+      }
+      .send:active:enabled { transform: translateY(1px); }
+      .actions {
+        justify-content: center;
+        flex-wrap: wrap;
+        margin-top: 17px;
+      }
+      .chip {
+        border: 1px solid var(--line);
+        font-size: 12px;
+        padding: 6px 11px;
+        border-radius: 20px;
+        color: #4d5d75;
+      }
+      .chip .icon {
+        font-size: 13px;
+      }
+      .foot {
+        text-align: center;
+        font-size: 11px;
+        color: var(--muted);
+        padding: 8px 12px 15px;
+      }
+      .reader {
+        background: #fcfcfd;
+        border-left: 1px solid var(--line);
+        overflow: hidden;
+      }
+      .readerHead {
+        justify-content: space-between;
+        gap:6px;
+        padding:0 12px 0 16px;
+      }
+      #docName { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:13px; }
+      .docArea { flex:1; min-height:0; position:relative; display:flex; flex-direction:column; background:white; }
+      #mdEdit { border:0; min-height:0; height:100%; }
+      #mdEdit .vditor-content { min-height:0; }
+      #mdEdit .vditor-wysiwyg { overflow-y:auto; }
+      #mdEdit .vditor-wysiwyg .vditor-panel { display:none !important; }
+      #mdEdit .vditor-wysiwyg > .vditor-reset > :is(h1,h2,h3,h4,h5,h6)::before { content:none !important; }
+      #mdEdit .vditor-reset { padding:16px 38px 45vh 20px!important; }
+      #mdEdit .vditor-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:1px; padding:6px 8px!important; min-height:44px; background:#fafbfd; border-bottom:1px solid var(--line); }
+      #mdEdit .vditor-toolbar__item > button { height:28px; padding:4px 6px; color:#46546a; }
+      #mdEdit button[data-type="headings"] { min-width:64px; width:auto; font:12px/1.2 "Segoe UI","Microsoft YaHei UI",sans-serif; white-space:nowrap; display:flex; align-items:center; gap:5px; padding:0 8px; border:1px solid var(--line); border-radius:6px; background:white; }
+      .docSave { margin-left:auto; display:flex; align-items:center; gap:8px; font-size:11px; color:#627087; }
+      .docSave output::before { content:""; display:inline-block; width:6px; height:6px; margin-right:5px; border-radius:50%; background:#16996d; }
+      .docSave[data-dirty="true"] output::before { background:#c98824; }
+      .docSave button { background:#e8effb; color:#284e88; padding:5px 9px; font-size:12px; }
+      .docSave button:disabled { background:#f0f2f5; color:#8793a4; cursor:default; }
+      .docArea .vditor-reset { font:14px/1.85 "Segoe UI","Microsoft YaHei UI",sans-serif; color:#344356; overflow-wrap:anywhere; }
+      .docArea .vditor-reset h1 { font-size:24px; border:0; }
+      .docArea .vditor-reset h2 { font-size:17px; border:0; }
+      #miniNav { position:absolute; right:16px; top:calc(var(--toolbar-height, 44px) + 12px); max-height:calc(100% - var(--toolbar-height, 44px) - 28px); overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; width:26px; padding:2px; }
+      #miniNav:empty { display:none; }
+      #miniNav:is(:hover,:focus-within) { width:min(216px,calc(100% - 40px)); background:white; border:1px solid var(--line); border-radius:10px; padding:5px; box-shadow:0 4px 16px #18243a18; }
+      #miniNav button { display:flex; width:100%; align-items:center; justify-content:flex-end; gap:8px; min-height:28px; padding:0 1px; text-align:left; }
+      #miniNav:is(:hover,:focus-within) button { padding:3px 8px 3px var(--indent); }
+      #miniNav button:focus-visible { outline-offset:-2px; }
+      #miniNav button[aria-current] { color:#205c4c; font-weight:600; }
+      #miniNav button::after { content:""; width:var(--length); height:2px; border-radius:4px; background:#a5b0be; flex:none; }
+      #miniNav button[aria-current]::after { background:#216954; height:3px; }
+      #miniNav span { display:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; }
+      #miniNav:is(:hover,:focus-within) span { display:block; flex:1; }
+      .docFoot {
+        margin-top: auto;
+        border-top: 1px solid var(--line);
+        padding: 10px 20px;
+        font-size: 11px;
+        color: var(--muted);
+        display: flex;
+        align-items: center;
+        gap: 7px;
+      }
+      .thread {
+        align-self: stretch;
+        width: min(100%, 710px);
+        margin: 0 auto;
+        overflow: auto;
+      }
+      .turn {
+        margin: 16px 0 24px;
+      }
+      .turn p {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .question {
+        background: var(--pale);
+        border-radius: 12px;
+        padding: 10px 14px;
+        margin-left: auto;
+        width: fit-content;
+        max-width: 85%;
+      }
+      .reply {
+        color: var(--ink);
+        font-size:15px;
+        line-height:1.85;
+        margin:12px 0;
+      }
+      .replyAuthor,.replyTools { display:flex; align-items:center; gap:9px; }
+      .replyAuthor { margin-top:24px; font-size:14px; }
+      .replySprite {
+        position:relative;
+        width:25px;
+        height:25px;
+        flex:none;
+        overflow:hidden;
+        border-radius:50%;
+        background:#565872;
+      }
+      .replySprite::before {
+        content:"";
+        position:absolute;
+        left:4px;
+        top:7px;
+        width:22px;
+        height:20px;
+        border-radius:48% 52% 42% 48%;
+        background:#dfdef0;
+        transform:rotate(-19deg);
+      }
+      .replySprite::after {
+        content:"";
+        position:absolute;
+        left:8px;
+        top:10px;
+        width:17px;
+        height:12px;
+        border-radius:49% 45% 46% 48%;
+        transform:rotate(-19deg);
+        background:
+          radial-gradient(ellipse 1.3px 2px at 39% 45%, #f2fff9 85%, transparent),
+          radial-gradient(ellipse 1.2px 1.7px at 75% 46%, #c2f4e7 85%, transparent),
+          #303447;
+      }
+      .replyStatus { margin-top:12px; color:var(--muted); font-size:13px; }
+      .replyStatus summary { display:inline-flex; align-items:center; gap:6px; }
+      .replyTools { flex-wrap:wrap; gap:3px; font-size:12px; color:var(--muted); }
+      .replyTools button { display:grid; place-items:center; width:28px; height:28px; padding:0; }
+      .replyTools button[aria-pressed="true"] { background:var(--pale); color:var(--blue); }
+      .replyTools .engineLabel { margin-left:8px; }
+      .threadMode .desk {
+        display: flex;
+        flex-direction: column;
+        gap: 60px;
+      }
+      .threadMode .thread {
+        flex: 1;
+      }
+      .threadMode .stage {
+        padding-bottom:0;
+        flex: none;
+        margin: auto auto 0;
+      }
+      .threadMode .stage:has(#engine[aria-expanded="true"]) { padding-bottom:94px; }
+      .mobileNav,
+      .veil {
+        display: none;
+      }
+      .reader { position: relative; }
+      .divider {
+        position: absolute;
+        inset: 0 auto 0 0;
+        width: 12px;
+        z-index: 2;
+        cursor: col-resize;
+        touch-action: none;
+        display: grid;
+        align-items: center;
+      }
+      .divider::after {
+        content: "";
+        width: 3px;
+        height: 34px;
+        margin-left: 2px;
+        background: #afbac9;
+        border-radius: 4px;
+      }
+      .divider:is(:hover, :focus-visible, .dragging)::after { background: var(--blue); }
+      .divider:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+      .shell:has(.dragging) { user-select: none; cursor: col-resize; }
+      @media (max-width: 959px) {
+        .divider { display: none; }
+        .shell,
+        .shell.fold {
+          grid-template-columns: 185px minmax(0, 1fr);
+        }
+        .reader {
+          position: absolute;
+          z-index: 4;
+          right: 0;
+          top: 0;
+          bottom: 0;
+          width: min(365px, 90vw);
+          box-shadow: -8px 0 35px #1d324112;
+        }
+        .veil.visible {
+          display: block;
+          position: fixed;
+          inset: 36px 0 0;
+          z-index: 3;
+          background: #13203933;
+          border-radius: 0;
+        }
+        .desk {
+          padding: 18px;
+        }
+      }
+      @media (max-width: 650px) {
+        .shell,
+        .shell.fold {
+          display: block;
+        }
+        .side {
+          display: none;
+        }
+        .side.open {
+          display: flex;
+          position: fixed;
+          inset: 36px auto 0 0;
+          width: min(255px, 85vw);
+          z-index: 4;
+        }
+        .mobileNav {
+          display: block;
+        }
+        main {
+          height: 100%;
+        }
+        .bar {
+          padding: 0 10px;
+          gap: 6px;
+        }
+        .group:last-of-type {
+          margin-bottom: 20px;
+        }
+        .actions {
+          gap: 5px;
+        }
+        .chip {
+          padding: 6px 8px;
+        }
+        .intro p {
+          font-size: 13px;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after {
+          transition: none !important;
+          animation: none !important;
+        }
+      }
+      @media(min-width:651px) {
+        .shell.hideSide { --nav-width:0px; }
+        .shell.hideSide > .side { visibility:hidden; }
+      }
+      @media(min-width:651px) and (max-width:959px) {
+        .shell.hideSide { grid-template-columns:0 minmax(0,1fr); }
+      }
+      .workingMark { width:13px; height:13px; flex:none; border:2px solid #cbdfda; border-top-color:#28735f; border-radius:50%; animation:workingSpin .85s linear infinite; }
+      @keyframes workingSpin { to { transform:rotate(1turn); } }
+      #contextUsage { position:relative; display:grid; place-items:center; margin-left:auto; width:24px; height:28px; flex:none; border-radius:6px; }
+      #contextUsage::before { content:""; width:13px; height:13px; border-radius:50%; background:conic-gradient(#747981 var(--used,0%),#dcdfe3 0); mask:radial-gradient(circle,transparent 46%,black 52%); }
+      #contextUsage:is(:hover,:focus-visible)::after { content:attr(aria-valuetext); position:absolute; bottom:100%; right:-55px; padding:6px 9px; border-radius:6px; background:#303641; color:white; font-size:12px; white-space:nowrap; z-index:2; }
+      #addFiles summary { display:flex; align-items:center; gap:5px; min-height:32px; padding:3px 7px; font-size:12px; color:#43546b; }
+      #addFiles summary::after { display:none; }
+      #addFiles summary b { font-size:19px; font-weight:400; }
+      .addMenu { position:absolute; bottom:calc(100% + 8px); left:0; width:min(100%,360px); z-index:4; padding:6px; border:1px solid var(--line); border-radius:12px; background:white; box-shadow:0 5px 20px #22344b20; }
+      .addMenu small { display:block; padding:4px 9px; color:var(--muted); }
+      .addMenu button { width:100%; display:flex; align-items:center; gap:10px; text-align:left; }
+      #attachments { display:flex; flex-wrap:wrap; gap:4px; max-height:64px; overflow:auto; }
+      #attachments button { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; background:#edf2f8; font-size:12px; padding:3px 8px; }
+      @media(max-width:420px) { #addFiles summary span { display:none; } }
+      #kbDialog header,#kbForm footer {display:flex;justify-content:space-between;align-items:center}
+      #kbForm input:not([type=file]) {width:100%;min-width:0;padding:10px 12px;border:1px solid #dce1e8;border-radius:8px;background:white;color:var(--ink);font:inherit}
+      .user {position:sticky;bottom:0;background:var(--rail);z-index:2}
+      #kbPicker {flex:1;min-width:0}
+      #kbPicker summary {display:flex;align-items:center;gap:9px;padding:4px}
+      #kbPicker summary::after {
+        content:"";
+        width:6px;
+        height:6px;
+        flex:none;
+        margin-left:auto;
+        margin-right:4px;
+        border:solid #778395;
+        border-width:1.5px 1.5px 0 0;
+        transform:translateY(2px) rotate(-45deg);
+        transition:transform 140ms ease;
+      }
+      #kbPicker[open] summary::after {
+        transform:translateY(-2px) rotate(135deg);
+      }
+      .workspaceLabel {display:grid;min-width:0}
+      #kbCurrent {color:var(--muted);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      #kbSwitch {position:absolute;bottom:calc(100% + 8px);left:10px;right:10px;max-height:40vh;overflow:auto;padding:7px;background:white;border:1px solid #e0e4e9;border-radius:12px;box-shadow:0 8px 28px #2030441c}
+      #kbSwitch::before {content:"切换知识库";display:block;padding:5px 9px 9px;color:var(--muted);font-size:11px}
+      .kbChoice {display:flex!important;align-items:center;gap:10px;width:100%;text-align:left;padding:10px!important;border-radius:8px}
+      .kbChoice .kbText {display:grid;gap:2px;min-width:0;flex:1}
+      .kbChoice strong {font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .kbChoice small {font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .kbChoice > .icon {color:#788698;font-size:17px}
+      #kbSwitch [aria-pressed="true"],#kbList [aria-pressed="true"] {background:#edf0f3}
+      #kbSwitch [aria-pressed="true"]::after {content:"✓";color:#42566d}
+      #kbDialog {width:min(720px,94vw);max-height:85dvh;overflow:auto;border:1px solid #e4e7ec;border-radius:16px;padding:0;color:var(--ink);box-shadow:0 24px 80px #14223533}
+      #kbDialog::backdrop {background:#17233438;backdrop-filter:blur(3px)}
+      #kbDialog header {padding:20px 24px;border-bottom:1px solid var(--line)}
+      #kbDialog header strong {font-size:17px;font-weight:600}
+      #kbClose {font-size:22px;font-weight:300;color:#778395;padding:0;width:30px;height:30px}
+      .kbGrid {display:grid;grid-template-columns:210px minmax(0,1fr);min-height:340px}
+      .kbGrid aside {padding:16px 10px;background:#f7f8fa;border-right:1px solid var(--line)}
+      #kbNew {display:block;width:100%;text-align:left;padding:9px 11px;margin-bottom:12px;font-size:12px;color:#526176}
+      #kbForm {display:flex;flex-direction:column;gap:20px;padding:26px 28px 20px;min-width:0}
+      #kbForm label {display:grid;gap:8px;font-size:12px;font-weight:550}
+      .kbPathField {display:flex;align-items:center;gap:7px}
+      #kbBrowse {flex:none;width:38px;height:40px;border:1px solid #dce1e8;border-radius:8px;background:#f7f8fa}
+      #kbForm small {color:var(--muted);font-size:11px;line-height:1.7;font-weight:400}
+      #kbError {color:#94431d;font-size:12px} #kbError:empty {display:none}
+      #kbForm footer {margin-top:auto;padding-top:20px;border-top:1px solid var(--line);gap:8px}
+      #kbRemove {color:#a34b48;font-size:12px}
+      .kbSubmit {margin-left:auto;background:#253d57;color:white;padding:8px 20px;border-radius:8px;font-weight:550}
+      @media(max-width:560px) {.kbGrid {grid-template-columns:1fr}.kbGrid aside {border-right:0;border-bottom:1px solid var(--line);max-height:160px;overflow:auto} #kbForm {padding:20px}}
+    </style>
+  </head>
+  <body>
+    <header class="desktopBar" aria-label="桌面工具栏">
+      <button id="sideToggle" title="显示或隐藏侧栏" aria-label="显示或隐藏侧栏"><i class="icon">&#xE700;</i></button>
+      <button id="backChat" aria-label="后退" title="后退" disabled>‹</button>
+      <button id="forwardChat" aria-label="前进" title="前进" disabled>›</button>
+      <details name="desktop-menu"><summary>文件</summary><div><button data-command="new">新建对话</button><button data-command="saveDoc">保存文档</button></div></details>
+      <details name="desktop-menu"><summary>编辑</summary><div><button data-command="input">输入对话内容</button></div></details>
+      <details name="desktop-menu"><summary>视图</summary><div><button data-command="sideToggle">显示或隐藏侧栏</button><button id="viewDoc">显示或隐藏文档</button></div></details>
+      <details name="desktop-menu"><summary>帮助</summary><div>Alt + N　新建对话<br>Shift + Enter　换行</div></details>
+      <span class="windowControls" aria-hidden="true"><i class="icon">&#xE921;</i><i class="icon">&#xE923;</i><i class="icon">&#xE8BB;</i></span>
+    </header>
+    <div class="shell" id="shell">
+      <aside class="side" id="side">
+        <div class="brand">
+          <span class="logo" aria-hidden="true"></span>企业轻办公
+        </div>
+        <nav class="nav" aria-label="主导航">
+          <button class="row primary" id="new">
+            <i data-i="new"></i>新建对话<span class="key">Alt + N</span></button
+          ><button class="row" id="library"><i data-i="book"></i>知识库</button>
+        </nav>
+        <section class="group">
+          <h2 class="caption">最近对话</h2>
+          <div class="history" id="history"></div>
+        </section>
+        <section class="group">
+          <h2 class="caption">知识库</h2>
+          <details id="folder" open>
+            <summary class="row"><i data-i="folder"></i>文档</summary>
+            <div class="files" id="files"></div>
+          </details>
+        </section>
+        <div class="user">
+          <details id="kbPicker"><summary title="切换知识库"><span class="avatar">个</span><span class="workspaceLabel">个人工作区<small id="kbCurrent"></small></span></summary><div id="kbSwitch" role="group" aria-label="切换知识库"></div></details>
+          <button id="kbManage" title="知识库设置" aria-label="知识库设置"><i class="icon" aria-hidden="true">&#xE713;</i></button>
+        </div>
+      </aside>
+      <main>
+        <header class="bar">
+          <button class="mobileNav" id="menu" aria-label="打开导航">
+            <i data-i="menu"></i></button
+          ><i data-i="home"></i><span class="muted">工作台</span
+          ><span class="crumb">/</span><strong id="current">新建对话</strong
+          ><button id="show" aria-controls="reader" hidden>
+            <i data-i="panel"></i> 文档
+          </button>
+        </header>
+        <div class="desk">
+          <div class="thread" id="thread" hidden aria-live="polite"></div>
+          <div class="stage">
+            <div class="intro" id="intro">
+              <h1>今天想从哪里开始？</h1>
+              <p>围绕当前文档，和工作助理聊聊。</p>
+            </div>
+            <form class="composer" id="composer">
+              <span class="mascot" role="img" aria-label="小栖，趴在输入框上的蓝耳机器人">
+                <span class="robot-head"><span class="helmet"><span class="visor"><span class="eyes"></span><b></b></span></span></span>
+                <span class="paws"></span>
+              </span>
+              <button type="button" class="context" id="context">
+                <i data-i="file"></i><span id="filename"></span></button
+              ><div id="attachments"></div><textarea
+                id="input"
+                aria-label="对话内容"
+                placeholder="输入问题，或描述你想完成的工作…"
+                rows="2"
+              ></textarea>
+              <div class="controls">
+                <details id="addFiles"><summary aria-label="新增文件" title="新增文件"><b aria-hidden="true">＋</b><span>新增文件</span></summary>
+                  <div class="addMenu"><small>添加</small>
+                    <button type="button" id="chooseFiles"><i data-i="file"></i>本地文件</button>
+                    <button type="button" id="chooseFolder"><i data-i="folder"></i>文件夹</button>
+                    <small>知识库文档</small><div id="attachLibrary"></div>
+                  </div>
+                </details>
+                <input type="file" id="localFiles" multiple hidden>
+                <input type="file" id="localFolder" webkitdirectory multiple hidden>
+                <span id="contextUsage" tabindex="0" role="meter" aria-label="上下文用量估算" aria-valuemin="0" aria-valuemax="100"></span>
+                <div class="engine" id="enginePicker">
+                  <button type="button" id="engine" aria-haspopup="menu" aria-expanded="false" aria-controls="engineMenu">
+                    <i data-i="engine"></i><span id="engineName">Codex CLI</span>
+                  </button>
+                  <div id="engineMenu" role="menu" aria-label="选择对话引擎" hidden>
+                    <button type="button" role="menuitemradio" tabindex="-1" aria-checked="true">Codex CLI</button>
+                    <button type="button" role="menuitemradio" tabindex="-1" aria-checked="false">自研 NAR</button>
+                  </div>
+                </div><button
+                  id="send"
+                  class="send"
+                  aria-label="发送"
+                  title="发送（Enter）"
+                  disabled
+                >
+                  <span>发送</span><span class="plane" aria-hidden="true"></span>
+                </button>
+              </div>
+            </form>
+            <div class="actions" id="actions"></div>
+          </div>
+        </div>
+        <footer class="foot">Enter 发送　·　Shift + Enter 换行</footer>
+      </main>
+      <button id="veil" class="veil" aria-label="关闭面板"></button>
+      <aside class="reader" id="reader" aria-label="文档内容">
+        <div id="divider" class="divider" role="separator" tabindex="0"
+          aria-orientation="vertical" aria-label="调整文档宽度" aria-controls="reader"
+          title="左右拖动调整文档宽度，也可使用方向键"></div>
+        <header class="readerHead">
+          <strong id="docName"></strong>
+          <button
+            id="hide"
+            title="收起文档"
+            aria-label="收起文档"
+            aria-controls="reader"
+          >
+            <i data-i="panel"></i>
+          </button>
+        </header>
+        <div class="docArea">
+          <div id="mdEdit"></div>
+          <div class="docSave" id="docSave" hidden><output id="saveState">已保存</output><button type="button" id="saveDoc" disabled>保存</button></div>
+          <nav id="miniNav" aria-label="文档章节导航"></nav>
+        </div>
+        <footer class="docFoot"><i data-i="link"></i>已关联当前对话</footer>
+      </aside>
+    </div>
+    <dialog id="kbDialog" aria-labelledby="kbTitle"><header><strong id="kbTitle">知识库管理</strong><button id="kbClose" aria-label="关闭">×</button></header>
+      <div class="kbGrid"><aside><button id="kbNew">＋ 新增知识库</button><div id="kbList"></div></aside>
+      <form id="kbForm"><label>知识库名称<input id="kbName" placeholder="例如：产品设计" required></label>
+        <label for="kbPath">文档目录</label>
+        <div class="kbPathField"><input id="kbPath" placeholder="填写路径或选择文件夹" required><button type="button" id="kbBrowse" title="选择文档目录" aria-label="选择文档目录"><i class="icon" aria-hidden="true">&#xE8B7;</i></button></div>
+        <input id="kbDirectory" type="file" webkitdirectory multiple hidden>
+        <small>选择文件夹后导入 Markdown 文档。手动填写路径可先创建空库。</small>
+        <output id="kbError" role="status"></output><footer><button type="button" id="kbRemove">移除知识库</button><button class="kbSubmit" id="kbSubmit">保存更改</button></footer>
+      </form></div></dialog>
+    <script id="vditorIconScript" src="../mvp_chat/assets/md_wysiwyg/dist/js/icons/ant.js"></script>
+    <script src="../mvp_chat/assets/md_wysiwyg/dist/index.min.js"></script>
+    <script src="../mvp_chat/assets/md_wysiwyg/dist/js/lute/lute.min.js"></script>
+    <script src="document-pane.js"></script>
+    <script src="knowledge-libraries.js"></script>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const glyph = {
+        new: 0xe710,
+        book: 0xe8f1,
+        folder: 0xe8b7,
+        home: 0xe80f,
+        menu: 0xe700,
+        file: 0xe8a5,
+        panel: 0xe8a0,
+        engine: 0xe950,
+        link: 0xe71b,
+        chat: 0xe8bd,
+        list: 0xe8fd,
+        edit: 0xe70f,
+        copy: 0xe8c8, like: 0xe8e1, dislike: 0xe8e0, speak: 0xe767,
+      };
+      function icon(name) {
+        const el = document.createElement("i");
+        el.className = "icon";
+        el.ariaHidden = "true";
+        el.textContent = String.fromCodePoint(glyph[name]);
+        return el;
+      }
+      document
+        .querySelectorAll("[data-i]")
+        .forEach((el) => el.replaceWith(icon(el.dataset.i)));
+      const docs = [
+        {
+          title: "工作台设计简报",
+          desc: "把对话与参考资料放在同一个工作台，让讨论、阅读和整理可以连续进行。",
+          sections: [
+            [
+              "设计目标",
+              "让用户在发起对话时就能看见正在引用的文档，减少查找资料和切换窗口的次数。",
+            ],
+            [
+              "布局与交互",
+              [
+                "左侧按最近对话和知识库组织入口。",
+                "对话输入框居中，发送后在中栏继续讨论。",
+                "右侧文档支持按章节或整栏收起。",
+              ],
+            ],
+            [
+              "评审要点",
+              [
+                "文档收起后，草稿是否保留？",
+                "从历史会话返回时，能否继续阅读对应资料？",
+              ],
+            ],
+          ],
+        },
+        {
+          title: "交互评审记录",
+          desc: "本次评审围绕桌面工作台中的阅读与对话流程展开。",
+          sections: [
+            ["评审结论", "保留常用入口，为聊天和文档分别提供独立的阅读区域。"],
+            [
+              "待确认事项",
+              ["默认展开哪些章节？", "窄窗口下如何打开参考资料？"],
+            ],
+            ["下一步", "体验原型后收集反馈，再确定正式界面的布局。"],
+          ],
+        },
+      ];
+      const suggestions = [
+        ["file", "总结文档", "请总结当前文档。"],
+        ["list", "提取要点", "请提取当前文档的要点。"],
+        ["edit", "整理提纲", "请根据当前文档整理一份提纲。"],
+      ];
+      let docIndex = 0,
+        active = null;
+      const chats = [
+        {
+          title: "梳理工作台的设计目标",
+          date: "今天",
+          doc: 0,
+          turns: [["这次改版要解决什么问题？", docs[0].sections[0][1]]],
+        },
+        {
+          title: "整理交互评审记录",
+          date: "昨天",
+          doc: 1,
+          turns: [
+            ["这次评审有哪些待确认事项？", docs[1].sections[1][1].join("\n")],
+          ],
+        },
+        {
+          title: "提取简报中的布局要点",
+          date: "周三",
+          doc: 0,
+          turns: [["提取布局要点。", docs[0].sections[1][1].join("\n")]],
+        },
+      ];
+      const medium = matchMedia("(max-width:959px)"),
+        small = matchMedia("(max-width:650px)");
+      const divider = $("divider");
+      const docMin = 280;
+      const docMax = () => $("shell").clientWidth - $("side").offsetWidth - 420;
+      const docWidth = () => $("reader").offsetWidth;
+      function resizeDoc(width) {
+        const next = Math.max(docMin, Math.min(width, docMax()));
+        $("shell").style.setProperty("--doc-width", next + "px");
+      }
+      const sizeObserver = new ResizeObserver(() => {
+        if (medium.matches || $("reader").hidden) return;
+        divider.setAttribute("aria-valuemin", docMin);
+        divider.setAttribute("aria-valuemax", docMax());
+        divider.setAttribute("aria-valuenow", docWidth());
+        divider.setAttribute("aria-valuetext", docWidth() + " 像素");
+      });
+      sizeObserver.observe($("shell"));
+      sizeObserver.observe($("reader"));
+      let grabOffset = 0;
+      divider.onpointerdown = (event) => {
+        if (!event.isPrimary || event.button !== 0) return;
+        grabOffset = event.clientX - $("reader").getBoundingClientRect().left;
+        divider.setPointerCapture(event.pointerId);
+        divider.classList.add("dragging");
+      };
+      divider.onpointermove = (event) => {
+        if (!divider.hasPointerCapture(event.pointerId)) return;
+        resizeDoc($("shell").getBoundingClientRect().right - event.clientX + grabOffset);
+      };
+      divider.onlostpointercapture = () => divider.classList.remove("dragging");
+      divider.onkeydown = (event) => {
+        if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+        event.preventDefault();
+        resizeDoc(docWidth() + (event.key === "ArrowLeft" ? 24 : -24));
+      };
+      function panels(reader, nav = false) {
+        $("reader").hidden = !reader;
+        $("show").hidden = reader;
+        $("shell").classList.toggle("fold", !reader);
+        $("side").classList.toggle("open", nav);
+        $("veil").classList.toggle(
+          "visible",
+          (medium.matches && reader) || (small.matches && nav),
+        );
+      }
+      function resetPanels() {
+        panels(!medium.matches);
+      }
+      medium.addEventListener("change", resetPanels);
+      small.addEventListener("change", resetPanels);
+      const documentPane = createDocumentPane(docs.map(doc => [
+        "# " + doc.title, doc.desc,
+        ...doc.sections.flatMap(([title, body]) => ["## " + title,
+          Array.isArray(body) ? body.map(text => "- " + text).join("\n") : body])
+      ].join("\n\n")));
+      function loadDoc(index) {
+        docIndex = index;
+        const doc = docs[index];
+        $("context").hidden = !doc;
+        document.querySelector(".docArea").hidden = !doc;
+        document.querySelector(".docFoot").hidden = !doc;
+        $("filename").textContent = doc ? doc.title + ".md" : "";
+        $("docName").textContent = doc ? doc.title + ".md" : "当前知识库暂无文档";
+        if (doc) documentPane.open(index);
+        updateUsage();
+        [...$("files").children].forEach(b =>
+          b.classList.toggle("selected", Number(b.dataset.index) === index),
+        );
+      }
+      function renderLibrary() {
+        const kb = libraryState.items.find(k => k.id === libraryState.current);
+        $("files").replaceChildren();
+        $("attachLibrary").replaceChildren();
+        const indices = (kb?.files || []).map(file => fileIndex(kb, file));
+        indices.forEach(i => {
+        const doc = docs[i];
+        const b = document.createElement("button");
+        b.append(icon("file"), doc.title);
+        b.onclick = () => {
+          loadDoc(i);
+          if (active) active.doc = i;
+          panels(true);
+        };
+        $("files").append(b);
+        b.dataset.index = i;
+        addLibraryAttachment(doc,i);
+        });
+        if (!indices.length) $("files").textContent = kb ? "暂无 Markdown 文档" : "尚未添加知识库";
+        loadDoc(indices.includes(docIndex) ? docIndex : indices[0] ?? -1);
+      }
+      function redraw() {
+        updateUsage();
+        $("history").replaceChildren();
+        chats.forEach((chat) => {
+          const b = document.createElement("button"),
+            name = document.createElement("span"),
+            date = document.createElement("small");
+          name.className = "histText";
+          name.textContent = chat.title;
+          date.textContent = chat.date;
+          if (chat === active) {
+            b.setAttribute("aria-current", "true");
+            b.setAttribute("aria-label", "当前对话：" + chat.title + "，" + chat.date);
+          }
+          if (chat.pending) {
+            const mark = document.createElement("span");
+            mark.className = "workingMark";
+            mark.title = "正在回复";
+            b.setAttribute("aria-label", chat.title + "，正在回复");
+            b.append(mark);
+          }
+          b.title = chat.title + " · " + chat.date;
+          b.append(name, date);
+          b.onclick = () => switchChat(chat);
+          $("history").append(b);
+        });
+        $("shell").classList.toggle("threadMode", !!active);
+        $("current").textContent = active?.title || "新建对话";
+        $("intro").hidden = $("actions").hidden = !!active;
+        $("thread").hidden = !active;
+        $("thread").replaceChildren();
+        for (const entry of active?.turns || []) {
+          const [q, a, engine = "Codex CLI"] = entry;
+          const turn = document.createElement("div"),
+            question = document.createElement("p"),
+            author = document.createElement("b"),
+            reply = document.createElement("p");
+          turn.className = "turn";
+          question.className = "question";
+          question.textContent = q;
+          author.className = "replyAuthor";
+          const avatar = document.createElement("span");
+          avatar.className = "replySprite";
+          avatar.setAttribute("aria-hidden", "true");
+          author.append(avatar, "企业轻办公");
+          const status = document.createElement("details");
+          status.className = "replyStatus";
+          const summary = document.createElement("summary");
+          summary.textContent = active.pending === entry ? "正在回复" : "已完成";
+          status.append(summary, document.createElement("br"), "本地示例回复");
+          reply.className = "reply";
+          reply.textContent = a;
+          if (active.pending === entry) {
+            reply.id = "streamingReply";
+            turn.append(question, author, status, reply);
+            $("thread").append(turn);
+            continue;
+          }
+          const tools = document.createElement("div");
+          tools.className = "replyTools";
+          function action(label, symbol, handler) {
+            const button = document.createElement("button");
+            button.title = label;
+            button.setAttribute("aria-label", label);
+            button.append(icon(symbol));
+            button.onclick = handler;
+            tools.append(button);
+            return button;
+          }
+          const feedback = document.createElement("span");
+          feedback.setAttribute("role", "status");
+          action("复制回复", "copy", async () => {
+            try { await navigator.clipboard.writeText(a); feedback.textContent = "已复制"; }
+            catch { feedback.textContent = "请选中正文复制"; }
+          });
+          const votes = ["like", "dislike"].map((key, i) => {
+            const button = action(i ? "无帮助" : "有帮助", key, () => {
+              entry[3] = entry[3] === key ? undefined : key;
+              votes.forEach((b, j) => b.setAttribute("aria-pressed", String(entry[3] === ["like","dislike"][j])));
+            });
+            button.setAttribute("aria-pressed", String(entry[3] === key));
+            return button;
+          });
+          if ("speechSynthesis" in window) action("朗读回复", "speak", () => {
+            speechSynthesis.cancel();
+            const speech = new SpeechSynthesisUtterance(a);
+            speech.lang = "zh-CN";
+            speechSynthesis.speak(speech);
+          });
+          const label = document.createElement("span");
+          label.className = "engineLabel";
+          label.append(icon("engine"), " " + engine);
+          tools.append(label, feedback);
+          turn.append(question, author, status, reply, tools);
+          $("thread").append(turn);
+        }
+        $("thread").scrollTop = $("thread").scrollHeight;
+      }
+      let attachments = [];
+      function renderAttachments() {
+        $("attachments").replaceChildren(...attachments.map(item => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = item.name + "　×";
+          button.title = "移除 " + item.name;
+          button.setAttribute("aria-label", button.title);
+          button.onclick = () => {
+            attachments = attachments.filter(other => other !== item);
+            renderAttachments();
+          };
+          return button;
+        }));
+      }
+      function attach(item) {
+        if (!attachments.some(other => other.key === item.key)) attachments.push(item);
+      }
+      for (const [trigger, picker] of [["chooseFiles", "localFiles"], ["chooseFolder", "localFolder"]]) {
+        $(trigger).onclick = () => {
+          $("addFiles").open = false;
+          $(picker).click();
+        };
+        $(picker).onchange = () => {
+          const files = Array.from($(picker).files);
+          if (picker === "localFolder" && files.length) {
+            const folder = files[0].webkitRelativePath.split("/")[0];
+            attach({key:"folder:" + folder, name:folder + "（" + files.length + " 个文件）", files});
+          } else {
+            files.forEach(file => attach({key:JSON.stringify([file.name,file.size,file.lastModified]), name:file.name, file}));
+          }
+          $(picker).value = "";
+          renderAttachments();
+          $("input").focus();
+        };
+      }
+      function addLibraryAttachment(doc,index) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.append(icon("file"), doc.title + ".md");
+        button.onclick = () => {
+          attach({key:"doc:" + index, name:doc.title + ".md"});
+          renderAttachments();
+          $("addFiles").open = false;
+          $("input").focus();
+        };
+        $("attachLibrary").append(button);
+      }
+      document.addEventListener("pointerdown", e => {
+        if (!$("addFiles").contains(e.target)) $("addFiles").open = false;
+      });
+      $("addFiles").onkeydown = e => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          $("addFiles").open = false;
+          $("addFiles").querySelector("summary").focus();
+        }
+      };
+      const visits = [null];
+      let visitIndex = 0;
+      function switchChat(chat, record = true) {
+        if (record && visits[visitIndex] !== chat) {
+          visits.splice(++visitIndex, Infinity, chat);
+        }
+        $("backChat").disabled = visitIndex === 0;
+        $("forwardChat").disabled = visitIndex === visits.length - 1;
+        if (active) active.draft = $("input").value;
+        if (active) active.attachments = attachments;
+        active = chat;
+        attachments = chat?.attachments || [];
+        renderAttachments();
+        const visibleDocs = [...$("files").children].map(b => Number(b.dataset.index));
+        loadDoc(visibleDocs.includes(chat?.doc) ? chat.doc : docIndex);
+        setEngine(chat?.engine || "Codex CLI");
+        $("input").value = chat?.draft || "";
+        $("send").disabled = !!chat?.pending || !$("input").value.trim();
+        redraw();
+        resetPanels();
+        $("input").focus();
+      }
+      $("new").onclick = () => switchChat(null);
+      $("backChat").onclick = () => switchChat(visits[--visitIndex], false);
+      $("forwardChat").onclick = () => switchChat(visits[++visitIndex], false);
+      $("sideToggle").onclick = () => {
+        if (small.matches) panels(false, !$("side").classList.contains("open"));
+        else $("shell").classList.toggle("hideSide");
+      };
+      $("viewDoc").onclick = () => panels($("reader").hidden);
+      const desktopBar = document.querySelector(".desktopBar");
+      function closeDesktopMenu() { desktopBar.querySelector("details[open]")?.removeAttribute("open"); }
+      desktopBar.onclick = event => {
+        const button = event.target.closest("details button");
+        if (!button) return;
+        closeDesktopMenu();
+        const target = button.dataset.command;
+        if (target === "input") $("input").focus();
+        else if (target) $(target).click();
+      };
+      document.addEventListener("pointerdown", event => { if (!desktopBar.contains(event.target)) closeDesktopMenu(); });
+      desktopBar.onkeydown = event => {
+        const menu = desktopBar.querySelector("details[open]");
+        if (menu && event.key === "Escape") { closeDesktopMenu(); menu.querySelector("summary").focus(); event.stopPropagation(); }
+      };
+      const engineOptions = [...$("engineMenu").children];
+      function setEngine(name) {
+        $("engineName").textContent = name;
+        for (const option of engineOptions) {
+          option.setAttribute("aria-checked", String(option.textContent === name));
+        }
+      }
+      function openEngineMenu(open) {
+        $("engineMenu").hidden = !open;
+        $("engine").setAttribute("aria-expanded", String(open));
+        if (open) $("engineMenu").querySelector('[aria-checked="true"]').focus();
+      }
+      $("engine").onclick = () => openEngineMenu($("engineMenu").hidden);
+      for (const option of engineOptions) {
+        option.onclick = () => {
+          setEngine(option.textContent);
+          if (active) active.engine = option.textContent;
+          openEngineMenu(false);
+          $("engine").focus();
+        };
+      }
+      $("enginePicker").onkeydown = (event) => {
+        if (event.key === "Escape" && !$("engineMenu").hidden) {
+          event.stopPropagation();
+          openEngineMenu(false);
+          $("engine").focus();
+        }
+        if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+        event.preventDefault();
+        if ($("engineMenu").hidden) return openEngineMenu(true);
+        const step = event.key === "ArrowDown" ? 1 : -1;
+        engineOptions[(engineOptions.indexOf(document.activeElement) + step + engineOptions.length) % engineOptions.length].focus();
+      };
+      $("enginePicker").onfocusout = (event) => {
+        if (!$("enginePicker").contains(event.relatedTarget)) openEngineMenu(false);
+      };
+      document.addEventListener("pointerdown", (event) => {
+        if (!$("engineMenu").hidden && !$("enginePicker").contains(event.target)) openEngineMenu(false);
+      });
+      $("library").onclick = () => {
+        $("folder").open = true;
+        $("folder").querySelector("summary").focus();
+      };
+      $("menu").onclick = () => panels(false, true);
+      $("veil").onclick = resetPanels;
+      $("context").onclick = $("show").onclick = () => {
+        panels(true);
+        $("hide").focus();
+      };
+      $("hide").onclick = () => {
+        panels(false);
+        $("show").focus();
+      };
+      suggestions.forEach(([symbol, label, prompt]) => {
+        const b = document.createElement("button");
+        b.className = "chip";
+        b.append(icon(symbol), label);
+        b.onclick = () => {
+          $("input").value = prompt;
+          updateUsage();
+          $("send").disabled = false;
+          $("input").focus();
+        };
+        $("actions").append(b);
+      });
+      $("input").oninput = () => {
+        $("send").disabled = !!active?.pending || !$("input").value.trim();
+        updateUsage();
+      };
+      function updateUsage() {
+        const content = [docIndex >= 0 ? documentPane.getText() : "", $("input").value, ...(active?.turns || []).flatMap(t => t.slice(0, 2))].join("\n");
+        const tokens = Math.ceil(new TextEncoder().encode(content).length / 3);
+        const amount = tokens / 128000 * 100;
+        const meter = $("contextUsage");
+        const filled = Math.min(amount, 100);
+        meter.style.setProperty("--used", filled + "%");
+        meter.setAttribute("aria-valuenow", filled.toFixed(2));
+        meter.setAttribute("aria-valuetext", "估算 " + tokens.toLocaleString() + " / 128,000 tokens（示例容量）");
+      }
+      $("composer").onsubmit = (e) => {
+        e.preventDefault();
+        const q = $("input").value.trim();
+        if (!q || active?.pending) return;
+        const doc = docs[docIndex];
+        if (!active) {
+          active = {
+            title: q,
+            date: "刚刚",
+            doc: docIndex,
+            engine: $("engineName").textContent,
+            turns: [],
+          };
+          chats.unshift(active);
+          visits.splice(++visitIndex, Infinity, active);
+          $("backChat").disabled = false;
+          $("forwardChat").disabled = true;
+        }
+        const answer = !doc ? "当前知识库没有打开的文档。" : doc.imported ? documentPane.getText().slice(0,240) || "当前文档为空。" : q.includes("提纲")
+          ? doc.sections.map(([name], i) => i + 1 + ". " + name).join("\n")
+          : q.includes("要点")
+            ? doc.sections[1][1].map((s) => "• " + s).join("\n")
+            : doc.desc + "\n" + doc.sections[0][1];
+        const chat = active;
+        const message = attachments.length ? q + "\n附件：" + attachments.map(item => item.name).join("、") : q;
+        const entry = [message, "", $("engineName").textContent];
+        attachments = [];
+        chat.attachments = attachments;
+        renderAttachments();
+        chat.turns.push(entry);
+        chat.pending = entry;
+        const stream = setInterval(() => {
+          entry[1] = answer.slice(0, entry[1].length + 2);
+          if (entry[1] === answer) {
+            clearInterval(stream);
+            delete chat.pending;
+            redraw();
+            $("input").oninput();
+          } else if (active === chat) {
+            $("streamingReply").textContent = entry[1];
+            updateUsage();
+          }
+        }, 75);
+        $("input").value = "";
+        $("send").disabled = true;
+        redraw();
+        $("input").focus();
+        if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          document.querySelector(".robot-head").animate([
+            { transform: "rotate(-3deg)" },
+            { transform: "translateY(2px) rotate(3deg)", offset: 0.38 },
+            { transform: "translateY(-1px) rotate(-4deg)", offset: 0.75 },
+            { transform: "rotate(-3deg)" }
+          ], { duration: 460, easing: "ease-in-out" });
+        }
+      };
+      $("input").onkeydown = (e) => {
+        if (
+          e.key === "Enter" &&
+          !e.shiftKey &&
+          !e.isComposing &&
+          e.keyCode !== 229
+        ) {
+          e.preventDefault();
+          $("composer").requestSubmit();
+        }
+      };
+      document.addEventListener("keydown", (e) => {
+        if (e.altKey && e.code === "KeyN") {
+          e.preventDefault();
+          switchChat(null);
+        }
+        if (e.key === "Escape") {
+          if ($("mdEdit").contains(e.target)) return;
+          if ($("side").classList.contains("open")) {
+            resetPanels();
+            $("menu").focus();
+          } else if (!$("reader").hidden) {
+            panels(false);
+            $("show").focus();
+          }
+        }
+      });
+      setupLibraries();
+      redraw();
+      resetPanels();
+    </script>
+  </body>
+</html>

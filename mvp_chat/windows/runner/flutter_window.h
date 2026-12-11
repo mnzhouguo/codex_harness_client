@@ -5,6 +5,9 @@
 #include <flutter/flutter_view_controller.h>
 
 #include <memory>
+#include <flutter/method_channel.h>
+#include <flutter/standard_method_codec.h>
+#include <vector>
 
 #include "win32_window.h"
 
@@ -23,6 +26,16 @@ class FlutterWindow : public Win32Window {
                          LPARAM const lparam) noexcept override;
 
  private:
+  void UpdateCaption(const flutter::EncodableList& config);
+  void PositionCaption();
+  static LRESULT CALLBACK CaptionProc(HWND, UINT, WPARAM, LPARAM);
+  HMENU items_ = nullptr;
+  bool compact_ = false;
+  HWND caption_ = nullptr;
+  bool caption_visible_ = false;
+  std::vector<std::string> actions_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;
+
   // The project to run.
   flutter::DartProject project_;
 

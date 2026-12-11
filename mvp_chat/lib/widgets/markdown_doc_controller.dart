@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import '../models/document_edit.dart';
 
 /// 所见即所得 Markdown 编辑器与 Flutter 宿主之间的状态桥。
 /// 底层仍以 Markdown 源码为唯一真相。
@@ -18,6 +19,14 @@ class MarkdownDocController extends ChangeNotifier {
   bool get canUndo => _canUndo;
   bool get canRedo => _canRedo;
   bool get ready => _ready;
+  (int, int)? mark;
+  DocumentRange? selection;
+  void Function(DocumentRange?, {String? preview})? onSelection;
+  void syncSelection(DocumentRange? value) {
+    if (value == selection) return;
+    selection = value;
+    _host?.showSelection(value);
+  }
 
   void attachHost(MarkdownDocHost host) {
     _host = host;
@@ -45,6 +54,7 @@ class MarkdownDocController extends ChangeNotifier {
         _caretOffset != offset ||
         _canUndo != canUndo ||
         _canRedo != canRedo;
+    if (_text != text) mark = null;
     _text = text;
     _caretOffset = offset.clamp(0, text.length);
     _canUndo = canUndo;
@@ -53,10 +63,11 @@ class MarkdownDocController extends ChangeNotifier {
     if (changed) notifyListeners();
   }
 
-  void setText(String text) {
+  void setText(String text, {(int, int)? highlight}) {
     final changed = _text != text;
+    mark = highlight;
     _text = text;
-    _caretOffset = _caretOffset.clamp(0, text.length);
+    _caretOffset = highlight?.$1 ?? _caretOffset.clamp(0, text.length);
     if (changed) notifyListeners();
     if (!_syncingFromHost) _host?.setText(text);
   }
@@ -85,6 +96,7 @@ class MarkdownDocController extends ChangeNotifier {
 }
 
 abstract class MarkdownDocHost {
+  void showSelection(DocumentRange? value);
   void setText(String text);
   void jumpTo(int offset);
   void focus();

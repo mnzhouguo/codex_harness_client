@@ -1,83 +1,115 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:path/path.dart' as p;
 
 import '../models/knowledge_base.dart';
 import '../services/app_store.dart';
 import '../theme.dart';
-import 'create_kb_dialog.dart';
+import 'kb_settings_dialog.dart';
 import 'studio_chrome.dart';
 
-/// 知识库文件轨：可筛选目录树、左强调选态；底部切换/新建知识库。
-class KbNavPane extends StatefulWidget {
-  const KbNavPane({super.key, required this.store});
+export '../models/knowledge_base.dart' show kbDisplayName;
+
+/// 工作区侧栏，包含最近对话、知识库文件树和底部工作区切换入口。
+class KbNavPane extends StatelessWidget {
+  const KbNavPane({super.key, required this.store, this.onLibrary});
 
   final AppStore store;
+  final VoidCallback? onLibrary;
 
-  @override
-  State<KbNavPane> createState() => _KbNavPaneState();
-}
-
-class _KbNavPaneState extends State<KbNavPane> {
-  final _filterCtrl = TextEditingController();
-  String _query = '';
-
-  AppStore get store => widget.store;
-
-  @override
-  void dispose() {
-    _filterCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _createKb(BuildContext context) async {
-    final result = await showCreateKbDialog(context);
-    if (result == null) return;
-    try {
-      await store.createKnowledgeBase(name: result.name, rootPath: result.path);
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('已创建知识库「${result.name}」')),
-        );
-      }
-    } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('创建失败：$e')),
-        );
-      }
-    }
+  Future<void> _openSettings(BuildContext context) {
+    return showKbSettingsDialog(context, store: store);
   }
 
   @override
   Widget build(BuildContext context) {
-    final showFilter = store.activeKb != null && store.fileTree.isNotEmpty;
-    return ColoredBox(
+    return Material(
       color: AppTheme.filesRail,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (showFilter)
-            _TreeFilterBar(
-              controller: _filterCtrl,
-              hasQuery: _query.isNotEmpty,
-              onChanged: (v) => setState(() => _query = v.trim()),
-              onClear: () {
-                _filterCtrl.clear();
-                setState(() => _query = '');
-              },
-            ),
           Expanded(
-            child: _FileTree(
-              store: store,
-              query: _query,
-              onCreateKb: () => _createKb(context),
-            ),
-          ),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                const Padding(
+                    padding: EdgeInsets.fromLTRB(16, 18, 12, 14),
+                    child: Row(children: [
+                      WorkspaceLogo(size: 26),
+                      SizedBox(width: 9),
+                      Text('企业轻办公',
+                          style: TextStyle(
+                              fontWeight: FontWeight.w700, fontSize: 18))
+                    ])),
+                ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.edit_square, size: 18),
+                    title: const Text('新建对话'),
+                    trailing: const Text('Alt + N', style: AppTheme.caption),
+                    onTap: () => store.createConversation(select: true)),
+                const Padding(
+                    padding: EdgeInsets.fromLTRB(16, 14, 12, 6),
+                    child: Text('最近对话', style: AppTheme.caption)),
+                Flexible(
+                    child: ListView.builder(
+                        shrinkWrap: true,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        itemCount: store.conversations.length,
+                        itemBuilder: (context, index) {
+                          final chat = store.conversations[index];
+                          final selected = chat.id == store.activeId;
+                          final working = store.sending &&
+                              chat.messages.any((m) => m.running);
+                          final day = chat.updatedAt.toLocal();
+                          final today = DateTime.now();
+                          final date = DateUtils.isSameDay(day, today)
+                              ? '今天'
+                              : '${day.month}/${day.day}';
+                          return Material(
+                              color: selected
+                                  ? const Color(0xffe5e7eb)
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(7),
+                              child: ListTile(
+                                  dense: true,
+                                  visualDensity: VisualDensity.compact,
+                                  minTileHeight: 36,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 10),
+                                  title: Text(chat.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: selected
+                                              ? FontWeight.w600
+                                              : FontWeight.w400)),
+                                  trailing: working
+                                      ? const SizedBox.square(
+                                          dimension: 14,
+                                          child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              semanticsLabel: '正在回答'))
+                                      : Text(date, style: AppTheme.caption),
+                                  onTap: () =>
+                                      store.selectConversation(chat.id)));
+                        })),
+                ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.auto_stories_outlined, size: 18),
+                    title: const Text('知识库'),
+                    onTap: onLibrary),
+                Expanded(
+                  child: _FileTree(
+                    onOpenDocument: onLibrary,
+                    store: store,
+                    onOpenSettings: () => _openSettings(context),
+                  ),
+                ),
+              ])),
           const Divider(height: 1, thickness: 1, color: AppTheme.line),
-          _KbSwitcher(
+          _KbFooter(
             store: store,
-            onCreateKb: () => _createKb(context),
+            onOpenSettings: () => _openSettings(context),
           ),
         ],
       ),
@@ -85,251 +117,61 @@ class _KbNavPaneState extends State<KbNavPane> {
   }
 }
 
-/// 将 `00_系统索引` / `1_行业层.md` 收成可读标题，仅影响展示。
-String kbDisplayName(String raw) {
-  var name = raw.trim();
-  if (name.toLowerCase().endsWith('.md')) {
-    name = name.substring(0, name.length - 3);
-  } else if (name.toLowerCase().endsWith('.markdown')) {
-    name = name.substring(0, name.length - 9);
-  }
-  final prefixed = RegExp(r'^(\d+)[_\-\.\s]+(.+)$').firstMatch(name);
-  if (prefixed != null) return prefixed.group(2)!.trim();
-  return name;
-}
-
-class _KbSwitcher extends StatelessWidget {
-  const _KbSwitcher({
+class _KbFooter extends StatelessWidget {
+  const _KbFooter({
     required this.store,
-    required this.onCreateKb,
+    required this.onOpenSettings,
   });
 
   final AppStore store;
-  final VoidCallback onCreateKb;
+  final VoidCallback onOpenSettings;
 
   @override
   Widget build(BuildContext context) {
     final kb = store.activeKb;
     final title = kb == null ? '未选择知识库' : kbDisplayName(kb.name);
-    final folderHint = kb == null ? null : p.basename(kb.rootPath);
-    final showHint = kb != null &&
-        folderHint != null &&
-        folderHint != kb.name &&
-        kbDisplayName(folderHint) != title;
-
     return SizedBox(
-      height: AppTheme.paneHeaderHeight,
+      height: 44,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
+        padding: const EdgeInsets.symmetric(horizontal: 8),
         child: Row(
           children: [
             Expanded(
-              child: store.knowledgeBases.isEmpty
-                  ? Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('知识库', style: AppTheme.paneTitleStyle),
-                        const SizedBox(height: 2),
-                        Text('尚未挂载目录', style: AppTheme.headline),
-                      ],
-                    )
-                  : PopupMenuButton<String>(
-                      tooltip: '切换知识库',
-                      offset: const Offset(0, -8),
-                      onSelected: store.selectKnowledgeBase,
-                      itemBuilder: (context) => store.knowledgeBases
-                          .map(
-                            (k) => PopupMenuItem<String>(
-                              value: k.id,
-                              height: 46,
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    k.id == store.activeKbId
-                                        ? CupertinoIcons.checkmark_alt
-                                        : CupertinoIcons.collections,
-                                    size: 14,
-                                    color: k.id == store.activeKbId
-                                        ? AppTheme.accent
-                                        : AppTheme.inkFaint,
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        Text(
-                                          kbDisplayName(k.name),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 13,
-                                            fontWeight: k.id == store.activeKbId
-                                                ? FontWeight.w600
-                                                : FontWeight.w500,
-                                            color: k.id == store.activeKbId
-                                                ? AppTheme.accent
-                                                : AppTheme.ink,
-                                          ),
-                                        ),
-                                        Text(
-                                          k.rootPath,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 11,
-                                            color: AppTheme.inkFaint,
-                                            fontFamily: AppTheme.monoFamily,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          )
-                          .toList(),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 2,
-                          vertical: 2,
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
+                child: PopupMenuButton<String>(
+                    tooltip: '切换知识库',
+                    enabled: store.knowledgeBases.isNotEmpty,
+                    onSelected: store.selectKnowledgeBase,
+                    itemBuilder: (_) => [
+                          for (final item in store.knowledgeBases)
+                            CheckedPopupMenuItem(
+                                value: item.id,
+                                checked: item.id == store.activeKbId,
+                                child: Text(kbDisplayName(item.name)))
+                        ],
+                    child: Row(children: [
+                      const CircleAvatar(
+                          radius: 14,
+                          child: Text('个', style: TextStyle(fontSize: 14))),
+                      const SizedBox(width: 8),
+                      Expanded(
+                          child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Flexible(
-                                  child: Text(
-                                    title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: AppTheme.headline,
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                const Icon(
-                                  CupertinoIcons.chevron_up_chevron_down,
-                                  size: 12,
-                                  color: AppTheme.inkFaint,
-                                ),
-                              ],
-                            ),
-                            if (showHint)
-                              Text(
-                                folderHint!,
+                            const Text('个人工作区', style: AppTheme.headline),
+                            Text(title,
+                                style: AppTheme.caption,
                                 maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppTheme.caption.copyWith(
-                                  fontWeight: FontWeight.w400,
-                                ),
-                              )
-                            else
-                              Text(
-                                '知识库 · 只读参考',
-                                style: AppTheme.caption.copyWith(
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-            ),
+                                overflow: TextOverflow.ellipsis)
+                          ])),
+                      const Icon(Icons.expand_less, size: 16),
+                    ]))),
             StudioIconButton(
-              tooltip: '刷新目录树',
-              icon: CupertinoIcons.refresh,
-              onPressed: kb == null ? null : store.refreshFileTree,
-            ),
-            const SizedBox(width: 2),
-            StudioIconButton(
-              tooltip: '创建知识库',
-              icon: CupertinoIcons.plus,
-              onPressed: onCreateKb,
+              tooltip: '设置',
+              icon: CupertinoIcons.gear_alt,
+              onPressed: onOpenSettings,
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _TreeFilterBar extends StatelessWidget {
-  const _TreeFilterBar({
-    required this.controller,
-    required this.hasQuery,
-    required this.onChanged,
-    required this.onClear,
-  });
-
-  final TextEditingController controller;
-  final bool hasQuery;
-  final ValueChanged<String> onChanged;
-  final VoidCallback onClear;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
-      child: SizedBox(
-        height: 32,
-        child: TextField(
-          controller: controller,
-          onChanged: onChanged,
-          style: AppTheme.subhead.copyWith(color: AppTheme.ink),
-          decoration: InputDecoration(
-            hintText: '筛选文档…',
-            hintStyle: AppTheme.footnote.copyWith(color: AppTheme.inkSubtle),
-            filled: true,
-            fillColor: AppTheme.paper,
-            isDense: true,
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 8,
-              vertical: 6,
-            ),
-            prefixIcon: const Icon(
-              CupertinoIcons.search,
-              size: 13,
-              color: AppTheme.inkFaint,
-            ),
-            prefixIconConstraints: const BoxConstraints(
-              minWidth: 30,
-              minHeight: 30,
-            ),
-            suffixIcon: hasQuery
-                ? IconButton(
-                    icon: const Icon(
-                      CupertinoIcons.xmark_circle_fill,
-                      size: 13,
-                      color: AppTheme.inkSubtle,
-                    ),
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                      minWidth: 26,
-                      minHeight: 26,
-                    ),
-                    onPressed: onClear,
-                  )
-                : null,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-              borderSide: const BorderSide(color: AppTheme.line),
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-              borderSide: const BorderSide(color: AppTheme.line),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-              borderSide: const BorderSide(color: AppTheme.accent, width: 1.2),
-            ),
-          ),
         ),
       ),
     );
@@ -339,13 +181,13 @@ class _TreeFilterBar extends StatelessWidget {
 class _FileTree extends StatefulWidget {
   const _FileTree({
     required this.store,
-    required this.query,
-    required this.onCreateKb,
+    this.onOpenDocument,
+    required this.onOpenSettings,
   });
 
   final AppStore store;
-  final String query;
-  final VoidCallback onCreateKb;
+  final VoidCallback? onOpenDocument;
+  final VoidCallback onOpenSettings;
 
   @override
   State<_FileTree> createState() => _FileTreeState();
@@ -377,40 +219,15 @@ class _FileTreeState extends State<_FileTree> {
     });
   }
 
-  List<KbNode> _filterNodes(List<KbNode> nodes, String q) {
-    final lower = q.toLowerCase();
-    final out = <KbNode>[];
-    for (final node in nodes) {
-      final matchesSelf = kbDisplayName(node.name).toLowerCase().contains(lower) ||
-          node.name.toLowerCase().contains(lower);
-      if (!node.isDirectory) {
-        if (matchesSelf) out.add(node);
-        continue;
-      }
-      final filteredChildren = _filterNodes(node.children, q);
-      if (matchesSelf || filteredChildren.isNotEmpty) {
-        out.add(
-          KbNode(
-            name: node.name,
-            path: node.path,
-            isDirectory: true,
-            children: matchesSelf ? node.children : filteredChildren,
-          ),
-        );
-      }
-    }
-    return out;
-  }
-
   @override
   Widget build(BuildContext context) {
     if (store.activeKb == null) {
       return _EmptyHint(
         icon: CupertinoIcons.collections,
-        title: '挂载本地知识库',
-        body: '将本机 Markdown 目录关联为只读资料库，助理与编辑器可随时引用。',
-        actionLabel: '创建知识库',
-        onAction: widget.onCreateKb,
+        title: '尚未选择知识库',
+        body: '通过底部「设置」添加本机 Markdown 目录，并选择当前使用的知识库。',
+        actionLabel: '打开设置',
+        onAction: widget.onOpenSettings,
       );
     }
     if (store.kbError != null) {
@@ -418,38 +235,24 @@ class _FileTreeState extends State<_FileTree> {
         icon: CupertinoIcons.exclamationmark_triangle,
         title: '无法读取目录',
         body: store.kbError!,
-        actionLabel: '重试刷新',
-        onAction: store.refreshFileTree,
+        actionLabel: '打开设置',
+        onAction: widget.onOpenSettings,
       );
     }
     if (store.fileTree.isEmpty) {
-      return _EmptyHint(
+      return const _EmptyHint(
         icon: CupertinoIcons.doc_text,
         title: '目录下暂无文档',
-        body: '放入 .md / .markdown 文件后点击刷新即可显示。',
-        actionLabel: '刷新目录',
-        onAction: store.refreshFileTree,
+        body: '在该知识库目录放入 .md / .markdown 文件后即可在此浏览。',
       );
     }
 
     _ensureSeed();
 
-    final searching = widget.query.isNotEmpty;
-    final tree =
-        searching ? _filterNodes(store.fileTree, widget.query) : store.fileTree;
-
-    if (searching && tree.isEmpty) {
-      return const _EmptyHint(
-        icon: CupertinoIcons.search,
-        title: '无匹配文档',
-        body: '换个关键词试试，或清空筛选条件查看全部文件。',
-      );
-    }
-
     final rows = <_TreeRow>[];
     void walk(KbNode node, int depth) {
       rows.add(_TreeRow(node: node, depth: depth));
-      final isExpanded = searching || _expanded.contains(node.path);
+      final isExpanded = _expanded.contains(node.path);
       if (node.isDirectory && isExpanded) {
         for (final child in node.children) {
           walk(child, depth + 1);
@@ -457,7 +260,7 @@ class _FileTreeState extends State<_FileTree> {
       }
     }
 
-    for (final root in tree) {
+    for (final root in store.fileTree) {
       walk(root, 0);
     }
 
@@ -467,10 +270,11 @@ class _FileTreeState extends State<_FileTree> {
       itemBuilder: (context, index) {
         final row = rows[index];
         return _TreeTile(
+          onOpenDocument: widget.onOpenDocument,
           store: store,
           node: row.node,
           depth: row.depth,
-          expanded: searching || _expanded.contains(row.node.path),
+          expanded: _expanded.contains(row.node.path),
           onToggle: () => _toggle(row.node.path),
         );
       },
@@ -490,6 +294,7 @@ class _TreeTile extends StatefulWidget {
     required this.node,
     required this.depth,
     required this.expanded,
+    this.onOpenDocument,
     required this.onToggle,
   });
 
@@ -497,6 +302,7 @@ class _TreeTile extends StatefulWidget {
   final KbNode node;
   final int depth;
   final bool expanded;
+  final VoidCallback? onOpenDocument;
   final VoidCallback onToggle;
 
   @override
@@ -509,7 +315,8 @@ class _TreeTileState extends State<_TreeTile> {
   @override
   Widget build(BuildContext context) {
     final node = widget.node;
-    final selected = !node.isDirectory && widget.store.openFilePath == node.path;
+    final selected =
+        !node.isDirectory && widget.store.openFilePath == node.path;
     final label = kbDisplayName(node.name);
     final indent = 8.0 + widget.depth * 14.0;
 
@@ -536,7 +343,10 @@ class _TreeTileState extends State<_TreeTile> {
               borderRadius: BorderRadius.circular(AppTheme.radiusSm),
               onTap: node.isDirectory
                   ? widget.onToggle
-                  : () => widget.store.openFile(node.path),
+                  : () async {
+                      await widget.store.openFile(node.path);
+                      if (mounted) widget.onOpenDocument?.call();
+                    },
               child: SizedBox(
                 height: 30,
                 child: Stack(
@@ -597,7 +407,8 @@ class _TreeTileState extends State<_TreeTile> {
                                     : node.isDirectory
                                         ? FontWeight.w500
                                         : FontWeight.w400,
-                                color: selected ? AppTheme.accent : AppTheme.ink,
+                                color:
+                                    selected ? AppTheme.accent : AppTheme.ink,
                               ),
                             ),
                           ),

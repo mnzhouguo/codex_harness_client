@@ -3,7 +3,7 @@
 # 使用与 NAR 相同的网关：启动前设置 NAR_API_KEY（或在 shell 中 export）。
 
 # Talkweb /v1/responses 当前可用 glm-5.3；glm-5.3-flash 仅 chat/completions，Codex wire_api=responses 会报「接口地址或模型不存在」
-model = "glm-5.3"
+model = "gpt-6.2-astra"
 model_provider = "talkweb"
 
 [model_providers.talkweb]

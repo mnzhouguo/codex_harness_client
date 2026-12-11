@@ -37,7 +37,7 @@ Codex 来自旁路仓库 [`codex_harness`](../codex_harness) 的 cargo 构建产
 ## 自研 NAR
 
 - 设置页配置 `agent_runtime.dll`、Base URL、API Key、Model
-- 开发默认 DLL：`D:\code\native-agent-runtime\build-core\src\Debug\agent_runtime.dll`
+- 开发默认 DLL：`D:\code\native-agent-runtime\build\tdd\src\Release\agent_runtime.dll`
 - 也可通过 `NAR_API_KEY` / `NAR_BASE_URL` / `NAR_MODEL` 注入
 
 ## 开发约定

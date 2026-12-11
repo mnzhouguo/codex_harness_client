@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:webview_windows/webview_windows.dart';
 
 import '../theme.dart';
+import '../models/document_edit.dart';
 import 'markdown_doc_controller.dart';
 
 /// 所见即所得 Markdown 编辑器（Windows WebView2 + Vditor）。
@@ -36,7 +37,10 @@ class _MarkdownWysiwygEditorState extends State<MarkdownWysiwygEditor> {
       );
     }
     return _WebMarkdownWysiwyg(
-      key: const Key('markdown-wysiwyg-webview'),
+      key: ValueKey((
+        'document-edits-v1', View.of(context).display.size,
+        MediaQuery.devicePixelRatioOf(context)
+      )),
       controller: widget.controller,
     );
   }
@@ -54,8 +58,18 @@ class _WebMarkdownWysiwyg extends StatefulWidget {
 class _WebMarkdownWysiwygState extends State<_WebMarkdownWysiwyg>
     implements MarkdownDocHost {
   final WebviewController _web = WebviewController();
+  static const _pageUrl = 'https://md.local/index.html?version=document-selection-3';
   var _ready = false;
+  int _documentVersion = 0;
   var _initialized = false;
+  Size? _pageSize;
+
+  void _fitPage() {
+    final size = _pageSize;
+    if (size == null) return;
+    _run(
+        "void Object.assign(document.body.style, {width: '${size.width}px', height: '${size.height}px'})");
+  }
 
   @override
   void initState() {
@@ -82,12 +96,18 @@ class _WebMarkdownWysiwygState extends State<_WebMarkdownWysiwyg>
         assetsDir,
         WebviewHostResourceAccessKind.allow,
       );
-      await _web.loadUrl('https://md.local/index.html');
+      await _web.loadUrl(_pageUrl);
       if (!mounted) return;
       setState(() => _initialized = true);
     } catch (error) {
       debugPrint('Markdown WYSIWYG WebView init failed: $error');
     }
+  }
+
+  @override
+  void reassemble() {
+    super.reassemble();
+    _run('if (location.href !== ${_jsString(_pageUrl)}) location.replace(${_jsString(_pageUrl)})');
   }
 
   @override
@@ -108,6 +128,7 @@ class _WebMarkdownWysiwygState extends State<_WebMarkdownWysiwyg>
   }
 
   void _onBridgeMessage(dynamic raw) {
+    if (!mounted) return;
     final text = raw is String ? raw : raw?.toString() ?? '';
     Map<String, dynamic>? data;
     try {
@@ -118,11 +139,21 @@ class _WebMarkdownWysiwygState extends State<_WebMarkdownWysiwyg>
     final type = data['type'] as String?;
     if (type == 'ready') {
       _ready = true;
+      _fitPage();
       widget.controller.markReady();
       setText(widget.controller.text);
       return;
     }
-    if (type == 'change') {
+    if (type == 'selection' && data['version'] == _documentVersion) {
+      final start = data['start'], end = data['end'];
+      if (start == null) {
+        widget.controller.onSelection?.call(null);
+      } else if (start is int && end is int && start >= 0 && end <= widget.controller.text.length &&
+          start < end && widget.controller.text.substring(start, end) == data['excerpt']) {
+        widget.controller.onSelection?.call((start: start, end: end), preview: data['preview'] as String?);
+      }
+    }
+    if (type == 'change' && data['version'] == _documentVersion) {
       widget.controller.applyHostChange(
         text: data['text'] as String? ?? '',
         offset: (data['offset'] as num?)?.toInt() ?? 0,
@@ -142,8 +173,16 @@ class _WebMarkdownWysiwygState extends State<_WebMarkdownWysiwyg>
   String _jsString(String value) => jsonEncode(value);
 
   @override
-  void setText(String text) =>
-      _run('window.mdEditor && window.mdEditor.setText(${_jsString(text)});');
+  void setText(String text) {
+    final mark = widget.controller.mark;
+    final selection = widget.controller.selection;
+    _run('window.mdEditor?.setText(${_jsString(text)}, ${mark?.$1}, ${mark?.$2}, ${++_documentVersion});'
+        'window.mdEditor?.showSelection?.(${selection?.start}, ${selection?.end});');
+  }
+
+  @override
+  void showSelection(DocumentRange? value) =>
+      _run('window.mdEditor?.showSelection?.(${value?.start}, ${value?.end});');
 
   @override
   void jumpTo(int offset) =>
@@ -211,7 +250,25 @@ class _WebMarkdownWysiwygState extends State<_WebMarkdownWysiwyg>
         ),
       );
     }
-    return Webview(_web);
+    final scale = MediaQuery.devicePixelRatioOf(context);
+    return LayoutBuilder(builder: (context, bounds) {
+      if (_pageSize != bounds.biggest) {
+        _pageSize = bounds.biggest;
+        _fitPage();
+      }
+      // Keep the native texture at a stable pixel density while the document reflows.
+      final surface = View.of(context).display.size / scale;
+      return ClipRect(
+          child: OverflowBox(
+        alignment: Alignment.topLeft,
+        minWidth: surface.width,
+        maxWidth: surface.width,
+        minHeight: surface.height,
+        maxHeight: surface.height,
+        child: Webview(_web,
+            width: surface.width, height: surface.height, scaleFactor: scale),
+      ));
+    });
   }
 }
 
@@ -240,6 +297,8 @@ class _PlainMarkdownFallbackState extends State<_PlainMarkdownFallback>
     widget.controller.attachHost(this);
     _text.addListener(_onText);
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      setText(widget.controller.text);
       widget.controller.markReady();
       widget.controller.applyHostChange(
         text: _text.text,
@@ -267,6 +326,20 @@ class _PlainMarkdownFallbackState extends State<_PlainMarkdownFallback>
       canUndo: _undo.isNotEmpty,
       canRedo: _redo.isNotEmpty,
     );
+    final range = _text.selection;
+    if (_focus.hasFocus) widget.controller.onSelection?.call(
+      range.isValid && !range.isCollapsed ? (start: range.start, end: range.end) : null);
+  }
+
+  @override
+  void showSelection(DocumentRange? value) {
+    _syncing = true;
+    if (value != null) {
+      _text.selection = TextSelection(baseOffset: value.start, extentOffset: value.end);
+    } else if (!_text.selection.isCollapsed) {
+      _text.selection = TextSelection.collapsed(offset: _text.selection.end);
+    }
+    _syncing = false;
   }
 
   void _pushUndo() {
@@ -304,15 +377,17 @@ class _PlainMarkdownFallbackState extends State<_PlainMarkdownFallback>
 
   @override
   void setText(String text) {
-    if (_text.text == text) return;
+    final mark = widget.controller.mark;
+    if (_text.text == text && mark == null) return;
     _syncing = true;
     _text.value = TextEditingValue(
       text: text,
-      selection: TextSelection.collapsed(
+      selection: mark != null ? TextSelection(baseOffset: mark.$1, extentOffset: mark.$2) : TextSelection.collapsed(
         offset: _text.selection.extentOffset.clamp(0, text.length),
       ),
     );
     _syncing = false;
+    if (mark != null) _focus.requestFocus();
   }
 
   @override

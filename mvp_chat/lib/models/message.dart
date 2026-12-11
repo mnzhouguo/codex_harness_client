@@ -1,3 +1,5 @@
+import 'document_edit.dart';
+
 enum MessageRole { user, assistant, system, tool }
 
 enum TimelineKind {
@@ -20,7 +22,11 @@ class TimelineItem {
     this.detail,
     this.paths = const [],
     this.running = false,
-  });
+    this.feedback = 0,
+    List<DocumentEdit>? edits,
+  }) : _edits = edits;
+  List<DocumentEdit>? _edits;
+  List<DocumentEdit> get edits => _edits ??= [];
 
   final String id;
   final TimelineKind kind;
@@ -30,6 +36,9 @@ class TimelineItem {
   String? detail;
   List<String> paths;
   bool running;
+  // Live activity belongs only to the current turn.
+  String progress = '正在准备请求';
+  int feedback;
 
   MessageRole get role => switch (kind) {
         TimelineKind.userText => MessageRole.user,
@@ -49,6 +58,10 @@ class TimelineItem {
         'detail': detail,
         'paths': paths,
         'running': running,
+        if (feedback != 0) 'feedback': feedback,
+        if (edits.isNotEmpty) 'edits': edits.map((e) => e.toJson()).toList(),
+        if (edits.any((e) => e.baseline != null))
+          'editBaseline': edits.firstWhere((e) => e.baseline != null).baseline,
       };
 
   factory TimelineItem.fromJson(Map<String, dynamic> json) {
@@ -73,6 +86,8 @@ class TimelineItem {
       title: json['title'] as String?,
       detail: json['detail'] as String?,
       paths: (json['paths'] as List<dynamic>? ?? []).map((e) => e.toString()).toList(),
+      feedback: json['feedback'] as int? ?? 0,
+      edits: (json['edits'] as List?)?.map((e) => DocumentEdit.fromJson(e, json['editBaseline'] as String?)).toList(),
       running: json['running'] as bool? ?? false,
       createdAt: DateTime.parse(json['createdAt'] as String),
     );

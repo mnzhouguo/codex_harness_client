@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/services.dart' show rootBundle;
 
 import '../models/message.dart';
 import 'json_rpc_client.dart';
@@ -13,6 +14,8 @@ class AppServerSession implements AgentThreadSession {
   var _initialized = false;
 
   final _toolCards = <String, TimelineItem>{};
+  final _activeTools = <String, String>{};
+  String? _threadId;
   List<TimelineItem>? _messages;
   TimelineItem? _assistant;
   Completer<void>? _turnDone;
@@ -45,7 +48,9 @@ class AppServerSession implements AgentThreadSession {
     final result = await _rpc.request('thread/start', {
       'cwd': cwd,
       'approvalPolicy': 'never',
-      'sandbox': 'danger-full-access',
+      'sandbox': 'read-only',
+      'config': {'windows.sandbox': 'unelevated'},
+      'developerInstructions': await rootBundle.loadString('assets/prompts/assistant.txt', cache: false),
       if (runtimeWorkspaceRoots != null && runtimeWorkspaceRoots.isNotEmpty)
         'runtimeWorkspaceRoots': runtimeWorkspaceRoots,
       if (model != null && model.trim().isNotEmpty) 'model': model.trim(),
@@ -62,12 +67,19 @@ class AppServerSession implements AgentThreadSession {
   @override
   Future<void> resumeThread(String threadId) async {
     await initialize();
-    await _rpc.request('thread/resume', {'threadId': threadId});
+    await _rpc.request('thread/resume', {
+      'threadId': threadId,
+      'sandbox': 'read-only',
+      'approvalPolicy': 'never',
+      'config': {'windows.sandbox': 'unelevated'},
+      'developerInstructions': await rootBundle.loadString('assets/prompts/assistant.txt', cache: false),
+    });
   }
 
   @override
   Future<void> runTurn({
     required String threadId,
+    String? model,
     required String userText,
     required List<TimelineItem> messages,
     required TimelineItem assistant,
@@ -77,13 +89,19 @@ class AppServerSession implements AgentThreadSession {
     await initialize();
     _messages = messages;
     _assistant = assistant;
+    _threadId = threadId;
     _onChanged = onChanged;
     _toolCards.clear();
+    _activeTools.clear();
+    _progress('正在思考');
     _turnError = null;
     _turnDone = Completer<void>();
 
     await _rpc.request('turn/start', {
       'threadId': threadId,
+      'sandboxPolicy': {'type': 'readOnly', 'networkAccess': false},
+      'approvalPolicy': 'never',
+      if (model != null && model.trim().isNotEmpty) 'model': model.trim(),
       'input': [
         {'type': 'text', 'text': userText},
       ],
@@ -125,9 +143,8 @@ class AppServerSession implements AgentThreadSession {
   void _handleServerRequest(JsonRpcServerRequest req) {
     switch (req.method) {
       case 'item/commandExecution/requestApproval':
-        unawaited(_rpc.respond(req.id, {'decision': 'accept'}));
       case 'item/fileChange/requestApproval':
-        unawaited(_rpc.respond(req.id, {'decision': 'accept'}));
+        unawaited(_rpc.respond(req.id, {'decision': 'decline'}));
       case 'item/permissions/requestApproval':
         unawaited(_rpc.respond(req.id, {'permissions': <String, dynamic>{}}));
       default:
@@ -144,6 +161,8 @@ class AppServerSession implements AgentThreadSession {
   }
 
   void _handleNotification(String method, Map<String, dynamic> params) {
+    if (_assistant?.running != true ||
+        (params['threadId'] != null && params['threadId'] != _threadId)) return;
     switch (method) {
       case 'item/agentMessage/delta':
         _appendAssistant(params['delta']?.toString() ?? '');
@@ -174,12 +193,14 @@ class AppServerSession implements AgentThreadSession {
     if (delta.isEmpty) return;
     final assistant = _assistant;
     if (assistant == null) return;
+    _progress('正在撰写回复');
     assistant.text = '${assistant.text}$delta';
     _onChanged?.call();
   }
 
   void _appendReasoning(String itemId, String delta) {
     if (delta.isEmpty) return;
+    _progress('正在思考');
     var card = _toolCards[itemId];
     if (card == null) {
       card = TimelineItem(
@@ -196,6 +217,13 @@ class AppServerSession implements AgentThreadSession {
     _onChanged?.call();
   }
 
+  void _progress(String phase) {
+    final current = _activeTools.isEmpty ? phase : _activeTools.values.last;
+    if (_assistant?.progress == current) return;
+    _assistant?.progress = current;
+    _onChanged?.call();
+  }
+
   void _onItemStarted(Map<String, dynamic> params) {
     final raw = params['item'];
     if (raw is! Map) return;
@@ -203,6 +231,22 @@ class AppServerSession implements AgentThreadSession {
     final type = item['type']?.toString();
     final id = item['id']?.toString();
     if (id == null || id.isEmpty) return;
+
+    final tool = switch (type) {
+      'commandExecution' => '正在调用工具 · 终端',
+      'fileChange' => '正在修改文件',
+      'webSearch' => '正在搜索',
+      'mcpToolCall' ||
+      'dynamicToolCall' =>
+        '正在调用工具 · ${item['tool'] ?? '外部工具'}',
+      _ => null,
+    };
+    if (tool != null) {
+      _activeTools[id] = tool;
+      _progress(tool);
+    } else if (type == 'reasoning') {
+      _progress('正在思考');
+    }
 
     TimelineItem? card;
     if (type == 'commandExecution') {
@@ -255,6 +299,7 @@ class AppServerSession implements AgentThreadSession {
       return;
     }
     if (id == null) return;
+    if (_activeTools.remove(id) != null) _progress('正在分析工具结果');
     final card = _toolCards[id];
     if (card == null) return;
     card.running = false;

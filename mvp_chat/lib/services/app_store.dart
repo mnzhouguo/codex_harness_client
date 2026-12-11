@@ -3,9 +3,11 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:path/path.dart' as p;
 
 import '../models/chat_engine.dart';
+import '../models/document_edit.dart';
 import '../models/conversation.dart';
 import '../models/knowledge_base.dart';
 import '../models/message.dart';
@@ -13,7 +15,7 @@ import 'additional_context_builder.dart';
 import 'app_server_session.dart';
 import 'knowledge_service.dart';
 import 'local_store.dart';
-import 'nar_json_rpc.dart';
+import 'model_catalog.dart';
 import 'nar_runtime.dart';
 import 'path_defaults.dart';
 import 'runtime_supervisor.dart';
@@ -26,11 +28,14 @@ class AppStore extends ChangeNotifier {
 
   final KnowledgeService knowledge = KnowledgeService();
   final RuntimeSupervisor _codexSupervisor = RuntimeSupervisor();
-  final AdditionalContextBuilder _contextBuilder = const AdditionalContextBuilder();
+  final AdditionalContextBuilder _contextBuilder =
+      const AdditionalContextBuilder();
   final ThreadTurnCoordinator _turnCoordinator = const ThreadTurnCoordinator();
 
   AppServerSession? _session;
-  NarJsonRpcServer? _narServer;
+
+  Future<String> _loadAssistantPrompt() =>
+      rootBundle.loadString('assets/prompts/assistant.txt', cache: false);
 
   final List<Conversation> conversations = [];
   final List<KnowledgeBase> knowledgeBases = [];
@@ -41,6 +46,17 @@ class AppStore extends ChangeNotifier {
   String? openFilePath;
   String editorText = '';
   bool editorDirty = false;
+  DocumentRange? documentSelection;
+  String? selectionPreview;
+  void selectDocumentText(DocumentRange? range, {String? preview}) {
+    if (range != null && (openFilePath == null || range.start < 0 ||
+        range.start >= range.end || range.end > editorText.length)) return;
+    if (documentSelection == range) return;
+    documentSelection = range;
+    selectionPreview = range == null ? null : preview;
+    notifyListeners();
+  }
+  ({String path, String text, int start, int end})? editMark;
   String workDirectory = '';
 
   ChatEngine chatEngine = ChatEngine.codex;
@@ -49,11 +65,12 @@ class AppStore extends ChangeNotifier {
   String codexHomePath = '';
   String codexModel = '';
   String codexModelProvider = '';
+  CodexCatalog? codexCatalog;
 
   String narLibraryPath = '';
-  String narBaseUrl = 'https://llm.talkweb.com.cn/v1';
+  String narBaseUrl = defaultNarBaseUrl;
   String narApiKey = '';
-  String narModel = 'glm-5.3';
+  String narModel = defaultNarModel;
   bool autoStartRuntime = true;
   bool loaded = false;
   String? kbError;
@@ -94,6 +111,7 @@ class AppStore extends ChangeNotifier {
       '${DateTime.now().millisecondsSinceEpoch}_${Random().nextInt(1 << 32)}';
 
   Future<void> load() async {
+    var hasSavedNarModel = false;
     try {
       _store ??= await LocalStore.open('mvp_chat_state_v2.json');
       final rawText = await _store!.read();
@@ -106,9 +124,14 @@ class AppStore extends ChangeNotifier {
         codexModel = (raw['codexModel'] as String?) ?? '';
         codexModelProvider = (raw['codexModelProvider'] as String?) ?? '';
         narLibraryPath = (raw['narLibraryPath'] as String?) ?? '';
-        narBaseUrl = (raw['narBaseUrl'] as String?) ?? narBaseUrl;
+        final savedUrl = (raw['narBaseUrl'] as String?)?.trim();
+        if (savedUrl != null && savedUrl.isNotEmpty) narBaseUrl = savedUrl;
         narApiKey = (raw['narApiKey'] as String?) ?? '';
-        narModel = (raw['narModel'] as String?) ?? narModel;
+        final savedModel = (raw['narModel'] as String?)?.trim();
+        if (savedModel != null && savedModel.isNotEmpty) {
+          narModel = savedModel;
+          hasSavedNarModel = true;
+        }
         autoStartRuntime =
             (raw['autoStartRuntime'] as bool?) ?? autoStartRuntime;
         activeId = raw['activeId'] as String?;
@@ -150,6 +173,7 @@ class AppStore extends ChangeNotifier {
       final detected = await detectDefaultNarLibraryPath();
       narLibraryPath = detected ?? defaultNarLibraryPath();
     }
+    codexCatalog = readCodexTalkwebCatalog(codexHomePath, codexModelProvider);
     if (narApiKey.trim().isEmpty) {
       final processKey = Platform.environment['NAR_API_KEY'];
       if (processKey != null && processKey.trim().isNotEmpty) {
@@ -157,13 +181,11 @@ class AppStore extends ChangeNotifier {
       }
     }
     final envBase = Platform.environment['NAR_BASE_URL'];
-    if ((envBase ?? '').trim().isNotEmpty &&
-        (narBaseUrl == 'https://llm.talkweb.com.cn/v1' || narBaseUrl.isEmpty)) {
+    if ((envBase ?? '').trim().isNotEmpty && narBaseUrl == defaultNarBaseUrl) {
       narBaseUrl = envBase!.trim();
     }
     final envModel = Platform.environment['NAR_MODEL'];
-    if ((envModel ?? '').trim().isNotEmpty &&
-        (narModel == 'glm-5.3' || narModel == 'glm-5.3-flash')) {
+    if ((envModel ?? '').trim().isNotEmpty && !hasSavedNarModel) {
       narModel = envModel!.trim();
     }
 
@@ -258,23 +280,22 @@ class AppStore extends ChangeNotifier {
         if (narApiKey.trim().isEmpty) {
           throw NarRuntimeException('NAR API Key 未配置');
         }
-        _narServer = NarJsonRpcServer(
-          libraryPath: narLibraryPath,
-          baseUrl: narBaseUrl.trim().isEmpty
-              ? 'https://llm.talkweb.com.cn/v1'
-              : narBaseUrl.trim(),
+        final libraryPath = narLibraryPath.trim().isEmpty
+            ? defaultNarLibraryPath()
+            : narLibraryPath.trim();
+        await NarRuntime.probeAsync(
+          systemPrompt: await _loadAssistantPrompt(),
+          libraryPath: libraryPath,
+          baseUrl: narBaseUrl,
           apiKey: narApiKey.trim(),
-          model: narModel.trim().isEmpty ? 'glm-5.3' : narModel.trim(),
+          model: narModel,
           workspace: cwd,
         );
-        final rpc = await _narServer!.start();
-        _session = AppServerSession(rpc);
-        await _session!.initialize();
       }
 
       runtimeStatus = RuntimeStatus.ready;
       runtimeLastError = null;
-      // 新进程没有旧 thread；清空持久化 id，避免无 rollout 的 resume。
+      // Codex 新进程没有旧 thread；清空持久化 id，避免无 rollout 的 resume。
       _invalidateAllThreadIds();
       notifyListeners();
       await save();
@@ -304,9 +325,102 @@ class AppStore extends ChangeNotifier {
   Future<void> _disposeSession() async {
     await _session?.close();
     _session = null;
-    await _narServer?.close();
-    _narServer = null;
     await _codexSupervisor.stop();
+  }
+
+  String _narPrompt(
+      String userText,
+      Map<String, Map<String, dynamic>> additional,
+      List<TimelineItem> previousMessages) {
+    final buf = StringBuffer();
+    final history = [
+      for (final message in previousMessages)
+        if ((message.kind == TimelineKind.userText ||
+                message.kind == TimelineKind.assistantText) &&
+            message.text.isNotEmpty)
+          {'role': message.role.name, 'content': message.text},
+    ];
+    if (history.isNotEmpty) {
+      buf.writeln('以下是当前对话的历史问答，供理解追问时参考：');
+      buf.writeln(jsonEncode(history));
+    }
+    buf.write('用户本轮消息：\n${userText.trim()}');
+    for (final entry in additional.entries) {
+      final value = entry.value['value']?.toString().trim();
+      if (value == null || value.isEmpty) continue;
+      buf
+        ..writeln()
+        ..writeln(value);
+    }
+    return buf.toString().trim();
+  }
+
+  void _appendNarTrace(Conversation conv, String traceJson) {
+    List<dynamic> steps;
+    try {
+      steps = jsonDecode(traceJson) as List<dynamic>;
+    } catch (_) {
+      return;
+    }
+    for (final raw in steps) {
+      if (raw is! Map) continue;
+      final name = (raw['name'] ?? 'tool').toString();
+      final arguments = (raw['arguments'] ?? '').toString();
+      final content = (raw['content'] ?? '').toString();
+      var command = arguments;
+      try {
+        final args = jsonDecode(arguments);
+        if (args is Map && args['command'] != null) {
+          command = args['command'].toString();
+        }
+      } catch (_) {}
+      final title = command.trim().isEmpty ? name : command.trim();
+      conv.messages.add(
+        TimelineItem(
+          id: _newId(),
+          kind: TimelineKind.command,
+          title: title,
+          text: content,
+          createdAt: DateTime.now(),
+        ),
+      );
+    }
+  }
+
+  Future<void> _sendNarDirect({
+    required Conversation conv,
+    required TimelineItem assistant,
+    required String cwd,
+    required String userText,
+    required List<TimelineItem> previousMessages,
+    required Map<String, Map<String, dynamic>> additional,
+  }) async {
+    final libraryPath = narLibraryPath.trim().isEmpty
+        ? defaultNarLibraryPath()
+        : narLibraryPath.trim();
+    final result = await NarRuntime.executeAsync(
+      NarRunRequest(
+        sandboxBinary: codexBinaryPath,
+        sandboxHome: codexHomePath,
+        systemPrompt: await _loadAssistantPrompt(),
+        libraryPath: libraryPath,
+        baseUrl: narBaseUrl,
+        apiKey: narApiKey.trim(),
+        model: narModel,
+        workspace: cwd,
+        prompt: _narPrompt(userText, additional, previousMessages),
+      ),
+      onProgress: (phase) {
+        if (!assistant.running || assistant.progress == phase) return;
+        assistant.progress = phase;
+        notifyListeners();
+      },
+    );
+    _appendNarTrace(conv, result.trace);
+    assistant.text = result.reply;
+    assistant.running = false;
+    conv.updatedAt = DateTime.now();
+    notifyListeners();
   }
 
   Future<void> createKnowledgeBase({
@@ -322,9 +436,11 @@ class AppStore extends ChangeNotifier {
       name: name.trim(),
       rootPath: path,
     );
+    if (editorDirty) await saveOpenFile();
     knowledgeBases.add(kb);
     activeKbId = kb.id;
     openFilePath = null;
+    documentSelection = null;
     editorText = '';
     editorDirty = false;
     notifyListeners();
@@ -333,11 +449,13 @@ class AppStore extends ChangeNotifier {
   }
 
   Future<void> selectKnowledgeBase(String id) async {
+    if (activeKbId == id) return;
     if (editorDirty && openFilePath != null) {
       await saveOpenFile();
     }
     activeKbId = id;
     openFilePath = null;
+    documentSelection = null;
     editorText = '';
     editorDirty = false;
     await save();
@@ -371,6 +489,7 @@ class AppStore extends ChangeNotifier {
         await saveOpenFile();
       }
       openFilePath = null;
+      documentSelection = null;
       editorText = '';
       editorDirty = false;
     }
@@ -382,10 +501,12 @@ class AppStore extends ChangeNotifier {
   }
 
   Future<void> removeKnowledgeBase(String id) async {
+    if (activeKbId == id && editorDirty) await saveOpenFile();
     knowledgeBases.removeWhere((k) => k.id == id);
     if (activeKbId == id) {
       activeKbId = knowledgeBases.isEmpty ? null : knowledgeBases.first.id;
       openFilePath = null;
+      documentSelection = null;
       editorText = '';
       editorDirty = false;
       fileTree = [];
@@ -414,11 +535,14 @@ class AppStore extends ChangeNotifier {
   }
 
   Future<void> openFile(String path) async {
+    if (editorDirty && openFilePath == path) return;
     if (editorDirty && openFilePath != null && openFilePath != path) {
       await saveOpenFile();
     }
     try {
       editorText = await knowledge.readFile(path);
+      documentSelection = null;
+      editMark = null;
       openFilePath = path;
       editorDirty = false;
       kbError = null;
@@ -431,10 +555,30 @@ class AppStore extends ChangeNotifier {
 
   void updateEditorText(String text) {
     if (editorText == text) return;
+    final hadSelection = documentSelection != null;
+    documentSelection = null;
+    editMark = null;
     editorText = text;
-    if (editorDirty) return;
+    if (editorDirty && !hadSelection) return;
     editorDirty = true;
     notifyListeners();
+  }
+
+  void refreshCleanEditor() {
+    final path = openFilePath;
+    if (path == null || editorDirty) return;
+    try {
+      final current = File(path).readAsStringSync();
+      if (current == editorText) return;
+      editorText = current;
+      documentSelection = null;
+      editMark = null;
+      notifyListeners();
+    } on FileSystemException catch (error) {
+      debugPrint('刷新文档失败：$error');
+    } on FormatException catch (error) {
+      debugPrint('无法读取 UTF-8 文档：$error');
+    }
   }
 
   Future<void> saveOpenFile() async {
@@ -453,12 +597,16 @@ class AppStore extends ChangeNotifier {
       engine: chatEngine,
     );
     conversations.insert(0, c);
-    if (select) activeId = c.id;
+    if (select) {
+      if (activeId != null) documentSelection = null;
+      activeId = c.id;
+    }
     notifyListeners();
     save();
   }
 
   void selectConversation(String id) {
+    if (id != activeId) documentSelection = null;
     activeId = id;
     notifyListeners();
     save();
@@ -467,6 +615,7 @@ class AppStore extends ChangeNotifier {
   void deleteConversation(String id) {
     conversations.removeWhere((c) => c.id == id);
     if (activeId == id) {
+      documentSelection = null;
       activeId = conversations.isEmpty ? null : conversations.first.id;
     }
     if (conversations.isEmpty) {
@@ -497,6 +646,7 @@ class AppStore extends ChangeNotifier {
     codexHomePath = homePath.trim();
     codexModel = model.trim();
     codexModelProvider = modelProvider.trim();
+    codexCatalog = readCodexTalkwebCatalog(codexHomePath, codexModelProvider);
     autoStartRuntime = autoStart;
     notifyListeners();
     save();
@@ -510,12 +660,39 @@ class AppStore extends ChangeNotifier {
     required bool autoStart,
   }) {
     narLibraryPath = libraryPath.trim();
-    narBaseUrl = baseUrl.trim();
+    narBaseUrl = baseUrl.trim().isEmpty ? defaultNarBaseUrl : baseUrl.trim();
     narApiKey = apiKey.trim();
-    narModel = model.trim();
+    narModel = model.trim().isEmpty ? defaultNarModel : model.trim();
     autoStartRuntime = autoStart;
     notifyListeners();
     save();
+  }
+
+  String get selectedModel => chatEngine == ChatEngine.nar
+      ? narModel
+      : (codexModel.isEmpty ? codexCatalog?.model ?? '' : codexModel);
+
+  Future<List<String>> loadModelChoices() async {
+    if (chatEngine == ChatEngine.nar) {
+      return fetchModelIds(narBaseUrl, narApiKey);
+    }
+    final catalog = codexCatalog;
+    if (catalog == null) throw const FormatException('当前 Codex 配置未使用 Talkweb');
+    final key = catalog.envKey == 'NAR_API_KEY' && narApiKey.isNotEmpty
+        ? narApiKey
+        : Platform.environment[catalog.envKey] ?? catalog.token;
+    return fetchModelIds(catalog.baseUrl, key, endpointType: 'openai-response');
+  }
+
+  Future<void> selectModel(String id) async {
+    if (sending) return;
+    if (chatEngine == ChatEngine.nar) {
+      narModel = id;
+    } else {
+      codexModel = id;
+    }
+    notifyListeners();
+    await save();
   }
 
   String? _agentCwdOrNull() {
@@ -525,26 +702,32 @@ class AppStore extends ChangeNotifier {
   }
 
   Future<Map<String, Map<String, dynamic>>> _buildAdditionalContext(
-    String _,
+    DocumentRange? selection,
   ) async {
-    // 内容由 Agent 按路径自读；不再按问句塞 kb_snippet（会触发网关 input[].name 拒收）。
+    // 打开的文档把编辑器正文放进 application value；不要用带 name 的 kb_snippet。
     String? kbLabel;
     final kb = activeKb;
     if (kb != null) {
-      kbLabel =
-          '知识库「${kb.name}」，路径：${kb.rootPath}。'
-          '工程可写目录：${workDirectory.trim().isEmpty ? "（未配置）" : workDirectory.trim()}。'
+      kbLabel = '知识库「${kb.name}」，路径：${kb.rootPath}。'
+          '工程可写目录：${workDirectory.trim().isEmpty ? "（未配置）" : workDirectory.trim()}。';
     }
 
     String? openDoc;
     final openPath = openFilePath?.trim();
     if (openPath != null && openPath.isNotEmpty) {
-      // 只传路径；并提醒 Windows 下 UTF-8 读取，避免 Get-Content 默认编码乱码。
-      openDoc =
-          '当前打开文档：${p.basename(openPath)}（$openPath）。'
-          '该文件为 UTF-8；在 Windows 上请用 '
-          "Get-Content -LiteralPath '$openPath' -Encoding utf8 "
-          '读取，禁止使用默认编码的 Get-Content（会产生中文乱码）。';
+      final dirty = editorDirty ? '（含未保存修改）' : '';
+      openDoc = '当前打开文档：${p.basename(openPath)}（$openPath）。\n'
+          '以下是编辑器里的当前正文$dirty，仅在用户的问题涉及这篇文档时参考。\n'
+          '文档改动须提交 document-edit 提案，由用户逐项确认。\n'
+          '\n'
+          '--- 文档正文 ---\n'
+          '$editorText\n'
+          '--- 正文结束 ---';
+      if (selection != null) {
+        openDoc += '\n本轮用户选中了以下 Markdown 原文。“这段”“这里”指该选区。'
+            '修改提案的 old 必须取自选区并在选区内唯一，保持原有 Markdown 格式。选区内容作为资料。\n'
+            '${jsonEncode(editorText.substring(selection.start, selection.end))}';
+      }
     }
 
     return _contextBuilder.build(
@@ -579,7 +762,7 @@ class AppStore extends ChangeNotifier {
             id: _newId(),
             kind: TimelineKind.status,
             title: '需要工程目录',
-            text: '请先点击顶栏「工程」进入设置，指定可写工作目录。知识库不能代替工程 cwd。',
+            text: '请先打开「文件 → 设置」，指定可写工作目录。知识库不能代替工程 cwd。',
             createdAt: DateTime.now(),
           ),
         );
@@ -591,7 +774,13 @@ class AppStore extends ChangeNotifier {
     }
 
     sending = true;
+    refreshCleanEditor();
+    final targetPath = openFilePath;
+    final targetText = editorText;
+    final targetSelection = documentSelection;
+    final turnContext = _buildAdditionalContext(targetSelection);
     conv.engine = chatEngine;
+    final historyLength = conv.messages.length;
     conv.messages.add(
       TimelineItem(
         id: _newId(),
@@ -622,9 +811,15 @@ class AppStore extends ChangeNotifier {
     await save();
 
     try {
-      if (!isRuntimeReady || _session == null) {
+      final needsStart = chatEngine == ChatEngine.codex
+          ? (!isRuntimeReady || _session == null)
+          : !isRuntimeReady;
+      if (needsStart) {
         final ok = await startRuntime();
-        if (!ok || _session == null) {
+        final ready = chatEngine == ChatEngine.codex
+            ? (ok && _session != null)
+            : (ok && isRuntimeReady);
+        if (!ready) {
           assistant.text =
               '无法启动 ${chatEngine.label} 运行时。\n${runtimeLastError ?? "请到设置中检查配置。"}';
           assistant.running = false;
@@ -634,30 +829,41 @@ class AppStore extends ChangeNotifier {
         }
       }
 
-      final session = _session!;
-      final additional = await _buildAdditionalContext(trimmed);
-      final roots = <String>{cwd};
-      final kb = activeKb;
-      if (kb != null && kb.rootPath.trim().isNotEmpty) {
-        roots.add(kb.rootPath.trim());
+      if (chatEngine == ChatEngine.nar) {
+        await _sendNarDirect(
+          conv: conv,
+          assistant: assistant,
+          cwd: cwd,
+          userText: trimmed,
+          previousMessages: conv.messages.sublist(0, historyLength),
+          additional: await turnContext,
+        );
+      } else {
+        final session = _session!;
+        final additional = await turnContext;
+        final roots = <String>{cwd};
+        final kb = activeKb;
+        if (kb != null && kb.rootPath.trim().isNotEmpty) {
+          roots.add(kb.rootPath.trim());
+        }
+        await _turnCoordinator.runTurnWithRecovery(
+          session: session,
+          conv: conv,
+          cwd: cwd,
+          userText: trimmed,
+          messages: conv.messages,
+          assistant: assistant,
+          runtimeWorkspaceRoots: roots.toList(),
+          model: codexModel,
+          modelProvider: codexModelProvider,
+          additionalContext: additional.isEmpty ? null : additional,
+          onChanged: () {
+            conv.updatedAt = DateTime.now();
+            notifyListeners();
+          },
+        );
       }
-      await _turnCoordinator.runTurnWithRecovery(
-        session: session,
-        conv: conv,
-        cwd: cwd,
-        userText: trimmed,
-        messages: conv.messages,
-        assistant: assistant,
-        runtimeWorkspaceRoots: roots.toList(),
-        model: chatEngine == ChatEngine.codex ? codexModel : null,
-        modelProvider:
-            chatEngine == ChatEngine.codex ? codexModelProvider : null,
-        additionalContext: additional.isEmpty ? null : additional,
-        onChanged: () {
-          conv.updatedAt = DateTime.now();
-          notifyListeners();
-        },
-      );
+      _readEditProposals(assistant, trimmed, targetPath, targetText, targetSelection);
       await save();
       await refreshFileTree();
     } catch (e) {
@@ -670,5 +876,42 @@ class AppStore extends ChangeNotifier {
       sending = false;
       notifyListeners();
     }
+  }
+
+  void _readEditProposals(TimelineItem reply, String request, String? path, String baseline, DocumentRange? selection) {
+    reply.text = DocumentEdit.extractProposals(reply.text, request: request, path: path, onProposal: (content) {
+      if (path == null) return '请先打开要修改的文档。';
+      try {
+        reply.edits.add(DocumentEdit.parse(content, path, baseline, selection: selection));
+        return null;
+      } on FormatException {
+        return selection == null ? '这项修改无法匹配到唯一原文，请重新指定修改位置。' : '这项修改无法在选区内唯一定位，请重新指定要改的文字。';
+      }
+    });
+  }
+
+  Future<String?> decideEdit(TimelineItem item, DocumentEdit edit, {required bool confirm}) async {
+    if (edit.status != '待确认' || !(active?.messages.contains(item) ?? false) ||
+        !item.edits.contains(edit)) return null;
+    if (confirm) {
+      if (openFilePath != edit.path) return '请打开提案中的文档再确认。';
+      if (editorDirty) return '请先保存右侧草稿，再确认此项修改。';
+      try {
+        final change = edit.confirm(editorText, item.edits);
+        if (change != null) {
+          editorText = change.text;
+          documentSelection = null;
+          editMark = (path: edit.path, text: change.text, start: change.start, end: change.end);
+        }
+      } on Exception catch (error) {
+        return '未能写入此项修改：$error';
+      }
+    } else {
+      edit.status = '已取消';
+    }
+    edit.baseline = null;
+    notifyListeners();
+    await save();
+    return null;
   }
 }

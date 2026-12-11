@@ -10,8 +10,10 @@ import 'nar_runtime.dart';
 Future<String?> detectDefaultNarLibraryPath() async {
   final candidates = <String>[
     defaultNarLibraryPath(),
+    r'D:\code\native-agent-runtime\build\tdd\src\Release\agent_runtime.dll',
+    r'D:\code\native-agent-runtime\build-v02\src\Debug\agent_runtime.dll',
+    r'D:\code\native-agent-runtime\build-core\src\Debug\agent_runtime.dll',
     r'D:\code\native-agent-runtime\build-core\src\Release\agent_runtime.dll',
-    r'D:\code\native-agent-runtime\build\src\Debug\agent_runtime.dll',
   ];
 
   for (final path in candidates) {

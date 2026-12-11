@@ -201,3 +201,43 @@ class _StudioStatusPillState extends State<StudioStatusPill> {
     return Tooltip(message: widget.tooltip!, child: pill);
   }
 }
+
+class WorkspaceLogo extends StatelessWidget {
+  const WorkspaceLogo({super.key, required this.size});
+  final double size;
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+      dimension: size, child: CustomPaint(painter: const _LogoPainter()));
+}
+
+class _LogoPainter extends CustomPainter {
+  const _LogoPainter();
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 34);
+    final paint = Paint()..color = const Color(0xff213e58);
+    canvas.drawRRect(
+        RRect.fromRectAndRadius(
+            const Rect.fromLTWH(0, 0, 34, 34), const Radius.circular(10)),
+        paint);
+    canvas.drawPath(
+        Path()
+          ..moveTo(6, 14.6)
+          ..lineTo(28, 7)
+          ..lineTo(14.8, 19.4)
+          ..lineTo(13.5, 24.6)
+          ..lineTo(12, 18)
+          ..close(),
+        paint..color = const Color(0xfff4fbff));
+    canvas.drawPath(
+        Path()
+          ..moveTo(15.2, 19.8)
+          ..lineTo(28, 7)
+          ..lineTo(23.2, 26.6)
+          ..close(),
+        paint..color = const Color(0xff86efda));
+  }
+
+  @override
+  bool shouldRepaint(_LogoPainter old) => false;
+}

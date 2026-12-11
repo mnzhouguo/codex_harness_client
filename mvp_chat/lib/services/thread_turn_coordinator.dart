@@ -14,6 +14,7 @@ abstract class AgentThreadSession {
 
   Future<void> runTurn({
     required String threadId,
+    String? model,
     required String userText,
     required List<TimelineItem> messages,
     required TimelineItem assistant,
@@ -91,6 +92,7 @@ class ThreadTurnCoordinator {
     Future<void> once(String id) {
       return session.runTurn(
         threadId: id,
+        model: model,
         userText: userText,
         messages: messages,
         assistant: assistant,

@@ -226,6 +226,12 @@
         margin: 0 !important;
         padding: 0 !important;
       }
+      ::highlight(confirmed-edit) { background: #ffe8a3; color: #392d13; }
+      ::highlight(chat-selection) { background: #d2e6fc; color: #172f4d; }
+      .vditor-reset::selection, .vditor-reset ::selection { background: #d2e6fc; color: #172f4d; }
+      .document-deletion { position: fixed; pointer-events: none; z-index: 3;
+        color: #713b11; background: #ffedcf; border-left: 3px solid #bc641a;
+        font: 12px/20px sans-serif; padding: 0 6px; border-radius: 2px; }
     </style>
   </head>
   <body>
@@ -253,6 +259,11 @@
       }
 
       var suppress = false;
+      let sourceText = "", documentVersion = 0;
+      function publishText(text, canRedo) {
+        sourceText = text;
+        post("change", {text, version: documentVersion, offset: 0, canUndo: true, canRedo});
+      }
       var vditor = new Vditor("vditor", {
         mode: "wysiwyg",
         cdn: "https://md.local",
@@ -283,12 +294,147 @@
           }
 
           function emitChange() {
-            post("change", {
-              text: vditor.getValue(),
-              offset: 0,
-              canUndo: true,
-              canRedo: true,
-            });
+            publishText(vditor.getValue(), true);
+          }
+
+          let deletion = null;
+          function clearMark() {
+            window.CSS?.highlights?.delete("confirmed-edit");
+            deletion?.remove();
+            deletion = null;
+            reset?.removeEventListener("scroll", clearDeletion);
+          }
+          function clearDeletion() {
+            if (deletion) clearMark();
+          }
+          reset?.addEventListener("beforeinput", clearMark);
+          let quote = null;
+          function showSelection(start, end) {
+            if (quote && quote.start === start && quote.end === end) return;
+            quote = null;
+            window.CSS?.highlights?.delete("chat-selection");
+            if (Number.isInteger(start) && end > start) revealEdit(sourceText, start, end, true);
+          }
+          function highlightQuote(range, start, end) {
+            quote = {start, end};
+            if (window.CSS?.highlights) CSS.highlights.set("chat-selection", new Highlight(range));
+          }
+          function captureSelection() {
+            const native = window.getSelection();
+            const range = native.rangeCount && native.getRangeAt(0);
+            if (!range || !reset.contains(range.commonAncestorContainer) || range.collapsed) {
+              if (quote) {
+                showSelection(null, null);
+                post("selection", {version: documentVersion, start: null});
+              }
+              return;
+            }
+            // Serialize a detached copy so repeated text and link destinations keep
+            // their actual positions without modifying the editor or its undo stack.
+            const clone = reset.cloneNode(true);
+            function counterpart(node) {
+              if (node === reset) return clone;
+              const parent = node.parentNode;
+              return counterpart(parent).childNodes[Array.prototype.indexOf.call(parent.childNodes, node)];
+            }
+            const copy = document.createRange();
+            copy.setStart(counterpart(range.startContainer), range.startOffset);
+            copy.setEnd(counterpart(range.endContainer), range.endOffset);
+            // Include paired Markdown delimiters when the selection crosses
+            // the whole edge of an inline format (e.g. bold followed by prose).
+            for (const side of ["start", "end"]) {
+              let node = range[side + "Container"];
+              let offset = range[side + "Offset"];
+              const opposite = side === "start" ? range.endContainer : range.startContainer;
+              while (node !== reset && offset === (side === "start" ? 0 : (node.length ?? node.childNodes.length))) {
+                if (node.nodeType === 1 && node.matches("strong,em,s,del,a,code") && !node.contains(opposite)) {
+                  if (side === "start") copy.setStartBefore(counterpart(node));
+                  else copy.setEndAfter(counterpart(node));
+                }
+                const parent = node.parentNode;
+                offset = Array.prototype.indexOf.call(parent.childNodes, node) + (side === "end" ? 1 : 0);
+                node = parent;
+              }
+            }
+            let token = "\uE010";
+            while (sourceText.includes(token) || clone.textContent.includes(token)) token += "\uE010";
+            const tail = copy.cloneRange();
+            tail.collapse(false);
+            tail.insertNode(document.createTextNode(token));
+            copy.collapse(true);
+            copy.insertNode(document.createTextNode(token));
+            const marked = vditor.vditor.lute.VditorDOM2Md(clone.innerHTML);
+            const parts = marked.split(token);
+            if (parts.length === 3 && parts[1].length) {
+              const canonical = parts.join("");
+              const dmp = vditor.vditor.undo.dmp;
+              const diff = canonical === sourceText ? null : dmp.diff_main(canonical, sourceText);
+              const map = at => diff ? dmp.diff_xIndex(diff, at) : at;
+              const start = map(parts[0].length);
+              const end = map(parts[0].length + parts[1].length - 1) + 1;
+              if (start < end && end <= sourceText.length) {
+                highlightQuote(range.cloneRange(), start, end);
+                post("selection", {version: documentVersion, start, end, excerpt: sourceText.slice(start, end), preview: range.toString()});
+                return;
+              }
+            }
+            showSelection(null, null);
+            post("selection", {version: documentVersion, start: null});
+          }
+          reset?.addEventListener("pointerup", captureSelection);
+          reset?.addEventListener("keyup", captureSelection);
+          function revealEdit(source, start, end, forChat = false) {
+            if (!reset) return;
+            const nodes = [];
+            const walker = document.createTreeWalker(reset, NodeFilter.SHOW_TEXT);
+            let flat = "";
+            while (walker.nextNode()) {
+              const node = walker.currentNode;
+              if (!node.parentElement.getClientRects().length || !node.length) continue;
+              nodes.push({node, offset: flat.length});
+              flat += node.data;
+            }
+            const range = document.createRange();
+            range.selectNodeContents(reset);
+            range.collapse(true);
+            if (nodes.length) {
+              // The bundled Vditor diff maps Markdown delimiters and list prefixes
+              // to their rendered UTF-16 positions, including repeated paragraphs.
+              const inserted = source.slice(start, end);
+              const found = inserted ? flat.indexOf(inserted) : -1;
+              const exact = found >= 0 && flat.indexOf(inserted, found + 1) < 0;
+              const dmp = vditor.vditor.undo.dmp;
+              const diff = exact ? null : dmp.diff_main(source, flat);
+              function point(pos) {
+                const at = exact ? found + pos - start : dmp.diff_xIndex(diff, pos);
+                const hit = nodes.find(n => n.offset + n.node.length > at) || nodes[nodes.length - 1];
+                return [hit.node, Math.min(hit.node.length, Math.max(0, at - hit.offset))];
+              }
+              range.setStart(...point(start));
+              range.setEnd(...point(end));
+            }
+            if (forChat) {
+              highlightQuote(range, start, end);
+              return;
+            }
+            const box = reset.getBoundingClientRect();
+            const top = () => range.getClientRects()[0]?.top ?? box.top + 12;
+            reset.scrollTop += top() - box.top - reset.clientHeight * 0.35;
+            if (start === end || range.collapsed) {
+              deletion = document.createElement("span");
+              deletion.className = "document-deletion";
+              deletion.textContent = start === end ? "此处已删除" : "此处已修改";
+              deletion.style.left = (box.left + 8) + "px";
+              deletion.style.top = Math.max(box.top, top() - 19) + "px";
+              document.body.appendChild(deletion);
+              requestAnimationFrame(() => reset.addEventListener("scroll", clearDeletion));
+            } else if (window.CSS?.highlights) {
+              CSS.highlights.set("confirmed-edit", new Highlight(range));
+            } else {
+              const selection = window.getSelection();
+              selection.removeAllRanges();
+              selection.addRange(range);
+            }
           }
 
           function runFormat(cmd, value) {
@@ -301,12 +447,24 @@
             getText: function () {
               return vditor.getValue();
             },
-            setText: function (text) {
+            showSelection: function (start, end) {
+              if (start == null && quote) {
+                const native = window.getSelection();
+                if (native.rangeCount && reset.contains(native.anchorNode)) native.removeAllRanges();
+              }
+              showSelection(start, end);
+            },
+            setText: function (text, start, end, version) {
               var next = text == null ? "" : String(text);
-              if (vditor.getValue() === next) return;
-              suppress = true;
-              vditor.setValue(next);
-              suppress = false;
+              sourceText = next;
+              documentVersion = version;
+              showSelection(null, null);
+              clearMark();
+              if (vditor.getValue() !== next) {
+                suppress = true;
+                try { vditor.setValue(next); } finally { suppress = false; }
+              }
+              if (Number.isInteger(start) && Number.isInteger(end)) revealEdit(next, start, end);
             },
             jumpTo: function (offset) {
               var md = vditor.getValue();
@@ -387,12 +545,7 @@
         },
         input: function (value) {
           if (suppress) return;
-          post("change", {
-            text: value,
-            offset: 0,
-            canUndo: true,
-            canRedo: false,
-          });
+          publishText(value, false);
         },
       });
     </script>

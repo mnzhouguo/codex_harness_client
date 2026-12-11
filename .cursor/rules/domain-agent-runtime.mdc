@@ -10,5 +10,5 @@ alwaysApply: true
 1. **必须先 Read** 仓库文档 [`docs/领域-Agent运行时与对话引擎.md`](docs/领域-Agent运行时与对话引擎.md)，以其为事实来源再动手。
 2. Codex 可执行文件来自旁路仓 **`codex_harness` 自编译**（如 `codex-rs/target/debug/codex.exe`），**不是**本机 PATH / 官方安装版；**禁止**用 `where`/`which codex` 当主探测。
 3. `CODEX_HOME` 使用本仓 `runtime/codex-home`，禁止与 `%USERPROFILE%\.codex` 混用。
-4. Codex 与自研 NAR **都必须**走 JSON-RPC 形态；协议细节不确定时查 `D:\code\codex_harness\codex-rs\app-server-protocol`，不要猜 method / 字段。
+4. Codex 走 JSON-RPC（协议细节不确定时查 `D:\code\codex_harness\codex-rs\app-server-protocol`）；自研 NAR 走直接 FFI（`NarRuntime.executeAsync`），禁止再为 NAR 加 JSON-RPC 门面。
 5. 领域约定变更时同步更新上述领域文档，再改代码。

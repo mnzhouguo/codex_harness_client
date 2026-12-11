@@ -2,9 +2,11 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../services/app_store.dart';
+import '../services/model_catalog.dart';
 import '../services/path_defaults.dart';
 import '../theme.dart';
 import '../widgets/path_field.dart';
+import '../widgets/model_picker.dart';
 import '../widgets/studio_chrome.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -238,7 +240,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               title: '运行时',
                               subtitle:
                                   'Codex 走 app-server stdio JSON-RPC；自研 NAR 走进程内 JSON-RPC（底层 FFI）。',
-                              trailing: _StatusBadge(status: store.runtimeStatus),
+                              trailing:
+                                  _StatusBadge(status: store.runtimeStatus),
                               children: [
                                 if (store.runtimeLastError != null) ...[
                                   Container(
@@ -319,7 +322,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   controller: _codexHome,
                                   mode: PathPickMode.directory,
                                   label: 'CODEX_HOME',
-                                  hint: r'D:\code\codex_harness_client\runtime\codex-home',
+                                  hint:
+                                      r'D:\code\codex_harness_client\runtime\codex-home',
                                   dialogTitle: '选择 CODEX_HOME',
                                 ),
                                 const SizedBox(height: 12),
@@ -420,9 +424,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                           decoration: InputDecoration(
                                             hintText: 'NAR_API_KEY',
                                             suffixIcon: IconButton(
-                                              tooltip: _obscureKey
-                                                  ? '显示密钥'
-                                                  : '隐藏密钥',
+                                              tooltip:
+                                                  _obscureKey ? '显示密钥' : '隐藏密钥',
                                               icon: Icon(
                                                 _obscureKey
                                                     ? CupertinoIcons.eye
@@ -448,8 +451,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                           controller: _model,
                                           style: AppTheme.mono
                                               .copyWith(fontSize: 13),
-                                          decoration: const InputDecoration(
+                                          decoration: InputDecoration(
                                             hintText: 'glm-5.3',
+                                            suffixIcon: ModelPicker(
+                                              selected: _model.text,
+                                              load: () => fetchModelIds(
+                                                  _baseUrl.text.trim().isEmpty
+                                                      ? defaultNarBaseUrl
+                                                      : _baseUrl.text,
+                                                  _apiKey.text),
+                                              iconOnly: true,
+                                              onSelected: (id) => setState(
+                                                  () => _model.text = id),
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -543,7 +557,7 @@ class _SettingsHeader extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               const Text('设置', style: AppTheme.title3),
-              const Spacer(),
+              const SizedBox(width: 12),
               if (status != RuntimeStatus.idle) ...[
                 TextButton(
                   onPressed: saving ? null : onUnload,
