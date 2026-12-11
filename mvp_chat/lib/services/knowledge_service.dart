@@ -57,11 +57,16 @@ class KnowledgeService {
   }
 
   /// 轻量关键词检索：按文件名/标题/正文命中排序，返回 top-N 短片段。
+  ///
+  /// 大知识库必须有上限，否则发送消息会卡在「正在生成回复…」。
   Future<List<KbSnippet>> searchSnippets({
     required String rootPath,
     required String query,
     int topN = 3,
     int maxCharsPerSnippet = 1800,
+    int maxFilesToScan = 120,
+    int maxFileBytes = 512 * 1024,
+    Duration timeout = const Duration(seconds: 2),
   }) async {
     final q = query.trim().toLowerCase();
     if (q.isEmpty) return const [];
@@ -71,10 +76,21 @@ class KnowledgeService {
         .toList();
     if (tokens.isEmpty) tokens.add(q);
 
-    final tree = await buildTree(rootPath);
+    final sw = Stopwatch()..start();
+    bool timedOut() => sw.elapsed >= timeout;
+
+    List<KbNode> tree;
+    try {
+      tree = await buildTree(rootPath);
+    } catch (_) {
+      return const [];
+    }
+    if (timedOut()) return const [];
+
     final files = <KbNode>[];
     void walk(List<KbNode> nodes) {
       for (final n in nodes) {
+        if (files.length >= maxFilesToScan || timedOut()) return;
         if (n.isDirectory) {
           walk(n.children);
         } else {
@@ -83,12 +99,31 @@ class KnowledgeService {
       }
     }
     walk(tree);
+    if (timedOut()) return const [];
+
+    // 文件名命中优先，避免大库全文扫爆。
+    files.sort((a, b) {
+      final aHit = tokens.any((t) => a.name.toLowerCase().contains(t));
+      final bHit = tokens.any((t) => b.name.toLowerCase().contains(t));
+      if (aHit != bHit) return aHit ? -1 : 1;
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
 
     final scored = <({KbNode file, int score, String snippet})>[];
     for (final f in files) {
+      if (timedOut()) break;
+      final file = File(f.path);
+      int size;
+      try {
+        size = await file.length();
+      } catch (_) {
+        continue;
+      }
+      if (size <= 0 || size > maxFileBytes) continue;
+
       String body;
       try {
-        body = await readFile(f.path);
+        body = await file.readAsString();
       } catch (_) {
         continue;
       }
@@ -102,7 +137,6 @@ class KnowledgeService {
       }
       if (score <= 0) continue;
 
-      // 取首个命中附近片段
       var start = 0;
       for (final t in tokens) {
         final idx = lower.indexOf(t);
@@ -111,11 +145,12 @@ class KnowledgeService {
           break;
         }
       }
-      var end = (start + maxCharsPerSnippet).clamp(0, body.length);
+      final end = (start + maxCharsPerSnippet).clamp(0, body.length);
       var snip = body.substring(start, end);
       if (start > 0) snip = '…$snip';
       if (end < body.length) snip = '$snip…';
       scored.add((file: f, score: score, snippet: snip));
+      if (scored.length >= topN * 4) break;
     }
 
     scored.sort((a, b) => b.score.compareTo(a.score));

@@ -9,6 +9,7 @@ import '../models/chat_engine.dart';
 import '../models/conversation.dart';
 import '../models/knowledge_base.dart';
 import '../models/message.dart';
+import 'additional_context_builder.dart';
 import 'app_server_session.dart';
 import 'knowledge_service.dart';
 import 'local_store.dart';
@@ -16,6 +17,7 @@ import 'nar_json_rpc.dart';
 import 'nar_runtime.dart';
 import 'path_defaults.dart';
 import 'runtime_supervisor.dart';
+import 'thread_turn_coordinator.dart';
 
 enum RuntimeStatus { idle, ready, failed }
 
@@ -24,6 +26,8 @@ class AppStore extends ChangeNotifier {
 
   final KnowledgeService knowledge = KnowledgeService();
   final RuntimeSupervisor _codexSupervisor = RuntimeSupervisor();
+  final AdditionalContextBuilder _contextBuilder = const AdditionalContextBuilder();
+  final ThreadTurnCoordinator _turnCoordinator = const ThreadTurnCoordinator();
 
   AppServerSession? _session;
   NarJsonRpcServer? _narServer;
@@ -49,7 +53,7 @@ class AppStore extends ChangeNotifier {
   String narLibraryPath = '';
   String narBaseUrl = 'https://llm.talkweb.com.cn/v1';
   String narApiKey = '';
-  String narModel = 'glm-5.3-flash';
+  String narModel = 'glm-5.3';
   bool autoStartRuntime = true;
   bool loaded = false;
   String? kbError;
@@ -117,6 +121,12 @@ class AppStore extends ChangeNotifier {
               (e) => Conversation.fromJson(e as Map<String, dynamic>),
             ),
           );
+        // 上次异常退出可能留下 running=true，避免 UI 永久「正在生成回复…」
+        for (final c in conversations) {
+          for (final m in c.messages) {
+            m.running = false;
+          }
+        }
         knowledgeBases
           ..clear()
           ..addAll(
@@ -152,7 +162,8 @@ class AppStore extends ChangeNotifier {
       narBaseUrl = envBase!.trim();
     }
     final envModel = Platform.environment['NAR_MODEL'];
-    if ((envModel ?? '').trim().isNotEmpty && narModel == 'glm-5.3-flash') {
+    if ((envModel ?? '').trim().isNotEmpty &&
+        (narModel == 'glm-5.3' || narModel == 'glm-5.3-flash')) {
       narModel = envModel!.trim();
     }
 
@@ -253,7 +264,7 @@ class AppStore extends ChangeNotifier {
               ? 'https://llm.talkweb.com.cn/v1'
               : narBaseUrl.trim(),
           apiKey: narApiKey.trim(),
-          model: narModel.trim().isEmpty ? 'glm-5.3-flash' : narModel.trim(),
+          model: narModel.trim().isEmpty ? 'glm-5.3' : narModel.trim(),
           workspace: cwd,
         );
         final rpc = await _narServer!.start();
@@ -263,7 +274,8 @@ class AppStore extends ChangeNotifier {
 
       runtimeStatus = RuntimeStatus.ready;
       runtimeLastError = null;
-      // 新 app-server 进程不继承内存中的 thread；发送时会 resume/重建。
+      // 新进程没有旧 thread；清空持久化 id，避免无 rollout 的 resume。
+      _invalidateAllThreadIds();
       notifyListeners();
       await save();
       return true;
@@ -275,7 +287,14 @@ class AppStore extends ChangeNotifier {
     }
   }
 
+  void _invalidateAllThreadIds() {
+    for (final c in conversations) {
+      c.threadId = null;
+    }
+  }
+
   Future<void> stopRuntime() async {
+    _invalidateAllThreadIds();
     await _disposeSession();
     runtimeStatus = RuntimeStatus.idle;
     runtimeLastError = null;
@@ -468,73 +487,46 @@ class AppStore extends ChangeNotifier {
     return cwd;
   }
 
-  static const int _maxContextChars = 10000;
-
-  String _clip(String s, [int max = _maxContextChars]) {
-    if (s.length <= max) return s;
-    return '${s.substring(0, max)}\n…(已截断)';
-  }
-
   Future<Map<String, Map<String, dynamic>>> _buildAdditionalContext(
-    String userQuery,
+    String _,
   ) async {
-    final context = <String, Map<String, dynamic>>{};
+    // 内容由 Agent 按路径自读；不再按问句塞 kb_snippet（会触发网关 input[].name 拒收）。
+    String? kbLabel;
     final kb = activeKb;
     if (kb != null) {
-      // application 上下文禁止带 name（协议：name 仅 untrusted 可用）
-      context['knowledge_base'] = {
-        'kind': 'application',
-        'value':
-            '知识库「${kb.name}」为只读参考资料，路径：${kb.rootPath}。'
-            '工程可写目录：${workDirectory.trim().isEmpty ? "（未配置）" : workDirectory.trim()}。',
-      };
+      kbLabel =
+          '知识库「${kb.name}」为只读参考资料，路径：${kb.rootPath}。'
+          '工程可写目录：${workDirectory.trim().isEmpty ? "（未配置）" : workDirectory.trim()}。';
     }
-    if (openFilePath != null) {
-      final body = editorText.trim();
-      final fileLabel = p.basename(openFilePath!);
-      context['open_document'] = {
-        'kind': 'application',
-        'value': body.isEmpty
-            ? '当前打开文档：$fileLabel（$openFilePath，内容为空）'
-            : '当前打开文档：$fileLabel（$openFilePath）\n${_clip(body)}',
-      };
+
+    String? openDoc;
+    final openPath = openFilePath?.trim();
+    if (openPath != null && openPath.isNotEmpty) {
+      // 只传路径；并提醒 Windows 下 UTF-8 读取，避免 Get-Content 默认编码乱码。
+      openDoc =
+          '当前打开文档：${p.basename(openPath)}（$openPath）。'
+          '该文件为 UTF-8；在 Windows 上请用 '
+          "Get-Content -LiteralPath '$openPath' -Encoding utf8 "
+          '读取，禁止使用默认编码的 Get-Content（会产生中文乱码）。';
     }
-    if (kb != null && userQuery.trim().isNotEmpty) {
-      try {
-        final snippets = await knowledge.searchSnippets(
-          rootPath: kb.rootPath,
-          query: userQuery,
-          topN: 3,
-          maxCharsPerSnippet: 1600,
-        );
-        var i = 0;
-        for (final sn in snippets) {
-          if (openFilePath != null &&
-              p.equals(p.normalize(sn.path), p.normalize(openFilePath!))) {
-            continue;
-          }
-          i += 1;
-          context['kb_snippet_$i'] = {
-            'kind': 'untrusted',
-            'name': 'kb_snippet_$i',
-            'value': '检索片段（${sn.path}）：\n${sn.text}',
-          };
-        }
-      } catch (e) {
-        debugPrint('kb search failed: $e');
-      }
-    }
-    return context;
+
+    return _contextBuilder.build(
+      knowledgeBaseLabel: kbLabel,
+      openDocumentText: openDoc,
+    );
   }
 
   Future<void> sendUserMessage(String text) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty || sending) return;
 
-    var conv = active;
-    if (conv == null) {
+    late final Conversation conv;
+    final existing = active;
+    if (existing == null) {
       createConversation(select: true);
       conv = active!;
+    } else {
+      conv = existing;
     }
 
     final cwd = _agentCwdOrNull();
@@ -578,7 +570,7 @@ class AppStore extends ChangeNotifier {
     }
     conv.updatedAt = DateTime.now();
     conversations
-      ..removeWhere((c) => c.id == conv!.id)
+      ..removeWhere((c) => c.id == conv.id)
       ..insert(0, conv);
 
     final assistant = TimelineItem(
@@ -607,19 +599,32 @@ class AppStore extends ChangeNotifier {
 
       final session = _session!;
       final additional = await _buildAdditionalContext(trimmed);
-      await _runTurnWithThreadRecovery(
+      final roots = <String>{cwd};
+      final kb = activeKb;
+      if (kb != null && kb.rootPath.trim().isNotEmpty) {
+        roots.add(kb.rootPath.trim());
+      }
+      await _turnCoordinator.runTurnWithRecovery(
         session: session,
         conv: conv,
         cwd: cwd,
         userText: trimmed,
+        messages: conv.messages,
         assistant: assistant,
+        runtimeWorkspaceRoots: roots.toList(),
+        model: chatEngine == ChatEngine.codex ? codexModel : null,
+        modelProvider:
+            chatEngine == ChatEngine.codex ? codexModelProvider : null,
         additionalContext: additional.isEmpty ? null : additional,
+        onChanged: () {
+          conv.updatedAt = DateTime.now();
+          notifyListeners();
+        },
       );
-      conv.updatedAt = DateTime.now();
-      notifyListeners();
       await save();
       await refreshFileTree();
     } catch (e) {
+      debugPrint('sendUserMessage failed: $e');
       assistant.text = '调用 ${chatEngine.label} 失败：$e';
       assistant.running = false;
       notifyListeners();
@@ -627,99 +632,6 @@ class AppStore extends ChangeNotifier {
     } finally {
       sending = false;
       notifyListeners();
-    }
-  }
-
-  /// app-server 重启后内存里没有旧 thread；先 resume，失败则新建。
-  Future<String> _ensureThreadId({
-    required AppServerSession session,
-    required Conversation conv,
-    required String cwd,
-    bool forceNew = false,
-  }) async {
-    if (!forceNew) {
-      final existing = conv.threadId?.trim();
-      if (existing != null && existing.isNotEmpty) {
-        try {
-          await session.resumeThread(existing);
-          return existing;
-        } catch (e) {
-          debugPrint('thread/resume failed for $existing: $e');
-          conv.threadId = null;
-        }
-      }
-    } else {
-      conv.threadId = null;
-    }
-
-    final roots = <String>{cwd};
-    final kb = activeKb;
-    if (kb != null && kb.rootPath.trim().isNotEmpty) {
-      roots.add(kb.rootPath.trim());
-    }
-    final threadId = await session.startThread(
-      cwd: cwd,
-      runtimeWorkspaceRoots: roots.toList(),
-      model: chatEngine == ChatEngine.codex ? codexModel : null,
-      modelProvider: chatEngine == ChatEngine.codex ? codexModelProvider : null,
-    );
-    conv.threadId = threadId;
-    await save();
-    return threadId;
-  }
-
-  Future<void> _runTurnWithThreadRecovery({
-    required AppServerSession session,
-    required Conversation conv,
-    required String cwd,
-    required String userText,
-    required TimelineItem assistant,
-    Map<String, Map<String, dynamic>>? additionalContext,
-  }) async {
-    var threadId = await _ensureThreadId(
-      session: session,
-      conv: conv,
-      cwd: cwd,
-    );
-    try {
-      await session.runTurn(
-        threadId: threadId,
-        userText: userText,
-        messages: conv.messages,
-        assistant: assistant,
-        additionalContext: additionalContext,
-        onChanged: () {
-          conv.updatedAt = DateTime.now();
-          notifyListeners();
-        },
-      );
-    } catch (e) {
-      final msg = e.toString();
-      final missingThread = msg.contains('thread not found') ||
-          msg.contains('Thread not found');
-      if (!missingThread) rethrow;
-
-      // 子进程已换新、旧 id 失效：强制新建 thread 再发一次。
-      threadId = await _ensureThreadId(
-        session: session,
-        conv: conv,
-        cwd: cwd,
-        forceNew: true,
-      );
-      assistant.text = '';
-      assistant.running = true;
-      notifyListeners();
-      await session.runTurn(
-        threadId: threadId,
-        userText: userText,
-        messages: conv.messages,
-        assistant: assistant,
-        additionalContext: additionalContext,
-        onChanged: () {
-          conv.updatedAt = DateTime.now();
-          notifyListeners();
-        },
-      );
     }
   }
 }

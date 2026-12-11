@@ -449,7 +449,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                           style: AppTheme.mono
                                               .copyWith(fontSize: 13),
                                           decoration: const InputDecoration(
-                                            hintText: 'glm-5.3-flash',
+                                            hintText: 'glm-5.3',
                                           ),
                                         ),
                                       ),

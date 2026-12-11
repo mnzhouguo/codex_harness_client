@@ -31,7 +31,7 @@ void main() {
       apiKey: apiKey,
       model: Platform.environment['NAR_MODEL']?.trim().isNotEmpty == true
           ? Platform.environment['NAR_MODEL']!.trim()
-          : 'glm-5.3-flash',
+          : 'glm-5.3',
       workspace: workspace.path,
       prompt: '请用 bash 在工作区创建 notes/overview.md，内容包含标题 `# 模型层笔记` 和一行 '
           '`来源：知识库/4_模型层`。创建后用 cat 验证。',

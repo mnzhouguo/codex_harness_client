@@ -44,7 +44,9 @@ flowchart LR
 - 两种对话方式都要用 JSON-RPC 形态实现；禁止把 NAR 主路径退回「UI 直接 FFI 一锤子 `run`」而丢掉 RPC 会话语义。
 - Codex 与 NAR 共用 `AppServerSession` 事件消费逻辑（`item/*`、`turn/completed` 等）。
 - 会话绑定 `Conversation.engine` + `threadId`；切换引擎须清空 `threadId` 并重启运行时。
-- **app-server 进程重启后**，旧 `threadId` 不在新进程内存中。发送前须 `thread/resume`；失败或 `thread not found` 时清空并 `thread/start` 重建，禁止一直复用僵死 id。
+- **app-server 进程重启后**，旧 `threadId` 不在新进程内存中；`startRuntime` / `stopRuntime` **必须清空所有会话的 `threadId`**，直接 `thread/start`，禁止对新进程盲目 `resume` 旧 id。
+- 若仍持有 id（同进程内多轮）：发送前可 `thread/resume`；失败、`thread not found` 或 `no rollout found for thread` 时清空并 `thread/start` 重建，禁止一直复用僵死 id。
+- 实现：`AdditionalContextBuilder`、`ThreadTurnCoordinator`（`mvp_chat/lib/services/`）。
 
 ---
 
@@ -74,7 +76,8 @@ flowchart LR
 - 启动子进程时注入环境变量 `CODEX_HOME`
 - 建议同时注入 `CODEX_INTERNAL_APP_SERVER_REMOTE_CONTROL_DISABLED=1`，避免远程控制干扰本地 stdio
 
-配置文件：`runtime/codex-home/config.toml`（model / model_provider；Talkweb 示例 `env_key = "NAR_API_KEY"`，`wire_api = "responses"`）。
+配置文件：`runtime/codex-home/config.toml`（model / model_provider；Talkweb 示例 `env_key = "NAR_API_KEY"`，`wire_api = "responses"`）。  
+Talkweb 注意：Codex 走 `/v1/responses` 时须用该接口支持的模型（当前用 `glm-5.3`）；`glm-5.3-flash` 仅 `/v1/chat/completions` 可用，配进 responses 会报「接口地址或模型不存在」。
 
 ### 3.4 启动与协议要点
 
@@ -121,7 +124,10 @@ flowchart LR
 - 引擎切换：右栏标题旁芯片（Codex CLI / 自研 NAR）
 - 助手消息：**Markdown 渲染**（`flutter_markdown_plus`），禁止只甩 Markdown 原文
 - 时间线需展示：助手文本流、工具/命令、执行输出、文件变更、推理摘要
-- 知识库检索与当前打开文档作为 `additionalContext` 注入 turn
+- **`additionalContext` 只传路径类说明**：知识库根路径 + 当前打开文件路径；禁止塞编辑器正文，禁止塞 `kb_snippet_*`（untrusted+name 经 Codex 会变成网关 `input[].name`，Talkweb 报 `invalid_parameter`）
+- 需要读文件内容时由 Agent 按路径自行打开并总结
+- **Windows 读中文 Markdown 必须 UTF-8**：PowerShell 默认 `Get-Content` 会按系统 ANSI/GBK 解码 UTF-8 文件，时间线里出现「乱码」。`open_document` 须提示 Agent 使用 `Get-Content -LiteralPath '...' -Encoding utf8`（或等价 UTF-8 读法），禁止默认编码读取
+- 加载本地状态时须清除消息上残留的 `running=true`（异常退出遗留）
 - **`additionalContext` 协议约束**：`kind: application` **禁止**带 `name`；仅 `kind: untrusted` 可带 `name`（且需匹配 `[a-z][a-z0-9_]{0,63}`）。违反会返回 JSON-RPC `-32600`：`additional context name is only supported for untrusted context`
 
 ---

@@ -68,6 +68,8 @@ class RuntimeSupervisor {
       if (_stderrLines.length > 200) {
         _stderrLines.removeRange(0, _stderrLines.length - 200);
       }
+      // ignore: avoid_print
+      print('[codex stderr] $line');
     });
 
     final rpc = JsonRpcClient.fromProcess(process);

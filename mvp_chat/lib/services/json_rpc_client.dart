@@ -3,13 +3,16 @@ import 'dart:convert';
 import 'dart:io';
 
 typedef JsonRpcWriteLine = void Function(String line);
+typedef JsonRpcFlush = Future<void> Function();
 
 /// Line-delimited JSON-RPC client (Codex app-server style; no `jsonrpc: 2.0` field).
 class JsonRpcClient {
   JsonRpcClient({
     required Stream<List<int>> stdout,
     required JsonRpcWriteLine writeLine,
-  }) : _writeLine = writeLine {
+    JsonRpcFlush? flush,
+  })  : _writeLine = writeLine,
+        _flush = flush {
     _stdoutSub = utf8.decoder
         .bind(stdout)
         .transform(const LineSplitter())
@@ -21,10 +24,12 @@ class JsonRpcClient {
     return JsonRpcClient(
       stdout: process.stdout,
       writeLine: (line) => process.stdin.writeln(line),
+      flush: () => process.stdin.flush(),
     );
   }
 
   final JsonRpcWriteLine _writeLine;
+  final JsonRpcFlush? _flush;
   StreamSubscription<String>? _stdoutSub;
   final _pending = <Object, Completer<Map<String, dynamic>>>{};
   final _events = StreamController<JsonRpcInbound>.broadcast();
@@ -36,14 +41,14 @@ class JsonRpcClient {
   Future<Map<String, dynamic>> request(
     String method, [
     Map<String, dynamic>? params,
-  ]) {
+  ]) async {
     if (_closed) {
       return Future.error(StateError('JSON-RPC client is closed'));
     }
     final id = _nextId++;
     final completer = Completer<Map<String, dynamic>>();
     _pending[id] = completer;
-    _write({
+    await _write({
       'id': id,
       'method': method,
       if (params != null) 'params': params,
@@ -51,22 +56,26 @@ class JsonRpcClient {
     return completer.future;
   }
 
-  void notify(String method, [Map<String, dynamic>? params]) {
+  Future<void> notify(String method, [Map<String, dynamic>? params]) async {
     if (_closed) return;
-    _write({
+    await _write({
       'method': method,
       if (params != null) 'params': params,
     });
   }
 
-  void respond(Object id, Map<String, dynamic> result) {
+  Future<void> respond(Object id, Map<String, dynamic> result) async {
     if (_closed) return;
-    _write({'id': id, 'result': result});
+    await _write({'id': id, 'result': result});
   }
 
-  void respondError(Object id, {required int code, required String message}) {
+  Future<void> respondError(
+    Object id, {
+    required int code,
+    required String message,
+  }) async {
     if (_closed) return;
-    _write({
+    await _write({
       'id': id,
       'error': {'code': code, 'message': message},
     });
@@ -86,8 +95,12 @@ class JsonRpcClient {
     await _events.close();
   }
 
-  void _write(Map<String, dynamic> message) {
+  Future<void> _write(Map<String, dynamic> message) async {
     _writeLine(jsonEncode(message));
+    final flush = _flush;
+    if (flush != null) {
+      await flush();
+    }
   }
 
   void _onLine(String line) {
@@ -103,18 +116,24 @@ class JsonRpcClient {
     }
 
     final id = msg['id'];
-    if (id != null && msg.containsKey('result')) {
+    // Codex may emit `"error": null` alongside result — null is not a failure.
+    final err = msg['error'];
+    if (id != null && err != null) {
       final pending = _pending.remove(id);
-      pending?.complete(Map<String, dynamic>.from(msg['result'] as Map));
-      return;
-    }
-    if (id != null && msg.containsKey('error')) {
-      final pending = _pending.remove(id);
-      final err = msg['error'];
       final message = err is Map
           ? (err['message']?.toString() ?? 'JSON-RPC error')
           : 'JSON-RPC error';
       pending?.completeError(JsonRpcException(message, raw: msg));
+      return;
+    }
+    if (id != null && msg.containsKey('result')) {
+      final pending = _pending.remove(id);
+      final result = msg['result'];
+      pending?.complete(
+        result is Map
+            ? Map<String, dynamic>.from(result)
+            : <String, dynamic>{'value': result},
+      );
       return;
     }
 

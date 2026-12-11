@@ -2,9 +2,10 @@ import 'dart:async';
 
 import '../models/message.dart';
 import 'json_rpc_client.dart';
+import 'thread_turn_coordinator.dart';
 
 /// High-level Codex app-server session over JSON-RPC.
-class AppServerSession {
+class AppServerSession implements AgentThreadSession {
   AppServerSession(this._rpc);
 
   final JsonRpcClient _rpc;
@@ -29,10 +30,11 @@ class AppServerSession {
       },
       'capabilities': {'experimentalApi': true},
     });
-    _rpc.notify('initialized');
+    await _rpc.notify('initialized');
     _initialized = true;
   }
 
+  @override
   Future<String> startThread({
     required String cwd,
     List<String>? runtimeWorkspaceRoots,
@@ -57,11 +59,13 @@ class AppServerSession {
     throw StateError('thread/start 未返回 thread.id');
   }
 
+  @override
   Future<void> resumeThread(String threadId) async {
     await initialize();
     await _rpc.request('thread/resume', {'threadId': threadId});
   }
 
+  @override
   Future<void> runTurn({
     required String threadId,
     required String userText,
@@ -87,8 +91,10 @@ class AppServerSession {
     });
 
     await _turnDone!.future.timeout(
-      const Duration(minutes: 15),
-      onTimeout: () => throw TimeoutException('turn 超时'),
+      const Duration(minutes: 3),
+      onTimeout: () => throw TimeoutException(
+        '等待模型回复超时（3 分钟）。请检查网络 / NAR_API_KEY / 知识库是否过大。',
+      ),
     );
 
     assistant.running = false;
@@ -119,16 +125,20 @@ class AppServerSession {
   void _handleServerRequest(JsonRpcServerRequest req) {
     switch (req.method) {
       case 'item/commandExecution/requestApproval':
-        _rpc.respond(req.id, {'decision': 'accept'});
+        unawaited(_rpc.respond(req.id, {'decision': 'accept'}));
       case 'item/fileChange/requestApproval':
-        _rpc.respond(req.id, {'decision': 'accept'});
+        unawaited(_rpc.respond(req.id, {'decision': 'accept'}));
       case 'item/permissions/requestApproval':
-        _rpc.respond(req.id, {'permissions': {}});
+        unawaited(_rpc.respond(req.id, {'permissions': <String, dynamic>{}}));
       default:
-        _rpc.respondError(
-          req.id,
-          code: -32601,
-          message: 'Method not supported by mvp_chat: ${req.method}',
+        // ignore: avoid_print
+        print('unsupported server request: ${req.method}');
+        unawaited(
+          _rpc.respondError(
+            req.id,
+            code: -32601,
+            message: 'Method not supported by mvp_chat: ${req.method}',
+          ),
         );
     }
   }

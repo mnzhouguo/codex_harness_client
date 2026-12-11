@@ -36,6 +36,32 @@ void main() {
     await outbound.close();
   });
 
+  test('error:null with result is success (Codex style)', () async {
+    final outbound = StreamController<List<int>>();
+    final client = JsonRpcClient(
+      stdout: outbound.stream,
+      writeLine: (_) {},
+    );
+
+    final future = client.request('thread/start', {'cwd': '.'});
+    outbound.add(
+      utf8.encode(
+        '${jsonEncode({
+          'id': 1,
+          'result': {
+            'thread': {'id': 't1'},
+          },
+          'error': null,
+        })}\n',
+      ),
+    );
+
+    final result = await future;
+    expect(result['thread'], isA<Map>());
+    await client.close();
+    await outbound.close();
+  });
+
   test('notification and server request are emitted', () async {
     final outbound = StreamController<List<int>>();
     final client = JsonRpcClient(
