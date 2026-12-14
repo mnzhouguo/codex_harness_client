@@ -1,9 +1,13 @@
-import 'package:flutter/cupertino.dart';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
+import '../workspace_icons.dart';
 import '../models/knowledge_base.dart';
 import '../services/app_store.dart';
 import '../theme.dart';
+import 'work_hub.dart';
+import 'kb_create_entry.dart';
 import 'kb_settings_dialog.dart';
 import 'studio_chrome.dart';
 
@@ -11,13 +15,30 @@ export '../models/knowledge_base.dart' show kbDisplayName;
 
 /// 工作区侧栏，包含最近对话、知识库文件树和底部工作区切换入口。
 class KbNavPane extends StatelessWidget {
-  const KbNavPane({super.key, required this.store, this.onLibrary});
+  const KbNavPane({super.key, required this.store, this.onLibrary, this.dragHandle});
 
   final AppStore store;
   final VoidCallback? onLibrary;
+  final Widget? dragHandle;
 
   Future<void> _openSettings(BuildContext context) {
     return showKbSettingsDialog(context, store: store);
+  }
+
+  Future<void> _openCloudPlatform(BuildContext context) async {
+    final base = Uri.tryParse(store.cloudBaseUrl.trim());
+    if (base == null || !{'http', 'https'}.contains(base.scheme) || base.host.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('请先在知识库设置中配置云端平台地址')));
+      return;
+    }
+    try {
+      await Process.start('explorer.exe', [base.replace(path: '/home', query: null, fragment: null).toString()],
+          mode: ProcessStartMode.detached);
+    } catch (error) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('无法打开云端平台：$error')));
+    }
   }
 
   @override
@@ -31,75 +52,101 @@ class KbNavPane extends StatelessWidget {
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                const Padding(
-                    padding: EdgeInsets.fromLTRB(16, 18, 12, 14),
+                Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
                     child: Row(children: [
-                      WorkspaceLogo(size: 26),
-                      SizedBox(width: 9),
-                      Text('企业轻办公',
-                          style: TextStyle(
-                              fontWeight: FontWeight.w700, fontSize: 18))
+                      Tooltip(
+                        message: '打开鸿蒙 AI 大脑云端平台',
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(6),
+                          onTap: () => _openCloudPlatform(context),
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 3),
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              WorkspaceLogo(size: 21),
+                              SizedBox(width: 8),
+                              Text('鸿蒙 AI 大脑', style: TextStyle(
+                                color: Color(0xff344054),
+                                fontWeight: FontWeight.w600, fontSize: 16)),
+                            ]),
+                          ),
+                        ),
+                      ),
+                      if (dragHandle != null) ...[const Spacer(), dragHandle!],
                     ])),
                 ListTile(
                     dense: true,
-                    leading: const Icon(Icons.edit_square, size: 18),
+                    leading: const Icon(WorkspaceIcons.composeEditSquare, size: 18),
                     title: const Text('新建对话'),
                     trailing: const Text('Alt + N', style: AppTheme.caption),
                     onTap: () => store.createConversation(select: true)),
-                const Padding(
-                    padding: EdgeInsets.fromLTRB(16, 14, 12, 6),
-                    child: Text('最近对话', style: AppTheme.caption)),
-                Flexible(
-                    child: ListView.builder(
-                        shrinkWrap: true,
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        itemCount: store.conversations.length,
-                        itemBuilder: (context, index) {
-                          final chat = store.conversations[index];
-                          final selected = chat.id == store.activeId;
-                          final working = store.sending &&
-                              chat.messages.any((m) => m.running);
-                          final day = chat.updatedAt.toLocal();
-                          final today = DateTime.now();
-                          final date = DateUtils.isSameDay(day, today)
-                              ? '今天'
-                              : '${day.month}/${day.day}';
-                          return Material(
-                              color: selected
-                                  ? const Color(0xffe5e7eb)
-                                  : Colors.transparent,
-                              borderRadius: BorderRadius.circular(7),
-                              child: ListTile(
-                                  dense: true,
-                                  visualDensity: VisualDensity.compact,
-                                  minTileHeight: 36,
-                                  contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 10),
-                                  title: Text(chat.title,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: selected
-                                              ? FontWeight.w600
-                                              : FontWeight.w400)),
-                                  trailing: working
-                                      ? const SizedBox.square(
-                                          dimension: 14,
-                                          child: CircularProgressIndicator(
-                                              strokeWidth: 2,
-                                              semanticsLabel: '正在回答'))
-                                      : Text(date, style: AppTheme.caption),
-                                  onTap: () =>
-                                      store.selectConversation(chat.id)));
-                        })),
-                ListTile(
-                    dense: true,
-                    leading: const Icon(Icons.auto_stories_outlined, size: 18),
-                    title: const Text('知识库'),
-                    onTap: onLibrary),
+                WorkHub(key: ValueKey((store.cloudBaseUrl,store.cloudWorkspaceId)), base:store.cloudBaseUrl,space:store.cloudWorkspaceId),
+                Semantics(
+                    expanded: store.recentExpanded,
+                    button: true,
+                    child: InkWell(
+                        onTap: store.toggleRecent,
+                        child: Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 10, 14, 8),
+                            child: Row(children: [
+                              const Expanded(
+                                  child: Text('最近对话', style: AppTheme.caption)),
+                              AnimatedRotation(
+                                  turns: store.recentExpanded ? .25 : 0,
+                                  duration: AppTheme.motionFast,
+                                  child: const Icon(
+                                      WorkspaceIcons.chevronRight,
+                                      size: 13,
+                                      color: AppTheme.inkMuted)),
+                            ])))),
+                if (store.recentExpanded)
+                  Flexible(
+                      child: ListView.builder(
+                          shrinkWrap: true,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          itemCount: store.conversations.length,
+                          itemBuilder: (context, index) {
+                            final chat = store.conversations[index];
+                            final selected = chat.id == store.activeId;
+                            final working = store.sending &&
+                                chat.messages.any((m) => m.running);
+                            final day = chat.updatedAt.toLocal();
+                            final today = DateTime.now();
+                            final date = DateUtils.isSameDay(day, today)
+                                ? '今天'
+                                : '${day.month}/${day.day}';
+                            return Material(
+                                color: selected
+                                    ? const Color(0xffeaeaea)
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(7),
+                                child: ListTile(
+                                    dense: true,
+                                    visualDensity: VisualDensity.compact,
+                                    minTileHeight: 32,
+                                    contentPadding: const EdgeInsets.symmetric(
+                                        horizontal: 10),
+                                    title: Text(chat.title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: selected
+                                                ? FontWeight.w600
+                                                : FontWeight.w400)),
+                                    trailing: working
+                                        ? const SizedBox.square(
+                                            dimension: 14,
+                                            child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                                semanticsLabel: '正在回答'))
+                                        : Text(date, style: AppTheme.caption),
+                                    onTap: () =>
+                                        store.selectConversation(chat.id)));
+                          })),
                 Expanded(
                   child: _FileTree(
+                    key: ValueKey((store.activeKbId, store.activeKb?.rootPath)),
                     onOpenDocument: onLibrary,
                     store: store,
                     onOpenSettings: () => _openSettings(context),
@@ -140,7 +187,14 @@ class _KbFooter extends StatelessWidget {
                 child: PopupMenuButton<String>(
                     tooltip: '切换知识库',
                     enabled: store.knowledgeBases.isNotEmpty,
-                    onSelected: store.selectKnowledgeBase,
+                    onSelected: (id) async {
+                      try {
+                        await store.selectKnowledgeBase(id);
+                      } catch (error) {
+                        if (context.mounted) ScaffoldMessenger.of(context)
+                            .showSnackBar(SnackBar(content: Text('切换失败：$error')));
+                      }
+                    },
                     itemBuilder: (_) => [
                           for (final item in store.knowledgeBases)
                             CheckedPopupMenuItem(
@@ -150,7 +204,8 @@ class _KbFooter extends StatelessWidget {
                         ],
                     child: Row(children: [
                       const CircleAvatar(
-                          radius: 14,
+                          radius: 14, backgroundColor: Color(0xffe6e6e6),
+                          foregroundColor: AppTheme.inkMuted,
                           child: Text('个', style: TextStyle(fontSize: 14))),
                       const SizedBox(width: 8),
                       Expanded(
@@ -164,11 +219,11 @@ class _KbFooter extends StatelessWidget {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis)
                           ])),
-                      const Icon(Icons.expand_less, size: 16),
+                      const Icon(WorkspaceIcons.chevronUp, size: 16),
                     ]))),
             StudioIconButton(
               tooltip: '设置',
-              icon: CupertinoIcons.gear_alt,
+              icon: WorkspaceIcons.settingsCog,
               onPressed: onOpenSettings,
             ),
           ],
@@ -180,6 +235,7 @@ class _KbFooter extends StatelessWidget {
 
 class _FileTree extends StatefulWidget {
   const _FileTree({
+    super.key,
     required this.store,
     this.onOpenDocument,
     required this.onOpenSettings,
@@ -195,18 +251,16 @@ class _FileTree extends StatefulWidget {
 
 class _FileTreeState extends State<_FileTree> {
   final Set<String> _expanded = {};
-  List<KbNode>? _seededFor;
+  bool _seeded = false;
 
   AppStore get store => widget.store;
 
   void _ensureSeed() {
-    if (identical(_seededFor, store.fileTree)) return;
-    _seededFor = store.fileTree;
-    _expanded
-      ..clear()
-      ..addAll(
-        store.fileTree.where((n) => n.isDirectory).map((n) => n.path),
-      );
+    if (_seeded || store.fileTree.isEmpty) return;
+    _seeded = true;
+    _expanded.addAll(
+      store.fileTree.where((n) => n.isDirectory).map((n) => n.path),
+    );
   }
 
   void _toggle(String path) {
@@ -221,18 +275,61 @@ class _FileTreeState extends State<_FileTree> {
 
   @override
   Widget build(BuildContext context) {
+    final kb = store.activeKb;
+    return Column(children: [
+      ListTile(
+        dense: true,
+        leading: const Icon(WorkspaceIcons.bookOpen, size: 18),
+        title: const Text('知识库'),
+        trailing: kb == null
+            ? null
+            : KbCreateMenu(
+                location: '知识库根目录',
+                allowFolders: kb.cloudAgentId == null,
+                onCreate: (kind) => _create(kb.rootPath, kind)),
+        onTap: widget.onOpenDocument,
+      ),
+      Expanded(child: _treeBody()),
+    ]);
+  }
+
+  Future<void> _create(String parent, KbEntryKind kind) async {
+    final kb = store.activeKb;
+    if (kb == null) return;
+    final path = await showDialog<String>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => KbCreateDialog(
+            kb: kb, parent: parent, kind: kind,
+            onCreate: (name) => store.createKnowledgeEntry(parent, name, folder: kind == KbEntryKind.folder)));
+    if (!mounted || path == null) return;
+    _expanded.add(parent);
+    if (kind == KbEntryKind.folder) _expanded.add(path);
+    await store.refreshFileTree();
+    if (!mounted || kind == KbEntryKind.folder) return;
+    try {
+      await store.openFile(path);
+      if (mounted && store.openFilePath == path) widget.onOpenDocument?.call();
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('文档已创建，打开失败：$error')));
+    }
+  }
+
+  Widget _treeBody() {
     if (store.activeKb == null) {
       return _EmptyHint(
-        icon: CupertinoIcons.collections,
+        icon: WorkspaceIcons.folders,
         title: '尚未选择知识库',
-        body: '通过底部「设置」添加本机 Markdown 目录，并选择当前使用的知识库。',
+        body: '通过底部「设置」连接云端，并选择团队知识库。',
         actionLabel: '打开设置',
         onAction: widget.onOpenSettings,
       );
     }
     if (store.kbError != null) {
       return _EmptyHint(
-        icon: CupertinoIcons.exclamationmark_triangle,
+        icon: WorkspaceIcons.triangleExclamationErrorWarning,
         title: '无法读取目录',
         body: store.kbError!,
         actionLabel: '打开设置',
@@ -240,10 +337,12 @@ class _FileTreeState extends State<_FileTree> {
       );
     }
     if (store.fileTree.isEmpty) {
-      return const _EmptyHint(
-        icon: CupertinoIcons.doc_text,
+      return _EmptyHint(
+        icon: WorkspaceIcons.fileDocument,
         title: '目录下暂无文档',
-        body: '在该知识库目录放入 .md / .markdown 文件后即可在此浏览。',
+        body: '创建第一篇 Markdown 文档，或用文件夹整理内容。',
+        actionLabel: '新建知识文档',
+        onAction: () => _create(store.activeKb!.rootPath, KbEntryKind.document),
       );
     }
 
@@ -270,6 +369,8 @@ class _FileTreeState extends State<_FileTree> {
       itemBuilder: (context, index) {
         final row = rows[index];
         return _TreeTile(
+          key: ValueKey(row.node.path),
+          onCreate: (kind) => _create(row.node.path, kind),
           onOpenDocument: widget.onOpenDocument,
           store: store,
           node: row.node,
@@ -290,6 +391,8 @@ class _TreeRow {
 
 class _TreeTile extends StatefulWidget {
   const _TreeTile({
+    super.key,
+    required this.onCreate,
     required this.store,
     required this.node,
     required this.depth,
@@ -299,6 +402,7 @@ class _TreeTile extends StatefulWidget {
   });
 
   final AppStore store;
+  final ValueChanged<KbEntryKind> onCreate;
   final KbNode node;
   final int depth;
   final bool expanded;
@@ -312,13 +416,50 @@ class _TreeTile extends StatefulWidget {
 class _TreeTileState extends State<_TreeTile> {
   var _hover = false;
 
+  Future<void> _manageCloudDocument(String action) async {
+    final node = widget.node;
+    try {
+      if (action == 'rename') {
+        var name = node.name;
+        final submitted = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('重命名文档'),
+            content: TextFormField(initialValue: name, autofocus: true,
+              onChanged: (value) => name = value),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+              FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('保存')),
+            ],
+          ),
+        );
+        if (submitted == true) await widget.store.renameCloudDocument(node.path, name);
+      } else {
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('删除文档'),
+            content: Text('确定删除云端文档「${node.name}」？'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+              FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('删除')),
+            ],
+          ),
+        );
+        if (confirmed == true) await widget.store.deleteCloudDocument(node.path);
+      }
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('操作失败：$error')));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final node = widget.node;
     final selected =
         !node.isDirectory && widget.store.openFilePath == node.path;
     final label = kbDisplayName(node.name);
-    final indent = 8.0 + widget.depth * 14.0;
+    final indent = 8.0 + widget.depth.clamp(0, 6) * 12.0;
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -331,7 +472,7 @@ class _TreeTileState extends State<_TreeTile> {
           curve: AppTheme.motionCurve,
           decoration: BoxDecoration(
             color: selected
-                ? AppTheme.accentSoft
+                ? const Color(0xffeaeaea)
                 : _hover
                     ? AppTheme.fillHover
                     : Colors.transparent,
@@ -344,27 +485,19 @@ class _TreeTileState extends State<_TreeTile> {
               onTap: node.isDirectory
                   ? widget.onToggle
                   : () async {
-                      await widget.store.openFile(node.path);
-                      if (mounted) widget.onOpenDocument?.call();
+                      try {
+                        await widget.store.openFile(node.path);
+                        if (mounted && widget.store.openFilePath == node.path) widget.onOpenDocument?.call();
+                      } catch (error) {
+                        if (mounted) ScaffoldMessenger.of(context)
+                            .showSnackBar(SnackBar(content: Text('打开失败：$error')));
+                      }
                     },
               child: SizedBox(
                 height: 30,
                 child: Stack(
                   alignment: Alignment.centerLeft,
                   children: [
-                    if (selected)
-                      Positioned(
-                        left: 0,
-                        top: 6,
-                        bottom: 6,
-                        child: Container(
-                          width: 2.5,
-                          decoration: BoxDecoration(
-                            color: AppTheme.accent,
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                        ),
-                      ),
                     Padding(
                       padding: EdgeInsets.only(left: indent, right: 8),
                       child: Row(
@@ -374,8 +507,8 @@ class _TreeTileState extends State<_TreeTile> {
                             child: node.isDirectory
                                 ? Icon(
                                     widget.expanded
-                                        ? CupertinoIcons.chevron_down
-                                        : CupertinoIcons.chevron_right,
+                                        ? WorkspaceIcons.chevronDown
+                                        : WorkspaceIcons.chevronRight,
                                     size: 11,
                                     color: AppTheme.inkFaint,
                                   )
@@ -384,9 +517,9 @@ class _TreeTileState extends State<_TreeTile> {
                           Icon(
                             node.isDirectory
                                 ? (widget.expanded
-                                    ? CupertinoIcons.folder_open
-                                    : CupertinoIcons.folder)
-                                : CupertinoIcons.doc_text,
+                                    ? WorkspaceIcons.folderOpen
+                                    : WorkspaceIcons.folder)
+                                : WorkspaceIcons.fileDocument,
                             size: 14,
                             color: selected
                                 ? AppTheme.accent
@@ -408,10 +541,26 @@ class _TreeTileState extends State<_TreeTile> {
                                         ? FontWeight.w500
                                         : FontWeight.w400,
                                 color:
-                                    selected ? AppTheme.accent : AppTheme.ink,
+                                    AppTheme.ink,
                               ),
                             ),
                           ),
+                          if (node.isDirectory)
+                            KbCreateMenu(
+                                location: label,
+                                allowFolders: widget.store.activeKb?.cloudAgentId == null,
+                                onCreate: widget.onCreate),
+                          if (!node.isDirectory && widget.store.activeKb?.cloudAgentId != null && _hover)
+                            PopupMenuButton<String>(
+                              tooltip: '文档操作',
+                              padding: EdgeInsets.zero,
+                              icon: const Icon(Icons.more_horiz, size: 16),
+                              onSelected: _manageCloudDocument,
+                              itemBuilder: (_) => const [
+                                PopupMenuItem(value: 'rename', child: Text('重命名')),
+                                PopupMenuItem(value: 'delete', child: Text('删除')),
+                              ],
+                            ),
                         ],
                       ),
                     ),
@@ -500,3 +649,4 @@ class _EmptyHint extends StatelessWidget {
     );
   }
 }
+

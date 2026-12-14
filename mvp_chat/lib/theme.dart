@@ -9,15 +9,15 @@ class AppTheme {
   static const monoFallback = <String>['Cascadia Code', 'Courier New'];
 
   // —— 文字墨阶（禁止纯黑 #000000）——
-  static const ink = Color(0xFF111827);
-  static const inkMuted = Color(0xFF475467);
-  static const inkFaint = Color(0xFF667085);
+  static const ink = Color(0xFF252525);
+  static const inkMuted = Color(0xFF515151);
+  static const inkFaint = Color(0xFF737373);
   static const inkSubtle = Color(0xFF98A2B3);
 
   // —— 四级光学表面纵深（filesRail < outlineRail <= assistantRail < paper）——
-  static const canvas = Color(0xFFF4F6F8);
-  static const chromeBg = Color(0xFFFCFCFD);
-  static const filesRail = Color(0xFFF1F3F6);
+  static const canvas = Color(0xFFF8F8F8);
+  static const chromeBg = Color(0xFFFFFFFF);
+  static const filesRail = canvas;
   static const outlineRail = Color(0xFFF6F8FA);
   static const assistantRail = Color(0xFFF8F9FB);
   static const paper = Color(0xFFFFFFFF);
@@ -29,8 +29,8 @@ class AppTheme {
   static const fill = Color(0x0D111827);
   static const fillHover = Color(0x12111827);
   static const fillStrong = Color(0x1F111827);
-  static const line = Color(0xFFE4E7EC);
-  static const lineStrong = Color(0xFFD0D5DD);
+  static const line = Color(0xFFEAEAEA);
+  static const lineStrong = Color(0xFFD8D8D8);
 
   // —— 唯一品牌强调色：Studio Sapphire ——
   static const navy = Color(0xFF1E293B);

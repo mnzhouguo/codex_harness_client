@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import '../workspace_icons.dart';
 import '../theme.dart';
 
 class ModelPicker extends StatefulWidget {
@@ -78,7 +79,7 @@ class _ModelPickerState extends State<ModelPicker> {
             MenuItemButton(
                 onPressed: () => widget.onSelected(id),
                 trailingIcon: id == widget.selected
-                    ? const Icon(Icons.check, size: 15)
+                    ? const Icon(WorkspaceIcons.check, size: 15)
                     : null,
                 child: Text(id, overflow: TextOverflow.ellipsis)),
       ],
@@ -89,7 +90,7 @@ class _ModelPickerState extends State<ModelPicker> {
         if (widget.iconOnly)
           return IconButton(
               tooltip: '获取可用模型',
-              icon: const Icon(Icons.expand_more),
+              icon: const Icon(WorkspaceIcons.chevronDown),
               onPressed: toggle);
         return Tooltip(
             message: '选择具体模型',
@@ -102,7 +103,7 @@ class _ModelPickerState extends State<ModelPicker> {
                           style: AppTheme.subhead,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis)),
-                  const Icon(Icons.expand_more, size: 14)
+                  const Icon(WorkspaceIcons.chevronDown, size: 14)
                 ])));
       },
     );

@@ -49,6 +49,7 @@ class RuntimeSupervisor {
       'CODEX_HOME': home,
       'CODEX_INTERNAL_APP_SERVER_REMOTE_CONTROL_DISABLED': '1',
       if (extraEnv != null) ...extraEnv,
+      if (Platform.isWindows) 'CODEX_WINDOWS_REGISTERED_CORE': '0',
     };
 
     final process = await Process.start(

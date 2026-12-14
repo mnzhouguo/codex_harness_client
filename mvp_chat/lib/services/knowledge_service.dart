@@ -20,7 +20,10 @@ class KnowledgeService {
       final aDir = a is Directory;
       final bDir = b is Directory;
       if (aDir != bDir) return aDir ? -1 : 1;
-      return p.basename(a.path).toLowerCase().compareTo(p.basename(b.path).toLowerCase());
+      return p
+          .basename(a.path)
+          .toLowerCase()
+          .compareTo(p.basename(b.path).toLowerCase());
     });
 
     final nodes = <KbNode>[];
@@ -29,7 +32,6 @@ class KnowledgeService {
       if (name.startsWith('.')) continue;
       if (entity is Directory) {
         final children = await _scanDir(entity);
-        if (children.isEmpty) continue;
         nodes.add(KbNode(
           name: name,
           path: entity.path,
@@ -44,6 +46,43 @@ class KnowledgeService {
       }
     }
     return nodes;
+  }
+
+  Future<String> createEntry(String rootPath, String parent, String name,
+      {required bool folder}) async {
+    var leaf = name.trim();
+    if (!folder) {
+      leaf = leaf.replaceFirst(
+          RegExp(r'\.(md|markdown)$', caseSensitive: false), '');
+    }
+    if (leaf.isEmpty ||
+        leaf.startsWith('.') ||
+        leaf.endsWith('.') ||
+        leaf.endsWith(' ') ||
+        RegExp(r'[<>:"/\\|?*\x00-\x1f]').hasMatch(leaf) ||
+        RegExp(r'^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)',
+                caseSensitive: false)
+            .hasMatch(leaf)) {
+      throw const FormatException('请输入有效名称，避开路径符号、隐藏名称和系统保留名。');
+    }
+    final filename = folder ? leaf : '$leaf.md';
+    if (filename.length > 255) throw const FormatException('名称过长，请缩短后重试。');
+    final root = await Directory(rootPath).resolveSymbolicLinks();
+    final dir = await Directory(parent).resolveSymbolicLinks();
+    if (!p.equals(root, dir) && !p.isWithin(root, dir)) {
+      throw const FormatException('请选择当前知识库内的目录。');
+    }
+    final path = p.join(dir, filename);
+    if (await FileSystemEntity.type(path, followLinks: false) !=
+        FileSystemEntityType.notFound) {
+      throw const FormatException('此位置已有同名项目，请换一个名称。');
+    }
+    if (folder) {
+      await Directory(path).create();
+    } else {
+      await File(path).create(exclusive: true);
+    }
+    return p.join(parent, filename);
   }
 
   Future<String> readFile(String path) async {
@@ -98,6 +137,7 @@ class KnowledgeService {
         }
       }
     }
+
     walk(tree);
     if (timedOut()) return const [];
 

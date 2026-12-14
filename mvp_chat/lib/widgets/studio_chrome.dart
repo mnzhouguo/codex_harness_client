@@ -215,27 +215,40 @@ class _LogoPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     canvas.scale(size.width / 34);
-    final paint = Paint()..color = const Color(0xff213e58);
-    canvas.drawRRect(
-        RRect.fromRectAndRadius(
-            const Rect.fromLTWH(0, 0, 34, 34), const Radius.circular(10)),
-        paint);
-    canvas.drawPath(
-        Path()
-          ..moveTo(6, 14.6)
-          ..lineTo(28, 7)
-          ..lineTo(14.8, 19.4)
-          ..lineTo(13.5, 24.6)
-          ..lineTo(12, 18)
-          ..close(),
-        paint..color = const Color(0xfff4fbff));
-    canvas.drawPath(
-        Path()
-          ..moveTo(15.2, 19.8)
-          ..lineTo(28, 7)
-          ..lineTo(23.2, 26.6)
-          ..close(),
-        paint..color = const Color(0xff86efda));
+    final paint = Paint()..isAntiAlias = true;
+    final brain = Path()
+      ..moveTo(17, 7)
+      ..cubicTo(13, 4, 8, 7, 8, 11)
+      ..cubicTo(4, 13, 5, 18, 8, 20)
+      ..cubicTo(7, 25, 11, 29, 17, 27)
+      ..cubicTo(23, 29, 27, 25, 26, 20)
+      ..cubicTo(29, 18, 30, 13, 26, 11)
+      ..cubicTo(26, 7, 21, 4, 17, 7);
+    paint
+      ..color = const Color(0xff344054)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.3
+      ..strokeCap = StrokeCap.round;
+    canvas.drawPath(brain, paint);
+    paint
+      ..color = const Color(0xff168b85)
+      ..strokeWidth = 1.9;
+    for (final points in [
+      [const Offset(17, 8), const Offset(17, 26)],
+      [const Offset(10, 16), const Offset(14, 16), const Offset(17, 13)],
+      [const Offset(24, 16), const Offset(20, 16), const Offset(17, 13)],
+      [const Offset(11, 22), const Offset(14, 20)],
+      [const Offset(23, 22), const Offset(20, 20)],
+    ]) {
+      final path = Path()..moveTo(points.first.dx, points.first.dy);
+      for (final point in points.skip(1)) path.lineTo(point.dx, point.dy);
+      canvas.drawPath(path, paint);
+    }
+    paint.style = PaintingStyle.fill;
+    for (final point in [const Offset(10, 16), const Offset(24, 16),
+      const Offset(14, 20), const Offset(20, 20)]) {
+      canvas.drawCircle(point, 1.4, paint);
+    }
   }
 
   @override

@@ -1,11 +1,12 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 
+import '../workspace_icons.dart';
 import '../models/chat_engine.dart';
 import '../models/document_edit.dart';
 import '../models/message.dart';
 import '../services/app_store.dart';
+import '../services/chat_attachments.dart';
 import 'model_picker.dart';
 import '../theme.dart';
 import 'dart:convert';
@@ -32,69 +33,144 @@ class ChatSidePane extends StatefulWidget {
 class _ChatSidePaneState extends State<ChatSidePane> {
   final _input = TextEditingController();
   final _scroll = ScrollController();
+  final _messageKeys = <String, GlobalKey>{};
+  bool _outlineHover = false;
+  int _activeMessageIndex = -1;
   final _drafts = <String?, String>{};
   final _attachments = <String?, Set<String>>{};
   String? _id;
+  bool _preparing = false;
+  final _messageBytes = Expando<(String, int)>();
+  (String, int) _documentBytes = ('', 0);
+
+  int _contextBytes(List<TimelineItem> messages) {
+    final doc = store.editorText;
+    if (!identical(_documentBytes.$1, doc)) {
+      _documentBytes = (doc, utf8.encode(doc).length);
+    }
+    var bytes = _documentBytes.$2 + 1 + messages.length;
+    for (final message in messages) {
+      var cached = _messageBytes[message];
+      if (cached == null || !identical(cached.$1, message.text)) {
+        cached = (message.text, utf8.encode(message.text).length);
+        _messageBytes[message] = cached;
+      }
+      bytes += cached.$2;
+    }
+    return bytes;
+  }
   AppStore get store => widget.store;
   Set<String> get files => _attachments.putIfAbsent(_id, () => <String>{});
   @override
   void initState() {
     super.initState();
     _id = store.activeId;
+    _scroll.addListener(_syncOutlinePosition);
     store.addListener(_sync);
   }
 
   void _sync() {
     final changed = _id != store.activeId;
     if (changed) {
+      _messageKeys.clear();
+      _activeMessageIndex = -1;
       _drafts[_id] = _input.text;
       _id = store.activeId;
       _input.text = _drafts[_id] ?? '';
     }
-    if (changed || (_scroll.hasClients && _scroll.position.extentAfter <= 1)) {
-      final previousOffset = _scroll.hasClients ? _scroll.offset : null;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted &&
-            _scroll.hasClients &&
-            (changed ||
-                (!_scroll.position.isScrollingNotifier.value &&
-                    _scroll.offset == previousOffset &&
-                    _scroll.position.extentAfter > 0))) {
-          _scroll.jumpTo(_scroll.position.maxScrollExtent);
-        }
-      });
+    if (changed) showLatest();
+  }
+
+  void showLatest() {
+    if (_scroll.hasClients && _scroll.position.hasContentDimensions) {
+      _scroll.jumpTo(_scroll.position.minScrollExtent);
+      return;
     }
+    final id = store.activeId;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && store.activeId == id && _scroll.hasClients) {
+        _scroll.jumpTo(_scroll.position.minScrollExtent);
+      }
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  void _syncOutlinePosition() {
+    if (!_scroll.hasClients || !_scroll.position.hasContentDimensions) return;
+    final count = store.active?.messages.where((m) => m.kind == TimelineKind.userText).length ?? 0;
+    if (count == 0) return;
+    final extent = _scroll.position.maxScrollExtent;
+    final index = extent == 0 ? count - 1 :
+        ((1 - _scroll.offset / extent) * (count - 1)).round().clamp(0, count - 1);
+    if (_activeMessageIndex != index) setState(() => _activeMessageIndex = index);
+  }
+
+  void _jumpToMessage(TimelineItem message, int index) {
+    final target = _messageKeys[message.id]?.currentContext;
+    if (target == null) return;
+    setState(() {
+      _activeMessageIndex = index;
+      _outlineHover = false;
+    });
+    Scrollable.ensureVisible(target,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOutCubic,
+        alignment: .12);
   }
 
   @override
   void dispose() {
     store.removeListener(_sync);
+    _scroll.removeListener(_syncOutlinePosition);
     _input.dispose();
     _scroll.dispose();
     super.dispose();
   }
 
-  void _send() {
-    if (store.sending ||
-        _input.text.trim().isEmpty ||
+  Future<void> _send() async {
+    if (_preparing || store.sending ||
+        (_input.text.trim().isEmpty && files.isEmpty) ||
         !_input.value.composing.isCollapsed) return;
-    if (store.documentSelection != null) {
-      store.refreshCleanEditor();
-      if (store.documentSelection == null) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('文档已更新，请重新选择要引用的内容。')));
+    final selection = store.documentSelection;
+    final id = store.activeId;
+    final path = store.openFilePath;
+    final draft = _input.text;
+    final sources = files.toList();
+    final workspace = store.workDirectory;
+    var archived = <String>[];
+    Directory? pendingBatch;
+    setState(() => _preparing = true);
+    try {
+      await store.refreshCleanEditor();
+      if (sources.isNotEmpty && workspace.trim().isNotEmpty && id != null) {
+        final result = await archiveChatFiles(workspace, id, sources);
+        archived = result.paths;
+        pendingBatch = result.batch;
+      }
+      if (!mounted || store.sending || store.activeId != id ||
+          workspace != store.workDirectory || store.openFilePath != path ||
+          _input.text != draft || files.length != sources.length ||
+          !files.containsAll(sources)) return;
+      if (selection != store.documentSelection) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('文档选区已变化，请核对后重新发送。')));
         return;
       }
+      final body = draft.trim().isEmpty ? '请查看本轮附件。' : draft.trim();
+      if (store.hasWorkDirectory) {
+        _input.clear();
+        files.clear();
+      }
+      store.sendUserMessage(body, attachments: archived);
+      pendingBatch = null;
+      showLatest();
+      widget.inputFocus.requestFocus();
+    } on FileSystemException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('无法准备附件：${e.path ?? e.message}')));
+    } finally {
+      if (mounted) setState(() => _preparing = false);
+      await pendingBatch?.delete(recursive: true);
     }
-    final body = [
-      _input.text.trim(),
-      if (files.isNotEmpty) '附件：\n${files.join("\n")}'
-    ].join('\n\n');
-    if (store.hasWorkDirectory) {
-      _input.clear();
-      setState(files.clear);
-    }
-    store.sendUserMessage(body);
-    widget.inputFocus.requestFocus();
   }
 
   Iterable<KbNode> _leaves(List<KbNode> nodes) sync* {
@@ -129,41 +205,39 @@ class _ChatSidePaneState extends State<ChatSidePane> {
 
   Widget _composer(List<TimelineItem> messages) {
     final selection = store.documentSelection;
+    final contextBytes = _contextBytes(messages);
     return Stack(children: [
       Padding(
-          padding: const EdgeInsets.only(top: 46),
+          padding: const EdgeInsets.only(top: 27),
           child: Container(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+              padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
               decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [Colors.white, Color(0xfff6f8fc)]),
-                  border: Border.all(color: const Color(0xffbdcadc)),
-                  borderRadius: BorderRadius.circular(22),
+                  color: AppTheme.surface,
+                  border: Border.all(color: AppTheme.lineStrong),
+                  borderRadius: BorderRadius.circular(17),
                   boxShadow: const [
                     BoxShadow(
-                        color: Color(0x18374f77),
-                        blurRadius: 16,
-                        offset: Offset(0, 5))
+                        color: Color(0x0c000000),
+                        blurRadius: 8,
+                        offset: Offset(0, 2))
                   ]),
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (selection != null && store.openFilePath != null)
                       Row(children: [
-                        const Icon(Icons.format_quote, size: 16, color: AppTheme.inkMuted),
+                        const Icon(WorkspaceIcons.quote, size: 16, color: AppTheme.inkMuted),
                         const SizedBox(width: 6),
                         Expanded(child: Text('已选原文 · ${(store.selectionPreview ?? store.editorText.substring(selection.start, selection.end)).replaceAll(RegExp(r"\s+"), " ")}',
                           maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTheme.subhead)),
                         IconButton(tooltip: '取消引用选区', visualDensity: VisualDensity.compact,
-                          onPressed: () => store.selectDocumentText(null), icon: const Icon(Icons.close, size: 15)),
+                          onPressed: () => store.selectDocumentText(null), icon: const Icon(WorkspaceIcons.xCrossed, size: 15)),
                       ])
                     else if (store.openFilePath != null)
                       TextButton.icon(
                           onPressed: widget.onShowDocument,
                           icon:
-                              const Icon(Icons.description_outlined, size: 14),
+                              const Icon(WorkspaceIcons.fileDocument, size: 14),
                           label: Text(store.openFileLabel,
                               overflow: TextOverflow.ellipsis, maxLines: 1)),
                     if (files.isNotEmpty)
@@ -173,7 +247,9 @@ class _ChatSidePaneState extends State<ChatSidePane> {
                               child: Wrap(spacing: 4, children: [
                             for (final path in files)
                               InputChip(
-                                  label: Text(p.basename(path)),
+                                  tooltip: path,
+                                  avatar: const Icon(WorkspaceIcons.paperclip, size: 15),
+                                  label: Text(p.basename(path), maxLines: 1, overflow: TextOverflow.ellipsis),
                                   onDeleted: () =>
                                       setState(() => files.remove(path)))
                           ]))),
@@ -188,21 +264,27 @@ class _ChatSidePaneState extends State<ChatSidePane> {
                           }
                           return KeyEventResult.ignored;
                         },
-                        child: TextField(
+                        child: Actions(actions: {
+                          PasteTextIntent: _PasteFilesAction((paths) {
+                            setState(() => files.addAll(paths));
+                          }, (error) => ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(error)))),
+                        }, child: TextField(
                             controller: _input,
                             focusNode: widget.inputFocus,
-                            minLines: 2,
+                            minLines: 1,
                             maxLines: 4,
                             decoration: const InputDecoration(
-                                hintText: '输入问题，或描述你想完成的工作…',
+                                hintText: '输入消息…',
+                                contentPadding: EdgeInsets.fromLTRB(7, 7, 7, 12),
                                 border: InputBorder.none,
                                 enabledBorder: InputBorder.none,
                                 focusedBorder: InputBorder.none,
-                                filled: false))),
+                                filled: false)))),
                     Row(children: [
                       PopupMenuButton<String>(
                           tooltip: '新增文件',
-                          icon: const Icon(Icons.add),
+                          icon: const Icon(WorkspaceIcons.plusComposer, size: 20),
                           position: PopupMenuPosition.under,
                           onSelected: _attach,
                           itemBuilder: (_) => [
@@ -221,15 +303,7 @@ class _ChatSidePaneState extends State<ChatSidePane> {
                             ValueListenableBuilder(
                                 valueListenable: _input,
                                 builder: (_, value, __) {
-                                  final count = (utf8
-                                              .encode([
-                                                store.editorText,
-                                                value.text,
-                                                ...messages.map((m) => m.text)
-                                              ].join('\n'))
-                                              .length /
-                                          3)
-                                      .ceil();
+                                  final count = ((contextBytes + utf8.encode(value.text).length) / 3).ceil();
                                   return Tooltip(
                                       message:
                                           '上下文用量估算　$count / 128,000 tokens',
@@ -259,7 +333,7 @@ class _ChatSidePaneState extends State<ChatSidePane> {
                                 child: Row(children: [
                                   Text(store.chatEngine.label,
                                       style: AppTheme.subhead),
-                                  const Icon(Icons.expand_more, size: 16)
+                                  const Icon(WorkspaceIcons.chevronDown, size: 16)
                                 ])),
                             if (store.chatEngine == ChatEngine.nar ||
                                 store.codexCatalog != null)
@@ -283,36 +357,41 @@ class _ChatSidePaneState extends State<ChatSidePane> {
                           builder: (_, value, __) => IconButton.filled(
                               tooltip: '发送（Enter）',
                               style: IconButton.styleFrom(
-                                  backgroundColor: AppTheme.navy,
+                                  backgroundColor: AppTheme.ink,
+                                  minimumSize: const Size.square(32),
                                   foregroundColor: Colors.white),
                               onPressed:
-                                  store.sending || value.text.trim().isEmpty
+                                  _preparing || store.sending || (value.text.trim().isEmpty && files.isEmpty)
                                       ? null
                                       : _send,
-                              icon: const Icon(CupertinoIcons.paperplane_fill,
-                                  size: 17))),
+                              icon: _preparing && files.isNotEmpty
+                                  ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                                  : const Icon(WorkspaceIcons.arrowUp, size: 18))),
                     ])
                   ]))),
-      Positioned(top: 1, right: 22, child: _Mascot(working: store.sending)),
+      Positioned(top: 0, right: 20, child: _Mascot(working: store.sending, size: 39)),
     ]);
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ScrollConfiguration(
+      behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+      child: ColoredBox(
+          color: Colors.white, child: LayoutBuilder(builder: _buildConversation)));
+
+  Widget _buildConversation(BuildContext context, BoxConstraints bounds) {
     final messages = store.active?.messages ?? const <TimelineItem>[];
-    final empty = messages.isEmpty;
-    final stage = Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 18),
-        child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 710),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              if (empty) ...[
+    final inset = math.max(bounds.maxWidth >= 640 ? 32.0 : 20.0, (bounds.maxWidth - 760) / 2);
+    if (messages.isEmpty) {
+      final stage = Padding(
+          padding: EdgeInsets.symmetric(horizontal: inset),
+          child: SizedBox(
+              width: double.infinity,
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
                 const Text('今天想从哪里开始？', style: AppTheme.largeTitle),
                 const SizedBox(height: 8),
-                const Text('围绕当前文档，和工作助理聊聊。', style: AppTheme.subhead)
-              ],
-              _composer(messages),
-              if (empty)
+                const Text('围绕当前文档，和工作助理聊聊。', style: AppTheme.subhead),
+                _composer(messages),
                 Padding(
                     padding: const EdgeInsets.only(top: 14),
                     child: Wrap(
@@ -337,57 +416,163 @@ class _ChatSidePaneState extends State<ChatSidePane> {
                                   widget.inputFocus.requestFocus();
                                 }),
                         ])),
-            ])));
-    return ScrollConfiguration(
-        behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
-        child: ColoredBox(
-            color: Colors.white,
-            child: Column(children: [
-              if (empty)
-                Expanded(
-                    child: Center(child: SingleChildScrollView(child: stage)))
-              else ...[
-                Expanded(
-                  child: LayoutBuilder(builder: (context, bounds) {
-                    final inset = math.max(20.0, (bounds.maxWidth - 718) / 2);
-                    return RawScrollbar(
-                      controller: _scroll,
-                      thumbVisibility: true,
-                      interactive: true,
-                      scrollbarOrientation: ScrollbarOrientation.right,
-                      thickness: 6,
-                      minThumbLength: 40,
-                      radius: const Radius.circular(3),
-                      thumbColor: const Color(0xffe4e4e5),
-                      child: SingleChildScrollView(
-                        controller: _scroll,
-                        padding: EdgeInsets.symmetric(
-                            horizontal: inset, vertical: 20),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            for (final message in messages)
-                              _TimelineTile(
-                                store: store,
-                                key: ValueKey(message.id),
-                                item: message,
-                              ),
-                          ],
+              ])));
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: Center(child: SingleChildScrollView(child: stage)),
+      );
+    }
+
+    final groups = <List<TimelineItem>>[];
+    for (final item in messages) {
+      if (groups.isNotEmpty && item.kind == TimelineKind.command &&
+          groups.last.last.kind == TimelineKind.command) {
+        groups.last.add(item);
+      } else {
+        groups.add([item]);
+      }
+    }
+    final prompts = messages.where((item) => item.kind == TimelineKind.userText).toList();
+    return Column(children: [
+      Expanded(child: Stack(children: [
+      Positioned.fill(top: 14, bottom: 14, child: RawScrollbar(
+      controller: _scroll,
+      thumbVisibility: true,
+      interactive: true,
+      scrollbarOrientation: ScrollbarOrientation.right,
+      thickness: 8,
+      minThumbLength: 40,
+      radius: const Radius.circular(8),
+      thumbColor: const Color(0x47475467),
+      child: SingleChildScrollView(
+        reverse: true,
+        controller: _scroll,
+        child: Padding(
+            padding: EdgeInsets.fromLTRB(inset, 20, inset + 14, 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [for (final group in groups) Builder(builder: (_) {
+                if (group.first.kind != TimelineKind.command) {
+                  return _TimelineTile(store: store,
+                    key: group.first.kind == TimelineKind.userText
+                        ? _messageKeys.putIfAbsent(group.first.id, GlobalKey.new)
+                        : ValueKey(group.first.id), item: group.first);
+                }
+                return Material(
+                  key: ValueKey(group.first.id),
+                  color: Colors.transparent,
+                  child: ExpansionTile(
+                    key: PageStorageKey(group.first.id),
+                    dense: true,
+                    tilePadding: EdgeInsets.zero,
+                    shape: const Border(),
+                    collapsedShape: const Border(),
+                    title: Text('工具记录 · ${group.length} 次调用', style: AppTheme.subhead),
+                    children: [for (final item in group) _TimelineTile(store: store, item: item)],
+                  ),
+                );
+              })],
+            ),
+          ),
+      ))),
+      Positioned(right: 0, top: 0, child: InkWell(
+        onTap: () {
+          if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
+        },
+        child: const SizedBox(width: 14, height: 14,
+          child: Center(child: Icon(Icons.arrow_drop_up, size: 12, color: Color(0x47475467)))),
+      )),
+      Positioned(right: 0, bottom: 0, child: InkWell(
+        onTap: showLatest,
+        child: const SizedBox(width: 14, height: 14,
+          child: Center(child: Icon(Icons.arrow_drop_down, size: 12, color: Color(0x47475467)))),
+      )),
+      if (prompts.isNotEmpty)
+        Positioned(right: 15, top: 14, bottom: 14,
+          child: MouseRegion(
+            onEnter: (_) => setState(() => _outlineHover = true),
+            onExit: (_) => setState(() => _outlineHover = false),
+            child: SizedBox(width: _outlineHover ? 330 : 22,
+              child: _outlineHover
+                  ? Align(alignment: Alignment.centerRight,
+                      child: Container(
+                        width: 320,
+                        constraints: const BoxConstraints(maxHeight: 330),
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        decoration: BoxDecoration(color: Colors.white,
+                          border: Border.all(color: AppTheme.line),
+                          borderRadius: BorderRadius.circular(17),
+                          boxShadow: const [BoxShadow(color: Color(0x16000000), blurRadius: 12, offset: Offset(0, 4))]),
+                        child: ListView.builder(shrinkWrap: true,
+                          itemCount: prompts.length,
+                          itemBuilder: (_, index) {
+                            final item = prompts[index];
+                            final active = index == (_activeMessageIndex < 0 ? prompts.length - 1 : _activeMessageIndex);
+                            return InkWell(onTap: () => _jumpToMessage(item, index),
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
+                                child: Row(children: [
+                                  Expanded(child: Text(item.text.replaceAll(RegExp(r'\s+'), ' ').trim(),
+                                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(fontSize: 12, color: active ? AppTheme.ink : AppTheme.inkMuted,
+                                      fontWeight: active ? FontWeight.w600 : FontWeight.normal))),
+                                  const SizedBox(width: 12),
+                                  Container(width: active ? 22 : 9, height: 2,
+                                    color: active ? AppTheme.ink : AppTheme.lineStrong),
+                                ]),
+                              ));
+                          }),
+                      ))
+                  : LayoutBuilder(builder: (_, limits) => Center(
+                      child: SizedBox(
+                        height: math.min(limits.maxHeight, prompts.length * 14.0),
+                        child: ListView.builder(
+                          padding: EdgeInsets.zero,
+                          itemCount: prompts.length,
+                          itemExtent: 14,
+                          itemBuilder: (_, index) => InkWell(
+                            onTap: () => _jumpToMessage(prompts[index], index),
+                            child: SizedBox(width: 22,
+                              child: Align(alignment: Alignment.centerRight,
+                                child: Container(
+                                  width: index == (_activeMessageIndex < 0 ? prompts.length - 1 : _activeMessageIndex) ? 18 : 12,
+                                  height: 2,
+                                  color: index == (_activeMessageIndex < 0 ? prompts.length - 1 : _activeMessageIndex)
+                                      ? AppTheme.ink : AppTheme.lineStrong))),
+                          ),
                         ),
                       ),
-                    );
-                  }),
-                ),
-                ConstrainedBox(
-                    constraints: BoxConstraints(
-                        maxHeight: MediaQuery.sizeOf(context).height * .49),
-                    child: SingleChildScrollView(child: stage)),
-              ],
-              const Padding(
-                  padding: EdgeInsets.all(8),
-                  child: Text('Enter 发送　·　Shift + Enter 换行',
-                      style: AppTheme.caption)),
-            ])));
+                    )),
+            ),
+          ),
+        ),
+      ])),
+      Padding(
+        padding: EdgeInsets.fromLTRB(inset, 0, inset, 14),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: bounds.maxHeight * .49),
+          child: SingleChildScrollView(primary: false, child: _composer(messages)),
+        ),
+      ),
+    ]);
+  }
+}
+
+class _PasteFilesAction extends Action<PasteTextIntent> {
+  _PasteFilesAction(this.onFiles, this.onError);
+  final ValueChanged<List<String>> onFiles;
+  final ValueChanged<String> onError;
+
+  @override
+  Object? invoke(PasteTextIntent intent) {
+    try {
+      final paths = clipboardFilePaths();
+      if (paths == null) return callingAction?.invoke(intent);
+      onFiles(paths);
+    } on FileSystemException catch (error) {
+      onError(error.message);
+    }
+    return null;
   }
 }
 
@@ -468,17 +653,19 @@ class _TimelineTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return switch (item.kind) {
-      TimelineKind.userText => _UserBubble(text: item.text),
+      TimelineKind.userText => _UserBubble(text: item.text, paths: item.paths),
       TimelineKind.assistantText => _AssistantBlock(item: item, store: store),
       TimelineKind.command => _ToolCard(
-          icon: CupertinoIcons.chevron_left_slash_chevron_right,
+          key: PageStorageKey('command-output-${item.id}'),
+          icon: WorkspaceIcons.terminal,
           title: item.title ?? '命令执行',
           detail: item.detail,
+          output: item.text,
           running: item.running,
           tone: _ToolTone.command,
         ),
       TimelineKind.fileChange => _ToolCard(
-          icon: CupertinoIcons.doc_on_doc,
+          icon: WorkspaceIcons.copy,
           title: item.title ?? '文件变更',
           detail: item.paths.isEmpty ? item.detail : item.paths.join('\n'),
           running: item.running,
@@ -491,36 +678,47 @@ class _TimelineTile extends StatelessWidget {
 }
 
 class _UserBubble extends StatelessWidget {
-  const _UserBubble({required this.text});
+  const _UserBubble({required this.text, required this.paths});
   final String text;
+  final List<String> paths;
 
   @override
   Widget build(BuildContext context) {
-    return Align(
+    return LayoutBuilder(builder: (context, bounds) => Align(
       alignment: Alignment.centerRight,
       child: Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
-        constraints: const BoxConstraints(maxWidth: 308),
+        margin: const EdgeInsets.only(bottom: 24),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+        constraints: BoxConstraints(
+          maxWidth: math.min(bounds.maxWidth, math.max(288.0, bounds.maxWidth * .70)),
+        ),
         decoration: const BoxDecoration(
-          color: Color(0xffeef1f6),
-          borderRadius: BorderRadius.only(
-            topLeft: Radius.circular(12),
-            topRight: Radius.circular(12),
-            bottomLeft: Radius.circular(12),
-            bottomRight: Radius.circular(4),
-          ),
+          color: Color(0xffe8f2fd),
+          borderRadius: BorderRadius.all(Radius.circular(22)),
         ),
-        child: SelectableText(
-          text,
-          style: AppTheme.callout.copyWith(
-            color: AppTheme.ink,
-            fontSize: 13.5,
-            height: 1.48,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (paths.isNotEmpty) ...[
+            Text('附录 · ${paths.length}', style: AppTheme.caption),
+            for (final path in paths)
+              Tooltip(message: path, child: Row(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(WorkspaceIcons.paperclip, size: 14),
+                const SizedBox(width: 4),
+                Flexible(child: Text(p.basename(path), maxLines: 1, overflow: TextOverflow.ellipsis)),
+              ])),
+            const SizedBox(height: 6),
+          ],
+          SelectableText(
+            text,
+            textWidthBasis: TextWidthBasis.longestLine,
+            style: AppTheme.callout.copyWith(
+              color: const Color(0xff233e60),
+              fontSize: 14,
+              height: 1.65,
+            ),
           ),
-        ),
+        ]),
       ),
-    );
+    ));
   }
 }
 
@@ -529,59 +727,54 @@ class _AssistantBlock extends StatelessWidget {
   final AppStore store;
   final TimelineItem item;
 
+  String _completionLabel(int seconds) {
+    if (seconds == 0) return '已完成 <1s';
+    if (seconds < 60) return '已完成 ${seconds}s';
+    return '已完成 ${seconds ~/ 60}m${seconds % 60}s';
+  }
+
   @override
   Widget build(BuildContext context) {
     final body = item.running ? item.text.split('```document-edit').first.trimRight() : item.text;
     final empty = body.trim().isEmpty;
-    final isError = item.text.startsWith('错误：') ||
-        item.text.startsWith('调用 Codex CLI 失败') ||
-        item.text.startsWith('调用 自研 NAR 失败') ||
-        item.text.startsWith('无法启动 ');
-    if (isError && !item.running) {
-      return Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.all(11),
-        decoration: BoxDecoration(
-          color: AppTheme.dangerSoft,
-          borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-          border: Border.all(color: AppTheme.dangerBorder),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Padding(
-              padding: EdgeInsets.only(top: 2),
-              child: Icon(
-                CupertinoIcons.exclamationmark_circle,
-                size: 14,
-                color: AppTheme.danger,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: SelectableText(
-                item.text,
-                style: AppTheme.subhead.copyWith(
-                  fontSize: 12.5,
-                  height: 1.48,
-                  color: AppTheme.danger,
-                ),
-              ),
-            ),
-          ],
+    final noticePrefix = RegExp(r'^(?:错误[：:]\s*|调用 (?:Codex CLI|自研 NAR) 失败[：:]\s*)').firstMatch(body);
+    if (!item.running && (noticePrefix != null || body.startsWith('无法启动 '))) {
+      var notice = body.substring(noticePrefix?.end ?? 0);
+      if (notice.startsWith('已达到本轮步骤上限')) {
+        notice = '本轮已暂停。发送“继续”，即可接着处理。';
+      }
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(2, 4, 2, 12),
+        child: Semantics(
+          liveRegion: true,
+          child: SelectableText.rich(TextSpan(
+            style: AppTheme.body.copyWith(fontSize: 13, height: 1.55, color: AppTheme.inkMuted),
+            children: [
+              const TextSpan(text: '提示　', style: AppTheme.caption),
+              TextSpan(text: notice),
+            ],
+          )),
         ),
       );
     }
 
     return Padding(
-        padding: const EdgeInsets.only(bottom: 16),
+        padding: const EdgeInsets.only(bottom: 12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Row(children: [
             SizedBox.square(
                 dimension: 25, child: CustomPaint(painter: _ReplyAvatar())),
             SizedBox(width: 6),
-            Text('企业轻办公', style: AppTheme.headline)
+            Text('鸿蒙 AI 大脑', style: AppTheme.headline)
           ]),
+          if (!item.running && item.elapsedSeconds != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(_completionLabel(item.elapsedSeconds!),
+                  style: AppTheme.caption.copyWith(
+                      fontSize: 13, fontWeight: FontWeight.w400)),
+            ),
+          if (item.running || item.edits.any((e) => e.status == '待确认'))
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 6),
             child: item.running
@@ -601,26 +794,44 @@ class _AssistantBlock extends StatelessWidget {
                               overflow: TextOverflow.ellipsis)),
                     ]),
                   )
-                : Text(item.edits.any((e) => e.status == '待确认') ? '等待你确认修改' : '已完成', style: AppTheme.caption),
+                : const Text('等待你确认修改', style: AppTheme.caption),
           ),
+          const SizedBox(height: 10),
           if (!empty || (!item.running && item.edits.isEmpty))
             MarkdownBody(
               data: empty ? '…' : body,
               selectable: true,
               styleSheet: MarkdownStyleSheet(
                 p: AppTheme.body.copyWith(
-                  fontSize: 13.5,
-                  height: 1.58,
+                  fontSize: 15.5,
+                  height: 1.75,
                   color: AppTheme.ink,
                 ),
-                h1: AppTheme.headline.copyWith(fontSize: 18),
-                h2: AppTheme.headline.copyWith(fontSize: 16),
-                h3: AppTheme.headline.copyWith(fontSize: 14.5),
+                blockSpacing: 12,
+                h1: AppTheme.headline.copyWith(fontSize: 22, height: 1.4),
+                h2: AppTheme.headline.copyWith(fontSize: 19, height: 1.45),
+                h3: AppTheme.headline.copyWith(fontSize: 17, height: 1.45),
+                h1Padding: const EdgeInsets.only(top: 10),
+                h2Padding: const EdgeInsets.only(top: 10),
+                h3Padding: const EdgeInsets.only(top: 6),
+                strong: const TextStyle(fontWeight: FontWeight.w700),
+                tableHeadAlign: TextAlign.left,
+                tableHead: AppTheme.headline.copyWith(fontSize: 14),
+                tableBody: AppTheme.body.copyWith(fontSize: 14, height: 1.55),
+                tableCellsPadding: const EdgeInsets.fromLTRB(6, 9, 12, 9),
+                tableHeadCellsPadding: const EdgeInsets.fromLTRB(6, 9, 12, 9),
+                tableBorder: const TableBorder(
+                  horizontalInside: BorderSide(color: AppTheme.line),
+                ),
+                horizontalRuleDecoration: const BoxDecoration(
+                  border: Border(top: BorderSide(color: AppTheme.line)),
+                ),
                 code: AppTheme.mono.copyWith(
-                  fontSize: 12,
+                  fontSize: 13,
                   color: AppTheme.ink,
                   backgroundColor: AppTheme.surfaceSubtle,
                 ),
+                codeblockPadding: const EdgeInsets.all(14),
                 codeblockDecoration: BoxDecoration(
                   color: AppTheme.surfaceSubtle,
                   borderRadius: BorderRadius.circular(AppTheme.radiusSm),
@@ -632,7 +843,7 @@ class _AssistantBlock extends StatelessWidget {
                   ),
                 ),
                 listBullet: AppTheme.body.copyWith(
-                  fontSize: 13.5,
+                  fontSize: 15,
                   color: AppTheme.ink,
                 ),
               ),
@@ -760,7 +971,7 @@ class _ReplyActionsState extends State<_ReplyActions> {
   Widget build(BuildContext context) => Row(children: [
         IconButton(
             tooltip: '复制回复',
-            icon: const Icon(Icons.copy_outlined, size: 15),
+            icon: const Icon(WorkspaceIcons.copy, size: 15),
             onPressed: () async {
               await Clipboard.setData(ClipboardData(text: widget.item.text));
               if (context.mounted)
@@ -772,8 +983,8 @@ class _ReplyActionsState extends State<_ReplyActions> {
               tooltip: vote == 1 ? '有帮助' : '无帮助',
               icon: Icon(
                   vote == 1
-                      ? Icons.thumb_up_outlined
-                      : Icons.thumb_down_outlined,
+                      ? WorkspaceIcons.thumbUp
+                      : WorkspaceIcons.thumbDown,
                   size: 15,
                   color: widget.item.feedback == vote
                       ? AppTheme.accent
@@ -788,8 +999,8 @@ class _ReplyActionsState extends State<_ReplyActions> {
               tooltip: _voice == null ? '朗读回复' : '停止朗读',
               icon: Icon(
                   _voice == null
-                      ? Icons.volume_up_outlined
-                      : Icons.stop_outlined,
+                      ? WorkspaceIcons.soundOnReadOutLoudSpeaker
+                      : WorkspaceIcons.stopOutline,
                   size: 16),
               onPressed: _speak),
       ]);
@@ -799,9 +1010,11 @@ enum _ToolTone { command, file }
 
 class _ToolCard extends StatelessWidget {
   const _ToolCard({
+    super.key,
     required this.icon,
     required this.title,
     this.detail,
+    this.output = '',
     required this.running,
     required this.tone,
   });
@@ -809,6 +1022,7 @@ class _ToolCard extends StatelessWidget {
   final IconData icon;
   final String title;
   final String? detail;
+  final String output;
   final bool running;
   final _ToolTone tone;
 
@@ -872,6 +1086,21 @@ class _ToolCard extends StatelessWidget {
               ],
             ),
           ),
+          if (output.isNotEmpty)
+            Material(
+              color: AppTheme.surface,
+              child: ExpansionTile(
+                dense: true,
+                title: Text('工具输出', style: AppTheme.caption),
+                expandedAlignment: Alignment.centerLeft,
+                childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                children: [
+                  SelectableText(output,
+                      key: const PageStorageKey('output-text'),
+                      style: AppTheme.mono),
+                ],
+              ),
+            ),
           if (hasDetail) ...[
             const Divider(height: 1, thickness: 1, color: AppTheme.line),
             Padding(
@@ -932,8 +1161,8 @@ class _ReasoningCardState extends State<_ReasoningCard> {
                 children: [
                   Icon(
                     _open
-                        ? CupertinoIcons.chevron_down
-                        : CupertinoIcons.chevron_right,
+                        ? WorkspaceIcons.chevronDown
+                        : WorkspaceIcons.chevronRight,
                     size: 11,
                     color: AppTheme.inkFaint,
                   ),
@@ -995,7 +1224,7 @@ class _StatusLine extends StatelessWidget {
         children: [
           const Padding(
             padding: EdgeInsets.only(top: 1),
-            child: Icon(CupertinoIcons.info, size: 14, color: AppTheme.warn),
+            child: Icon(WorkspaceIcons.infoCircle, size: 14, color: AppTheme.warn),
           ),
           const SizedBox(width: 8),
           Expanded(

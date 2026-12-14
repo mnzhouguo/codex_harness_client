@@ -1,10 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
+import '../workspace_icons.dart';
 import '../services/app_store.dart';
 import '../theme.dart';
 import 'kb_settings_dialog.dart';
@@ -38,7 +40,12 @@ class _MarkdownEditorPaneState extends State<MarkdownEditorPane> {
   var _syncingFromStore = false;
   int? _activeHeadingOffset;
   List<MarkdownHeading> _headings = const [];
+  bool _outlineHover = false;
   Timer? _outlineDebounce;
+  Timer? _autoSaveDebounce;
+  (bool, String?, String)? _panelState;
+  (bool, String?, String) get _currentPanelState =>
+      (store.editorDirty, store.activeKb?.name, store.workDirectory);
 
   AppStore get store => widget.store;
 
@@ -50,8 +57,8 @@ class _MarkdownEditorPaneState extends State<MarkdownEditorPane> {
     _controller.selection = store.documentSelection;
     _controller.onSelection = store.selectDocumentText;
     _boundPath = store.openFilePath;
-    _headings = parseMarkdownHeadings(store.editorText);
-    _syncActiveHeading();
+    _panelState = _currentPanelState;
+    _updateOutline();
     _controller.addListener(_onControllerChanged);
     store.addListener(_syncFromStore);
   }
@@ -59,6 +66,7 @@ class _MarkdownEditorPaneState extends State<MarkdownEditorPane> {
   @override
   void dispose() {
     _outlineDebounce?.cancel();
+    _autoSaveDebounce?.cancel();
     store.removeListener(_syncFromStore);
     _controller.removeListener(_onControllerChanged);
     _controller.dispose();
@@ -67,12 +75,37 @@ class _MarkdownEditorPaneState extends State<MarkdownEditorPane> {
 
   void _onControllerChanged() {
     if (_syncingFromStore) return;
+    if (store.editorText == _controller.text) {
+      final old = _activeHeadingOffset;
+      _syncActiveHeading();
+      if (old != _activeHeadingOffset) setState(() {});
+      return;
+    }
     store.updateEditorText(_controller.text);
+    _updateOutline();
+    _autoSaveDebounce?.cancel();
+    final path = store.openFilePath;
+    if (path != null) {
+      _autoSaveDebounce = Timer(const Duration(seconds: 2), () async {
+        if (!mounted || store.openFilePath != path || !store.editorDirty) return;
+        try {
+          await store.saveOpenFile();
+        } catch (error) {
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('自动保存失败：$error')));
+        }
+      });
+    }
+  }
+
+  void _updateOutline() {
     _outlineDebounce?.cancel();
-    _outlineDebounce = Timer(const Duration(milliseconds: 120), () {
-      if (!mounted) return;
+    final text = _controller.text;
+    _outlineDebounce = Timer(const Duration(milliseconds: 120), () async {
+      final headings = await compute(parseMarkdownHeadings, text);
+      if (!mounted || !identical(text, _controller.text)) return;
       setState(() {
-        _headings = parseMarkdownHeadings(_controller.text);
+        _headings = headings;
         _syncActiveHeading();
       });
     });
@@ -101,21 +134,23 @@ class _MarkdownEditorPaneState extends State<MarkdownEditorPane> {
   }
 
   void _syncFromStore() {
-    if (store.openFilePath != _boundPath) {
+    final documentChanged = store.openFilePath != _boundPath ||
+        (!store.editorDirty && _controller.text != store.editorText);
+    if (documentChanged) {
+      _autoSaveDebounce?.cancel();
       _boundPath = store.openFilePath;
       _syncingFromStore = true;
       _controller.setText(store.editorText, highlight: _highlight);
       _syncingFromStore = false;
-      _headings = parseMarkdownHeadings(store.editorText);
-    } else if (!store.editorDirty && _controller.text != store.editorText) {
-      _syncingFromStore = true;
-      _controller.setText(store.editorText, highlight: _highlight);
-      _syncingFromStore = false;
-      _headings = parseMarkdownHeadings(store.editorText);
+      _headings = const [];
+      _updateOutline();
     }
     _controller.syncSelection(store.documentSelection);
-    _syncActiveHeading();
-    if (mounted) setState(() {});
+    final state = _currentPanelState;
+    if (documentChanged || state != _panelState) {
+      _panelState = state;
+      setState(() {});
+    }
   }
 
   (int, int)? get _highlight {
@@ -125,14 +160,22 @@ class _MarkdownEditorPaneState extends State<MarkdownEditorPane> {
   }
 
   Future<void> _save() async {
+    _autoSaveDebounce?.cancel();
     if (_controller.text != store.editorText) {
       store.updateEditorText(_controller.text);
     }
-    await store.saveOpenFile();
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('已保存文档'), duration: Duration(seconds: 1)),
-    );
+    try {
+      await store.saveOpenFile();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('已保存文档'), duration: Duration(seconds: 1)),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('保存失败：$error')),
+      );
+    }
   }
 
   Future<void> _openKbSettings() {
@@ -215,6 +258,7 @@ class _MarkdownEditorPaneState extends State<MarkdownEditorPane> {
                                     child: MarkdownWysiwygEditor(
                                       key: const Key('markdown-wysiwyg-editor'),
                                       controller: _controller,
+                                      onSelectionAction: store.runSelectionSkill,
                                       usePlainFallback: widget.usePlainEditor,
                                     ),
                                   ),
@@ -223,44 +267,72 @@ class _MarkdownEditorPaneState extends State<MarkdownEditorPane> {
                                         right: 4,
                                         top: 16,
                                         bottom: 16,
-                                        child: Align(
-                                            alignment: Alignment.centerRight,
-                                            child: SingleChildScrollView(
-                                                child: Column(
-                                                    crossAxisAlignment:
-                                                        CrossAxisAlignment.end,
-                                                    mainAxisSize:
-                                                        MainAxisSize.min,
-                                                    children: [
-                                                  for (final h in _headings)
-                                                    Tooltip(
-                                                        message: h.title,
-                                                        preferBelow: false,
-                                                        waitDuration:
-                                                            const Duration(
-                                                                milliseconds:
-                                                                    150),
-                                                        child: InkWell(
-                                                            onTap: () =>
-                                                                _jumpTo(h),
-                                                            child: Container(
-                                                                alignment: Alignment
-                                                                    .centerRight,
-                                                                width: 24,
-                                                                height: 14,
-                                                                child: Container(
-                                                                    height: 2,
-                                                                    width: (18 -
-                                                                            h.level *
-                                                                                2)
-                                                                        .toDouble(),
-                                                                    color: h.offset ==
-                                                                            _activeHeadingOffset
-                                                                        ? AppTheme
-                                                                            .ink
-                                                                        : AppTheme
-                                                                            .lineStrong))))
-                                                ])))),
+                                        child: MouseRegion(
+                                          onEnter: (_) => setState(() => _outlineHover = true),
+                                          onExit: (_) => setState(() => _outlineHover = false),
+                                          child: SizedBox(
+                                            width: _outlineHover ? 220 : 24,
+                                            child: _outlineHover
+                                                ? Align(
+                                                    alignment: Alignment.centerRight,
+                                                    child: Container(
+                                                      width: 200,
+                                                      constraints: const BoxConstraints(maxHeight: 528),
+                                                      padding: const EdgeInsets.fromLTRB(12, 12, 5, 7),
+                                                      decoration: BoxDecoration(
+                                                        color: AppTheme.surface,
+                                                        borderRadius: BorderRadius.circular(14),
+                                                        border: Border.all(color: AppTheme.line),
+                                                        boxShadow: const [BoxShadow(color: Color(0x16000000), blurRadius: 14, offset: Offset(0, 5))],
+                                                      ),
+                                                      child: Column(
+                                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                                        mainAxisSize: MainAxisSize.min,
+                                                        children: [
+                                                          const Padding(
+                                                            padding: EdgeInsets.fromLTRB(1, 1, 0, 10),
+                                                            child: Text('目录', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                                                          ),
+                                                          Flexible(child: ListView.builder(
+                                                            shrinkWrap: true,
+                                                            itemCount: _headings.length,
+                                                            itemBuilder: (_, index) {
+                                                              final h = _headings[index];
+                                                              final selected = h.offset == _activeHeadingOffset;
+                                                              return InkWell(
+                                                                borderRadius: BorderRadius.circular(5),
+                                                                onTap: () => _jumpTo(h),
+                                                                child: Padding(
+                                                                  padding: EdgeInsets.fromLTRB(2 + (h.level - 1) * 12.0, 7, 5, 7),
+                                                                  child: Text(h.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                                                    style: TextStyle(fontSize: 12, color: selected ? AppTheme.ink : AppTheme.inkMuted,
+                                                                      fontWeight: selected ? FontWeight.w600 : FontWeight.normal)),
+                                                                ),
+                                                              );
+                                                            },
+                                                          )),
+                                                        ],
+                                                      ),
+                                                    ),
+                                                  )
+                                                : Align(
+                                                    alignment: Alignment.centerRight,
+                                                    child: SingleChildScrollView(
+                                                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                                                        for (final h in _headings)
+                                                          InkWell(
+                                                            onTap: () => _jumpTo(h),
+                                                            child: SizedBox(width: 24, height: 14,
+                                                              child: Align(alignment: Alignment.centerRight,
+                                                                child: Container(height: 2, width: (18 - h.level * 2).toDouble(),
+                                                                  color: h.offset == _activeHeadingOffset ? AppTheme.ink : AppTheme.lineStrong)),
+                                                            ),
+                                                          ),
+                                                      ]),
+                                                    ),
+                                                  ),
+                                          ),
+                                        )),
                                   ListenableBuilder(
                                     listenable: _controller,
                                     builder: (context, _) {
@@ -313,7 +385,7 @@ class _FormatToolbar extends StatelessWidget {
     return ColoredBox(
       color: AppTheme.chromeBg,
       child: SizedBox(
-        height: 44,
+        height: 38,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10),
           child: Row(
@@ -325,13 +397,13 @@ class _FormatToolbar extends StatelessWidget {
                     children: [
                       StudioIconButton(
                         tooltip: '撤销 (Ctrl+Z)',
-                        icon: CupertinoIcons.arrow_uturn_left,
+                        icon: WorkspaceIcons.arrowCurvedLeft,
                         onPressed: onUndo,
                       ),
                       const SizedBox(width: 2),
                       StudioIconButton(
                         tooltip: '重做 (Ctrl+Shift+Z)',
-                        icon: CupertinoIcons.arrow_uturn_right,
+                        icon: WorkspaceIcons.arrowCurvedRight,
                         onPressed: onRedo,
                       ),
                       const StudioToolbarDivider(),
@@ -363,25 +435,25 @@ class _FormatToolbar extends StatelessWidget {
                       const StudioToolbarDivider(),
                       StudioIconButton(
                         tooltip: '链接',
-                        icon: CupertinoIcons.link,
+                        icon: WorkspaceIcons.link,
                         onPressed: controller.link,
                       ),
                       const SizedBox(width: 2),
                       StudioIconButton(
                         tooltip: '图片',
-                        icon: CupertinoIcons.photo,
+                        icon: WorkspaceIcons.imageSquare,
                         onPressed: controller.image,
                       ),
                       const SizedBox(width: 2),
                       StudioIconButton(
                         tooltip: '表格',
-                        icon: CupertinoIcons.table,
+                        icon: WorkspaceIcons.grid,
                         onPressed: controller.table,
                       ),
                       const SizedBox(width: 2),
                       StudioIconButton(
                         tooltip: '分割线',
-                        icon: CupertinoIcons.minus,
+                        icon: WorkspaceIcons.minus,
                         onPressed: controller.horizontalRule,
                       ),
                     ],
@@ -517,7 +589,7 @@ class _BlockMenu extends StatelessWidget {
             ),
             const SizedBox(width: 4),
             const Icon(
-              CupertinoIcons.chevron_down,
+              WorkspaceIcons.chevronDown,
               size: 11,
               color: AppTheme.inkFaint,
             ),
@@ -580,7 +652,7 @@ class _EmptyPaper extends StatelessWidget {
                 ),
                 alignment: Alignment.center,
                 child: const Icon(
-                  CupertinoIcons.doc_text,
+                  WorkspaceIcons.fileDocument,
                   size: 20,
                   color: AppTheme.accent,
                 ),
@@ -601,11 +673,11 @@ class _EmptyPaper extends StatelessWidget {
                 children: [
                   Expanded(
                     child: _ActionTileCard(
-                      icon: CupertinoIcons.collections,
-                      title: hasKb ? '知识库设置' : '添加知识库',
+                      icon: WorkspaceIcons.folders,
+                      title: hasKb ? '知识库设置' : '连接知识库',
                       subtitle: hasKb
-                          ? '当前「${store.activeKb!.name}」，可在设置中切换、新增或编辑。'
-                          : '通过设置添加本机 Markdown 目录，并选择当前知识库。',
+                          ? '当前「${store.activeKb!.name}」，可在设置中切换知识库。'
+                          : '通过设置连接云端，选择团队知识库。',
                       actionLabel: '打开设置',
                       onTap: onOpenKbSettings,
                     ),
@@ -613,7 +685,7 @@ class _EmptyPaper extends StatelessWidget {
                   const SizedBox(width: 12),
                   Expanded(
                     child: _ActionTileCard(
-                      icon: CupertinoIcons.folder,
+                      icon: WorkspaceIcons.folder,
                       title: hasWork ? '工程工作目录已就绪' : '配置工程工作目录',
                       subtitle: hasWork
                           ? '当前工程：$workName，工作助理可直接读写并执行命令。'
@@ -732,7 +804,7 @@ class _ActionTileCardState extends State<_ActionTileCard> {
                   ),
                   const SizedBox(width: 4),
                   Icon(
-                    CupertinoIcons.arrow_right,
+                    WorkspaceIcons.arrowRight,
                     size: 12,
                     color: widget.highlight ? AppTheme.warn : AppTheme.accent,
                   ),

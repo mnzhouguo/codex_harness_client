@@ -32,3 +32,9 @@ runtime/codex-home/*.lock
 runtime/codex-home/installation_id
 runtime/codex-home/.sandbox_migration
 runtime/codex-home/auth.json
+
+# Local session / secrets
+mvp_chat/会话/
+runtime/codex-home/cap_sid
+runtime/codex-home/*.json
+runtime/codex-home/*.jsonl

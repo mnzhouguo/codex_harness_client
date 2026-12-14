@@ -22,6 +22,7 @@ class TimelineItem {
     this.detail,
     this.paths = const [],
     this.running = false,
+    this.elapsedSeconds,
     this.feedback = 0,
     List<DocumentEdit>? edits,
   }) : _edits = edits;
@@ -36,6 +37,12 @@ class TimelineItem {
   String? detail;
   List<String> paths;
   bool running;
+  int? elapsedSeconds;
+
+  void recordCompletion() {
+    final elapsed = DateTime.now().difference(createdAt);
+    if (!elapsed.isNegative) elapsedSeconds = elapsed.inSeconds;
+  }
   // Live activity belongs only to the current turn.
   String progress = '正在准备请求';
   int feedback;
@@ -58,6 +65,7 @@ class TimelineItem {
         'detail': detail,
         'paths': paths,
         'running': running,
+        if (elapsedSeconds != null) 'elapsedSeconds': elapsedSeconds,
         if (feedback != 0) 'feedback': feedback,
         if (edits.isNotEmpty) 'edits': edits.map((e) => e.toJson()).toList(),
         if (edits.any((e) => e.baseline != null))
@@ -89,6 +97,7 @@ class TimelineItem {
       feedback: json['feedback'] as int? ?? 0,
       edits: (json['edits'] as List?)?.map((e) => DocumentEdit.fromJson(e, json['editBaseline'] as String?)).toList(),
       running: json['running'] as bool? ?? false,
+      elapsedSeconds: json['elapsedSeconds'] as int?,
       createdAt: DateTime.parse(json['createdAt'] as String),
     );
   }

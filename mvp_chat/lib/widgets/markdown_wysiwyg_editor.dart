@@ -15,10 +15,12 @@ class MarkdownWysiwygEditor extends StatefulWidget {
   const MarkdownWysiwygEditor({
     super.key,
     required this.controller,
+    required this.onSelectionAction,
     this.usePlainFallback = false,
   });
 
   final MarkdownDocController controller;
+  final ValueChanged<String> onSelectionAction;
 
   /// Widget 测试无法跑 WebView2 时使用 TextField 回退。
   final bool usePlainFallback;
@@ -34,6 +36,7 @@ class _MarkdownWysiwygEditorState extends State<MarkdownWysiwygEditor> {
       return _PlainMarkdownFallback(
         key: const Key('markdown-wysiwyg-fallback'),
         controller: widget.controller,
+        onSelectionAction: widget.onSelectionAction,
       );
     }
     return _WebMarkdownWysiwyg(
@@ -42,14 +45,16 @@ class _MarkdownWysiwygEditorState extends State<MarkdownWysiwygEditor> {
         MediaQuery.devicePixelRatioOf(context)
       )),
       controller: widget.controller,
+      onSelectionAction: widget.onSelectionAction,
     );
   }
 }
 
 class _WebMarkdownWysiwyg extends StatefulWidget {
-  const _WebMarkdownWysiwyg({super.key, required this.controller});
+  const _WebMarkdownWysiwyg({super.key, required this.controller, required this.onSelectionAction});
 
   final MarkdownDocController controller;
+  final ValueChanged<String> onSelectionAction;
 
   @override
   State<_WebMarkdownWysiwyg> createState() => _WebMarkdownWysiwygState();
@@ -58,7 +63,7 @@ class _WebMarkdownWysiwyg extends StatefulWidget {
 class _WebMarkdownWysiwygState extends State<_WebMarkdownWysiwyg>
     implements MarkdownDocHost {
   final WebviewController _web = WebviewController();
-  static const _pageUrl = 'https://md.local/index.html?version=document-selection-3';
+  static const _pageUrl = 'https://md.local/index.html?version=document-selection-actions-1';
   var _ready = false;
   int _documentVersion = 0;
   var _initialized = false;
@@ -151,6 +156,17 @@ class _WebMarkdownWysiwygState extends State<_WebMarkdownWysiwyg>
       } else if (start is int && end is int && start >= 0 && end <= widget.controller.text.length &&
           start < end && widget.controller.text.substring(start, end) == data['excerpt']) {
         widget.controller.onSelection?.call((start: start, end: end), preview: data['preview'] as String?);
+      }
+    }
+    if (type == 'selectionAction' && data['version'] == _documentVersion) {
+      final start = data['start'], end = data['end'], action = data['action'];
+      final selection = widget.controller.selection;
+      if (start is int && end is int && action is String &&
+          const {'fact-check', 'expand', 'grammar'}.contains(action) &&
+          selection?.start == start && selection?.end == end &&
+          start >= 0 && end <= widget.controller.text.length && start < end &&
+          widget.controller.text.substring(start, end) == data['excerpt']) {
+        widget.onSelectionAction(action);
       }
     }
     if (type == 'change' && data['version'] == _documentVersion) {
@@ -273,9 +289,10 @@ class _WebMarkdownWysiwygState extends State<_WebMarkdownWysiwyg>
 }
 
 class _PlainMarkdownFallback extends StatefulWidget {
-  const _PlainMarkdownFallback({super.key, required this.controller});
+  const _PlainMarkdownFallback({super.key, required this.controller, required this.onSelectionAction});
 
   final MarkdownDocController controller;
+  final ValueChanged<String> onSelectionAction;
 
   @override
   State<_PlainMarkdownFallback> createState() => _PlainMarkdownFallbackState();
@@ -510,6 +527,34 @@ class _PlainMarkdownFallbackState extends State<_PlainMarkdownFallback>
     return TextField(
       controller: _text,
       focusNode: _focus,
+      contextMenuBuilder: (context, editable) {
+        final range = _text.selection;
+        final baseline = _text.text;
+        final actions = <ContextMenuButtonItem>[];
+        if (range.isValid && !range.isCollapsed) {
+          for (final entry in const [
+            ('事实核验', 'fact-check'),
+            ('扩写', 'expand'),
+            ('语法打磨', 'grammar'),
+          ]) {
+            actions.add(ContextMenuButtonItem(
+              label: entry.$1,
+              onPressed: () {
+                ContextMenuController.removeAny();
+                final selection = widget.controller.selection;
+                if (_text.text == baseline && selection?.start == range.start &&
+                    selection?.end == range.end) {
+                  widget.onSelectionAction(entry.$2);
+                }
+              },
+            ));
+          }
+        }
+        return AdaptiveTextSelectionToolbar.buttonItems(
+          anchors: editable.contextMenuAnchors,
+          buttonItems: [...actions, ...editable.contextMenuButtonItems],
+        );
+      },
       maxLines: null,
       expands: true,
       keyboardType: TextInputType.multiline,

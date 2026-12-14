@@ -1,4 +1,5 @@
 #include "flutter_window.h"
+#include "resource.h"
 
 #include <optional>
 #include <dwmapi.h>
@@ -6,7 +7,7 @@
 #include <vssym32.h>
 
 namespace {
-constexpr COLORREF kCaptionColor = RGB(238, 239, 242);
+constexpr COLORREF kCaptionColor = RGB(248, 248, 248);
 int Scaled(int value, HWND window) {
   return MulDiv(value, GetDpiForWindow(window), 96);
 }
@@ -33,7 +34,6 @@ bool FlutterWindow::OnCreate() {
                         &kCaptionColor, sizeof(kCaptionColor));
 
   RECT frame = GetClientArea();
-
   // The size here must match the window dimensions to avoid unnecessary surface
   // creation / destruction in the startup path.
   flutter_controller_ = std::make_unique<flutter::FlutterViewController>(
@@ -131,35 +131,21 @@ LRESULT CALLBACK FlutterWindow::CaptionProc(HWND hwnd, UINT msg, WPARAM wp, LPAR
     auto& item = *reinterpret_cast<DRAWITEMSTRUCT*>(lp);
     RECT bounds = item.rcItem;
     const bool pressed = (item.itemState & ODS_SELECTED) != 0;
-    SetDCBrushColor(item.hDC, pressed ? RGB(218, 222, 228) : kCaptionColor);
+    SetDCBrushColor(item.hDC, pressed ? RGB(228, 228, 228) : kCaptionColor);
     FillRect(item.hDC, &bounds, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
-    const auto color = IsWindowEnabled(item.hwndItem) ? RGB(37, 46, 57) : RGB(154, 159, 166);
+    const auto color = IsWindowEnabled(item.hwndItem) ? RGB(72, 72, 72) : RGB(171, 171, 171);
     if (item.CtlID <= 3) {
-      const int x = bounds.right / 2, y = bounds.bottom / 2;
-      HPEN pen = CreatePen(PS_SOLID, Scaled(item.CtlID == 1 ? 1 : 2, hwnd), color);
-      auto old = SelectObject(item.hDC, pen);
-      const int r = Scaled(4, hwnd);
-      if (item.CtlID == 1) {
-        const int disc = Scaled(13, hwnd);
-        SelectObject(item.hDC, GetStockObject(NULL_PEN));
-        auto brush = SelectObject(item.hDC, GetStockObject(DC_BRUSH));
-        SetDCBrushColor(item.hDC, pressed ? RGB(209, 219, 222) : RGB(230, 236, 237));
-        Ellipse(item.hDC, x - disc, y - disc, x + disc + 1, y + disc + 1);
-        SelectObject(item.hDC, pen);
-        const int halfWidth = Scaled(7, hwnd), halfHeight = Scaled(5, hwnd);
-        RoundRect(item.hDC, x - halfWidth, y - halfHeight, x + halfWidth + 1,
-                  y + halfHeight + 1, r, r);
-        MoveToEx(item.hDC, x - Scaled(2, hwnd), y - halfHeight, nullptr);
-        LineTo(item.hDC, x - Scaled(2, hwnd), y + halfHeight);
-        SelectObject(item.hDC, brush);
+      constexpr int icons[] = {IDI_SIDEBAR, IDI_BACK, IDI_FORWARD};
+      const int size = Scaled(16, hwnd);
+      auto icon = static_cast<HICON>(LoadImageW(GetModuleHandle(nullptr),
+          MAKEINTRESOURCEW(icons[item.CtlID - 1]), IMAGE_ICON, size, size, LR_SHARED));
+      const int x = (bounds.right - size) / 2, y = (bounds.bottom - size) / 2;
+      if (IsWindowEnabled(item.hwndItem)) {
+        DrawIconEx(item.hDC, x, y, icon, size, size, 0, nullptr, DI_NORMAL);
       } else {
-        const int dir = item.CtlID == 2 ? -1 : 1;
-        MoveToEx(item.hDC, x - dir * r / 2, y - r, nullptr);
-        LineTo(item.hDC, x + dir * r / 2, y);
-        LineTo(item.hDC, x - dir * r / 2, y + r);
+        DrawStateW(item.hDC, nullptr, nullptr, reinterpret_cast<LPARAM>(icon),
+                   0, x, y, size, size, DST_ICON | DSS_DISABLED);
       }
-      SelectObject(item.hDC, old);
-      DeleteObject(pen);
     } else {
       wchar_t label[32]{};
       GetWindowTextW(item.hwndItem, label, 32);

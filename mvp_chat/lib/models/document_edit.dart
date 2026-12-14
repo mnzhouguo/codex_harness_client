@@ -14,6 +14,8 @@ class DocumentEdit {
   int line;
   String? baseline;
   int? selectedOffset;
+  String? cloudDocumentId;
+  int? cloudVersion;
   String status;
   String get label => switch (op) {
         EditOperation.replace => '替换',
@@ -146,7 +148,6 @@ class DocumentEdit {
       _expire();
       return null;
     }
-    final start = startIn(before);
     final after = applyTo(before);
     final bom = bytes.length >= 3 &&
         bytes[0] == 239 &&
@@ -168,6 +169,12 @@ class DocumentEdit {
       if (staged.existsSync()) staged.deleteSync();
       temp.deleteSync();
     }
+    return completeConfirmed(before, after, siblings);
+  }
+
+  ({String text, int start, int end}) completeConfirmed(
+      String before, String after, List<DocumentEdit> siblings) {
+    final start = startIn(before);
     status = '已应用';
     baseline = null;
     final end = op == EditOperation.delete || op == EditOperation.replace
@@ -206,6 +213,8 @@ class DocumentEdit {
         'new': replacement,
         'line': line,
         if (selectedOffset != null) 'selectedOffset': selectedOffset,
+        if (cloudDocumentId != null) 'cloudDocumentId': cloudDocumentId,
+        if (cloudVersion != null) 'cloudVersion': cloudVersion,
         'status': status
       };
 
@@ -220,5 +229,7 @@ class DocumentEdit {
           data['status'] == '待确认' && baseline == null
               ? '已过期，请重新发起修改'
               : data['status'])
-        ..selectedOffset = data['selectedOffset'] as int?;
+        ..selectedOffset = data['selectedOffset'] as int?
+        ..cloudDocumentId = data['cloudDocumentId'] as String?
+        ..cloudVersion = data['cloudVersion'] as int?;
 }

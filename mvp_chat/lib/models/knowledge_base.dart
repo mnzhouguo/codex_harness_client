@@ -16,18 +16,21 @@ class KnowledgeBase {
     required this.id,
     required this.name,
     required this.rootPath,
+    this.cloudAgentId,
     DateTime? createdAt,
   }) : createdAt = createdAt ?? DateTime.now();
 
   final String id;
   String name;
   String rootPath;
+  final String? cloudAgentId;
   final DateTime createdAt;
 
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,
         'rootPath': rootPath,
+        if (cloudAgentId != null) 'cloudAgentId': cloudAgentId,
         'createdAt': createdAt.toIso8601String(),
       };
 
@@ -36,6 +39,7 @@ class KnowledgeBase {
       id: json['id'] as String,
       name: json['name'] as String,
       rootPath: json['rootPath'] as String,
+      cloudAgentId: json['cloudAgentId'] as String?,
       createdAt: DateTime.parse(json['createdAt'] as String),
     );
   }

@@ -12,6 +12,7 @@ int wmain(int argc, wchar_t** argv) {
   if (!codex || !home || !std::filesystem::path(codex).is_absolute() ||
       !std::filesystem::path(bash).is_absolute()) return 2;
   SetEnvironmentVariableW(L"CODEX_HOME", home);
+  SetEnvironmentVariableW(L"CODEX_WINDOWS_REGISTERED_CORE", L"0");
   std::wstring command = L"\"" + std::wstring(codex) +
       L"\" -c sandbox_mode=read-only -c windows.sandbox=unelevated sandbox windows -- \"" +
       bash + L"\" \"" + argv[1] + L"\"";

@@ -17,6 +17,7 @@ dependencies:
   # Windows WebView2 承载离线 Vditor 所见即所得 Markdown
   toml: ^0.18.0
   webview_windows: 0.4.0
+  win32: ^6.4.0
 
 dev_dependencies:
   flutter_test:
@@ -25,7 +26,12 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  fonts:
+    - family: Workspace UI Icons
+      fonts:
+        - asset: assets/icons/workspace-icons.otf
   assets:
+    - assets/icons/LICENSE.txt
     - assets/prompts/assistant.txt
     - assets/md_wysiwyg/
     - assets/md_wysiwyg/dist/

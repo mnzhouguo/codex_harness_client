@@ -232,10 +232,24 @@
       .document-deletion { position: fixed; pointer-events: none; z-index: 3;
         color: #713b11; background: #ffedcf; border-left: 3px solid #bc641a;
         font: 12px/20px sans-serif; padding: 0 6px; border-radius: 2px; }
+      .selection-actions { position: fixed; z-index: 10; display: flex; gap: 2px;
+        padding: 4px; border: 1px solid #d9e0e8; border-radius: 8px;
+        background: #fff; box-shadow: 0 6px 20px #23334d24; }
+      .selection-actions[hidden] { display: none; }
+      .selection-actions button { padding: 6px 10px; border: 0; border-radius: 5px;
+        background: transparent; color: #26384c; font: 13px/20px sans-serif;
+        white-space: nowrap; cursor: pointer; }
+      .selection-actions button:hover, .selection-actions button:focus-visible {
+        background: #edf3fa; outline: none; }
     </style>
   </head>
   <body>
     <div id="vditor"></div>
+    <div class="selection-actions" role="toolbar" aria-label="选区操作" hidden>
+      <button type="button" data-action="fact-check">事实核验</button>
+      <button type="button" data-action="expand">扩写</button>
+      <button type="button" data-action="grammar">语法打磨</button>
+    </div>
     <script src="dist/index.min.js"></script>
     <script>
       function post(type, payload) {
@@ -309,14 +323,39 @@
           }
           reset?.addEventListener("beforeinput", clearMark);
           let quote = null;
+          const selectionActions = document.querySelector(".selection-actions");
+          function hideSelectionActions() { selectionActions.hidden = true; }
+          function showSelectionActions(range) {
+            const rects = range.getClientRects();
+            const rect = rects[rects.length - 1] || range.getBoundingClientRect();
+            const bounds = reset.getBoundingClientRect();
+            selectionActions.hidden = false;
+            const width = selectionActions.offsetWidth, height = selectionActions.offsetHeight;
+            const left = Math.max(bounds.left + 4, Math.min(rect.left, bounds.right - width - 4));
+            const top = rect.top - height - 8 >= bounds.top
+              ? rect.top - height - 8 : Math.min(rect.bottom + 8, bounds.bottom - height - 4);
+            selectionActions.style.left = `${left}px`;
+            selectionActions.style.top = `${Math.max(bounds.top + 4, top)}px`;
+          }
+          selectionActions.addEventListener("pointerdown", event => event.preventDefault());
+          selectionActions.addEventListener("click", event => {
+            const action = event.target.closest("button")?.dataset.action;
+            if (!action || !quote || quote.version !== documentVersion ||
+                sourceText.slice(quote.start, quote.end) !== quote.excerpt) return;
+            post("selectionAction", {...quote, action});
+            hideSelectionActions();
+          });
+          reset?.addEventListener("beforeinput", hideSelectionActions);
+          reset?.addEventListener("scroll", hideSelectionActions);
           function showSelection(start, end) {
             if (quote && quote.start === start && quote.end === end) return;
             quote = null;
+            hideSelectionActions();
             window.CSS?.highlights?.delete("chat-selection");
             if (Number.isInteger(start) && end > start) revealEdit(sourceText, start, end, true);
           }
           function highlightQuote(range, start, end) {
-            quote = {start, end};
+            quote = {start, end, excerpt: sourceText.slice(start, end), version: documentVersion};
             if (window.CSS?.highlights) CSS.highlights.set("chat-selection", new Highlight(range));
           }
           function captureSelection() {
@@ -375,6 +414,7 @@
               if (start < end && end <= sourceText.length) {
                 highlightQuote(range.cloneRange(), start, end);
                 post("selection", {version: documentVersion, start, end, excerpt: sourceText.slice(start, end), preview: range.toString()});
+                showSelectionActions(range);
                 return;
               }
             }

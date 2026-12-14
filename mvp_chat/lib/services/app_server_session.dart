@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/services.dart' show rootBundle;
+import 'package:path/path.dart' as p;
 
 import '../models/message.dart';
 import 'json_rpc_client.dart';
+import 'selection_skill_service.dart';
 import 'thread_turn_coordinator.dart';
 
 /// High-level Codex app-server session over JSON-RPC.
@@ -10,6 +13,11 @@ class AppServerSession implements AgentThreadSession {
   AppServerSession(this._rpc);
 
   final JsonRpcClient _rpc;
+  SelectionSkill? selectionSkill;
+  ({String url, int workspaceId})? cloudMcp;
+  final _threadScopes = <String, ({String url, int workspaceId})?>{};
+  SearchEvidence? searchEvidence;
+  bool _selectionSkillRootsSet = false;
   StreamSubscription<JsonRpcInbound>? _sub;
   var _initialized = false;
 
@@ -21,6 +29,16 @@ class AppServerSession implements AgentThreadSession {
   Completer<void>? _turnDone;
   Object? _turnError;
   void Function()? _onChanged;
+
+  Map<String, dynamic> get _threadConfig => {
+    'windows.sandbox': 'unelevated',
+    if (cloudMcp case final server?)
+      'mcp_servers.agent_cloud': {
+        'url': server.url,
+        'http_headers': {'X-Workspace-Id': server.workspaceId.toString()},
+        'startup_timeout_sec': 10,
+      },
+  };
 
   Future<void> initialize() async {
     if (_initialized) return;
@@ -49,7 +67,7 @@ class AppServerSession implements AgentThreadSession {
       'cwd': cwd,
       'approvalPolicy': 'never',
       'sandbox': 'read-only',
-      'config': {'windows.sandbox': 'unelevated'},
+      'config': _threadConfig,
       'developerInstructions': await rootBundle.loadString('assets/prompts/assistant.txt', cache: false),
       if (runtimeWorkspaceRoots != null && runtimeWorkspaceRoots.isNotEmpty)
         'runtimeWorkspaceRoots': runtimeWorkspaceRoots,
@@ -59,7 +77,9 @@ class AppServerSession implements AgentThreadSession {
     });
     final thread = result['thread'];
     if (thread is Map && thread['id'] != null) {
-      return thread['id'].toString();
+      final id = thread['id'].toString();
+      _threadScopes[id] = cloudMcp;
+      return id;
     }
     throw StateError('thread/start 未返回 thread.id');
   }
@@ -67,11 +87,15 @@ class AppServerSession implements AgentThreadSession {
   @override
   Future<void> resumeThread(String threadId) async {
     await initialize();
+    // A live Codex thread keeps its original MCP clients on resume.
+    if (_threadScopes[threadId] != cloudMcp) {
+      throw StateError('Agent 或工作空间已切换，需要新建运行时线程。');
+    }
     await _rpc.request('thread/resume', {
       'threadId': threadId,
       'sandbox': 'read-only',
       'approvalPolicy': 'never',
-      'config': {'windows.sandbox': 'unelevated'},
+      'config': _threadConfig,
       'developerInstructions': await rootBundle.loadString('assets/prompts/assistant.txt', cache: false),
     });
   }
@@ -87,6 +111,26 @@ class AppServerSession implements AgentThreadSession {
     void Function()? onChanged,
   }) async {
     await initialize();
+    final skill = selectionSkill;
+    if (skill != null) {
+      await _rpc.request('skills/extraRoots/set', {
+        'extraRoots': [p.dirname(p.dirname(skill.path))],
+      });
+      _selectionSkillRootsSet = true;
+      final result = await _rpc.request('skills/list', {'forceReload': true});
+      final entries = result['data'];
+      final found = entries is List && entries.whereType<Map>().any((entry) {
+        final skills = entry['skills'];
+        return skills is List && skills.whereType<Map>().any((item) {
+          final path = item['path'];
+          return path is String && item['enabled'] == true && p.equals(path, skill.path);
+        });
+      });
+      if (!found) throw StateError('Codex 未能加载已同步的 Skill，请检查 Skill 内容与配置。');
+    } else if (_selectionSkillRootsSet) {
+      await _rpc.request('skills/extraRoots/set', {'extraRoots': <String>[]});
+      _selectionSkillRootsSet = false;
+    }
     _messages = messages;
     _assistant = assistant;
     _threadId = threadId;
@@ -104,6 +148,8 @@ class AppServerSession implements AgentThreadSession {
       if (model != null && model.trim().isNotEmpty) 'model': model.trim(),
       'input': [
         {'type': 'text', 'text': userText},
+        if (skill != null)
+          {'type': 'skill', 'name': skill.name, 'path': skill.path},
       ],
       if (additionalContext != null) 'additionalContext': additionalContext,
     });
@@ -162,7 +208,9 @@ class AppServerSession implements AgentThreadSession {
 
   void _handleNotification(String method, Map<String, dynamic> params) {
     if (_assistant?.running != true ||
-        (params['threadId'] != null && params['threadId'] != _threadId)) return;
+        (params['threadId'] != null && params['threadId'] != _threadId)) {
+      return;
+    }
     switch (method) {
       case 'item/agentMessage/delta':
         _appendAssistant(params['delta']?.toString() ?? '');
@@ -181,6 +229,10 @@ class AppServerSession implements AgentThreadSession {
       case 'turn/completed':
         final err = _extractTurnError(params);
         if (err != null) _turnError = err;
+        final turn = params['turn'];
+        if (turn is Map && turn['status'] == 'completed' && err == null) {
+          _assistant?.recordCompletion();
+        }
         _completeTurn();
       case 'error':
         _turnError = params['message'] ?? params.toString();
@@ -258,6 +310,15 @@ class AppServerSession implements AgentThreadSession {
         createdAt: DateTime.now(),
         running: true,
       );
+    } else if (type == 'mcpToolCall') {
+      card = TimelineItem(
+        id: id,
+        kind: TimelineKind.command,
+        title: 'MCP · ${item['tool'] ?? '工具'}',
+        detail: jsonEncode(item['arguments']),
+        createdAt: DateTime.now(),
+        running: true,
+      );
     } else if (type == 'fileChange') {
       card = TimelineItem(
         id: id,
@@ -298,6 +359,10 @@ class AppServerSession implements AgentThreadSession {
       }
       return;
     }
+    if (type == 'mcpToolCall' && item['server'] == 'agent_cloud' &&
+        item['status'] == 'completed' && item['error'] == null) {
+      searchEvidence?.observe(item['tool'], item['result']);
+    }
     if (id == null) return;
     if (_activeTools.remove(id) != null) _progress('正在分析工具结果');
     final card = _toolCards[id];
@@ -310,6 +375,8 @@ class AppServerSession implements AgentThreadSession {
       }
       final command = item['command']?.toString();
       if (command != null && command.isNotEmpty) card.title = command;
+    } else if (type == 'mcpToolCall') {
+      card.detail = jsonEncode(item['error'] ?? item['result']);
     } else if (type == 'fileChange') {
       final paths = _pathsFromChanges(item['changes']);
       if (paths.isNotEmpty) card.paths = paths;

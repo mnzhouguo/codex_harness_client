@@ -8,6 +8,13 @@ class LocalStore {
 
   final File _file;
 
+  Directory narSession(String id) {
+    if (!RegExp(r'^[a-zA-Z0-9_-]+$').hasMatch(id)) {
+      throw const FormatException('无效的对话标识');
+    }
+    return Directory(p.join(_file.parent.path, 'nar-sessions', id));
+  }
+
   static Future<LocalStore> open(String fileName) async {
     final home = Platform.environment['LOCALAPPDATA'] ??
         Platform.environment['USERPROFILE'] ??

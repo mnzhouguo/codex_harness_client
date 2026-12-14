@@ -43,7 +43,7 @@ class _MvpChatAppState extends State<MvpChatApp> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: '企业轻办公',
+      title: '鸿蒙 AI 大脑',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
       home: WorkspaceScreen(store: widget.store),

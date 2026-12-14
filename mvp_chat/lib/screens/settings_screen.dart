@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+import '../workspace_icons.dart';
 import '../services/app_store.dart';
 import '../services/model_catalog.dart';
 import '../services/path_defaults.dart';
@@ -186,7 +187,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               Text('配置分类', style: AppTheme.caption),
                               const SizedBox(height: 10),
                               _SettingsNavItem(
-                                icon: CupertinoIcons.folder,
+                                icon: WorkspaceIcons.folder,
                                 label: '工程目录',
                                 active: _activeNav == 0,
                                 onTap: () =>
@@ -194,7 +195,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               ),
                               const SizedBox(height: 4),
                               _SettingsNavItem(
-                                icon: CupertinoIcons.bolt_horizontal,
+                                icon: WorkspaceIcons.bolt,
                                 label: 'Agent 运行时',
                                 active: _activeNav == 1,
                                 onTap: () =>
@@ -301,7 +302,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   child: OutlinedButton.icon(
                                     onPressed: _detectCodex,
                                     icon: const Icon(
-                                      CupertinoIcons.search,
+                                      WorkspaceIcons.search,
                                       size: 14,
                                     ),
                                     label: const Text('探测 codex_harness 构建产物'),
@@ -381,7 +382,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   child: OutlinedButton.icon(
                                     onPressed: _detectNar,
                                     icon: const Icon(
-                                      CupertinoIcons.search,
+                                      WorkspaceIcons.search,
                                       size: 14,
                                     ),
                                     label: const Text('自动探测默认 DLL'),
@@ -428,8 +429,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                                   _obscureKey ? '显示密钥' : '隐藏密钥',
                                               icon: Icon(
                                                 _obscureKey
-                                                    ? CupertinoIcons.eye
-                                                    : CupertinoIcons.eye_slash,
+                                                    ? WorkspaceIcons.eye
+                                                    : WorkspaceIcons.eyeOff,
                                                 size: 16,
                                                 color: AppTheme.inkFaint,
                                               ),
@@ -551,7 +552,7 @@ class _SettingsHeader extends StatelessWidget {
             children: [
               StudioIconButton(
                 tooltip: '返回工作台',
-                icon: CupertinoIcons.back,
+                icon: WorkspaceIcons.chevronLeft,
                 accent: true,
                 onPressed: onBack,
               ),
