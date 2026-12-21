@@ -26,6 +26,7 @@ class WorkNode {
   late final Map<String, dynamic> grants;
   String me = '';
   List<WorkData> projects = [], agents = [];
+  WorkData catalog = <String, dynamic>{};
   String? error;
   bool busy = false, closed = false;
   static String randomId() {
@@ -60,6 +61,150 @@ class WorkNode {
     me = data['me'];
     projects = (data['projects'] as List).cast<WorkData>();
     agents = (data['agents'] as List).cast<WorkData>();
+    catalog = Map<String, dynamic>.from(
+        (data['catalog'] as Map?) ?? const <String, dynamic>{});
+  }
+
+  Future<String> createProject({
+    required String title,
+    required String goal,
+    String knowledge = '',
+    String template = '',
+    List<WorkData> experts = const [],
+    List<String> skills = const [],
+    List<String> connectors = const [],
+  }) async {
+    final data = await request('create', {
+      'title': title,
+      'goal': goal,
+      'knowledge': knowledge,
+      'template': template,
+      'experts': experts,
+      'skills': skills,
+      'connectors': connectors,
+    });
+    await refresh();
+    return data['id'] as String;
+  }
+
+  Future<List<WorkData>> _catalog(String path) async {
+    final data = await _api.request(base, space, path);
+    final items = data['items'];
+    if (items is! List) return const [];
+    return items.cast<WorkData>();
+  }
+
+  Future<List<WorkData>> listExperts() =>
+      _catalog('/api/agent/collab/experts');
+
+  Future<List<WorkData>> listCollabSkills() =>
+      _catalog('/api/agent/collab/skills?enabled=1');
+
+  Future<List<WorkData>> listCollabConnectors() =>
+      _catalog('/api/agent/collab/connectors?enabled=1');
+
+  Future<void> configureProject(
+    String projectId, {
+    String? goal,
+    String? knowledge,
+    List<WorkData>? experts,
+    List<String>? skills,
+    List<String>? connectors,
+  }) async {
+    await request('configure', {
+      'project': projectId,
+      if (goal != null) 'goal': goal,
+      if (knowledge != null) 'knowledge': knowledge,
+      if (experts != null) 'experts': experts,
+      if (skills != null) 'skills': skills,
+      if (connectors != null) 'connectors': connectors,
+    });
+    await refresh();
+  }
+
+  Future<void> addFeed(String projectId, String text) async {
+    await request('add_feed', {'project': projectId, 'text': text});
+    await refresh();
+  }
+
+  Future<void> addPlan(
+    String projectId, {
+    required String title,
+    String description = '',
+    String status = 'todo',
+  }) async {
+    await request('add_plan', {
+      'project': projectId,
+      'title': title,
+      'description': description,
+      'status': status,
+    });
+    await refresh();
+  }
+
+  Future<void> updatePlan(
+    String projectId,
+    String id, {
+    String? title,
+    String? description,
+    String? status,
+  }) async {
+    await request('update_plan', {
+      'project': projectId,
+      'id': id,
+      if (title != null) 'title': title,
+      if (description != null) 'description': description,
+      if (status != null) 'status': status,
+    });
+    await refresh();
+  }
+
+  Future<void> addAsset(
+    String projectId, {
+    required String name,
+    String kind = 'file',
+    String mime = '',
+    int size = 0,
+  }) async {
+    await request('add_asset', {
+      'project': projectId,
+      'name': name,
+      'kind': kind,
+      'mime': mime,
+      'size': size,
+    });
+    await refresh();
+  }
+
+  Future<void> addSchedule(
+    String projectId, {
+    required String title,
+    String description = '',
+    String cron = '',
+  }) async {
+    await request('add_schedule', {
+      'project': projectId,
+      'title': title,
+      'description': description,
+      'cron': cron,
+    });
+    await refresh();
+  }
+
+  Future<void> archiveProject(String projectId) async {
+    await request('archive', {'project': projectId});
+    await refresh();
+  }
+
+  static String relativeTime(int? ms) {
+    if (ms == null || ms <= 0) return '时间未知';
+    final d = DateTime.fromMillisecondsSinceEpoch(ms);
+    final diff = DateTime.now().difference(d);
+    if (diff.inMinutes < 1) return '刚刚添加';
+    if (diff.inHours < 1) return '添加于 ${diff.inMinutes} 分钟前';
+    if (diff.inHours < 24) return '添加于 ${diff.inHours} 小时前';
+    if (diff.inDays < 30) return '添加于 ${diff.inDays} 天前';
+    return '添加于 ${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
   }
 
   Future<void> tick() async {

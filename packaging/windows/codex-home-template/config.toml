@@ -1,0 +1,23 @@
+# 安装包内嵌的 CODEX_HOME 模板 —— 勿与官方 %USERPROFILE%\.codex 混用
+# Key 经客户端启动子进程环境变量注入，不写进本文件。
+
+model = "gpt-6.3-astra"
+model_provider = "talkweb"
+web_search = "live"
+
+[features]
+standalone_web_search = true
+
+[model_providers.talkweb]
+name = "Talkweb"
+base_url = "https://llm.talkweb.com.cn/v1"
+env_key = "NAR_API_KEY"
+wire_api = "responses"
+supports_standalone_web_search = true
+
+[model_providers.deepseek]
+name = "DeepSeek"
+base_url = "https://api.deepseek.com"
+env_key = "DEEPSEEK_API_KEY"
+wire_api = "responses"
+supports_standalone_web_search = true

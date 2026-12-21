@@ -22,6 +22,9 @@ Future<String?> detectDefaultNarLibraryPath() async {
   return null;
 }
 
+/// 安装目录 / 可执行文件旁（打包后优先）。
+String _installRoot() => p.dirname(Platform.resolvedExecutable);
+
 String defaultCodexHomePath() {
   return p.normalize(
     p.join(Directory.current.path, '..', 'runtime', 'codex-home'),
@@ -33,12 +36,14 @@ String defaultCodexBinaryPath() {
   return r'D:\code\codex_harness\codex-rs\target\debug\codex.exe';
 }
 
-/// 只探测旁路仓库 `codex_harness` 的 cargo 构建产物。
+/// 优先安装包内 `engine/codex.exe`，再探测旁路仓自编译产物。
 Future<String?> detectDefaultCodexBinaryPath() async {
   final candidates = <String>[
+    // 安装包布局：{app}/engine/codex.exe
+    p.join(_installRoot(), 'engine', 'codex.exe'),
+    p.join(Directory.current.path, 'engine', 'codex.exe'),
     defaultCodexBinaryPath(),
     r'D:\code\codex_harness\codex-rs\target\release\codex.exe',
-    // 相对本仓库：../codex_harness/...
     p.normalize(
       p.join(
         Directory.current.path,
@@ -71,12 +76,19 @@ Future<String?> detectDefaultCodexBinaryPath() async {
 
 Future<String> resolveDefaultCodexHomePath() async {
   final fromRepo = p.normalize(
-    p.join(p.dirname(Platform.script.toFilePath()), '..', '..', 'runtime', 'codex-home'),
+    p.join(
+      p.dirname(Platform.script.toFilePath()),
+      '..',
+      '..',
+      'runtime',
+      'codex-home',
+    ),
   );
-  // Prefer repo-relative runtime/codex-home when running from mvp_chat.
+  // 安装包布局优先：{app}/runtime/codex-home
   final candidates = <String>[
-    p.normalize(p.join(Directory.current.path, '..', 'runtime', 'codex-home')),
+    p.join(_installRoot(), 'runtime', 'codex-home'),
     p.normalize(p.join(Directory.current.path, 'runtime', 'codex-home')),
+    p.normalize(p.join(Directory.current.path, '..', 'runtime', 'codex-home')),
     r'D:\code\codex_harness_client\runtime\codex-home',
     fromRepo,
   ];

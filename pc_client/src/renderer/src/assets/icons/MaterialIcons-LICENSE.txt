@@ -1,0 +1,3 @@
+Material Icons font from the Flutter SDK cache, originally from Google Material Design Icons.
+Licensed under the Apache License, Version 2.0.
+https://github.com/google/material-design-icons

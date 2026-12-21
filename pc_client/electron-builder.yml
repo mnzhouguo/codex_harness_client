@@ -1,0 +1,29 @@
+appId: com.enterprise.aispace
+productName: 企业AI空间
+directories:
+  output: ../dist/windows
+  buildResources: build
+files:
+  - out/**/*
+  - src/assets/**/*
+asarUnpack:
+  - '**/*.node'
+  - '**/koffi/**'
+win:
+  target:
+    - nsis
+  icon: build/icon.ico
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  artifactName: 企业AI空间-Setup-${version}.exe
+extraResources:
+  - from: build/icon.ico
+    to: icon.ico
+  - from: ../dist/windows/staging/engine
+    to: engine
+  - from: ../packaging/windows/codex-home-template
+    to: runtime/codex-home
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false

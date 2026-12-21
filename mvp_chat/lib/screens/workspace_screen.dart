@@ -9,9 +9,12 @@ import 'package:flutter/services.dart';
 import '../workspace_icons.dart';
 import '../services/app_store.dart';
 import '../theme.dart';
+import '../widgets/app_side_nav.dart';
+import '../widgets/brainstorm_board.dart';
 import '../widgets/chat_side_pane.dart';
-import '../widgets/kb_nav_pane.dart';
-import '../widgets/markdown_editor_pane.dart';
+import '../widgets/kb_settings_dialog.dart';
+import '../widgets/file_delivery_pane.dart';
+import '../widgets/work_hub.dart';
 import 'settings_screen.dart';
 
 const _assistantResizeHandleWidth = 6.0;
@@ -121,20 +124,21 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     super.dispose();
   }
 
-  void _openSettings(BuildContext context) {
-    Navigator.of(context).push(
-      CupertinoPageRoute<void>(
-        builder: (_) => SettingsScreen(store: widget.store),
-      ),
-    );
+  Future<void> _openSettings(BuildContext context,
+      {SettingsTab tab = SettingsTab.models}) {
+    return showSettingsDialog(context, store: widget.store, initialTab: tab);
   }
 
   @override
   Widget build(BuildContext context) {
     final store = widget.store;
-    return ListenableBuilder(
+    return WorkScope(
+        key: ValueKey((store.cloudBaseUrl, store.cloudWorkspaceId)),
+        base: store.cloudBaseUrl,
+        space: store.cloudWorkspaceId,
+        child: ListenableBuilder(
         listenable: store,
-        child: MarkdownEditorPane(
+        child: FileDeliveryPane(
             key: _editorKey,
             store: store,
             onOpenSettings: () => _openSettings(context)),
@@ -142,16 +146,22 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           return LayoutBuilder(builder: (context, box) {
             final compact = box.maxWidth < 960;
             final narrow = box.maxWidth < 640;
-            final visible = compact ? store.documentDrawerOpen : store.documentVisible;
-            final dockedDoc = visible && !compact;
-            final maxSide = math.max(205.0, box.maxWidth - 420 -
-                _assistantResizeHandleWidth - (dockedDoc ? 280 + _assistantResizeHandleWidth : 0));
-            final sideWidth = narrow || !store.navigationVisible
-                ? 0.0
-                : (store.navigationWidth ?? (box.maxWidth * .16).clamp(205.0, 258.0))
-                    .clamp(205.0, maxSide);
-            final maxDoc = math.max(280.0, box.maxWidth - sideWidth - 426 -
-                (sideWidth > 0 ? _assistantResizeHandleWidth : 0));
+            final work = store.workSurface;
+            final workMode = work != null;
+            final visible =
+                compact ? store.documentDrawerOpen : store.documentVisible;
+            final dockedDoc = !workMode && visible && !compact;
+            final railVisible = !narrow && store.navigationVisible;
+            // 固定宽侧栏；只切换右侧内容，不再叠次级导航。
+            final navColumnWidth = railVisible
+                ? (store.navigationWidth ?? appSideNavWidth).clamp(220.0, 320.0)
+                : 0.0;
+            final maxDoc = math.max(
+                280.0,
+                box.maxWidth -
+                    navColumnWidth -
+                    426 -
+                    (navColumnWidth > 0 ? _assistantResizeHandleWidth : 0));
             final width =
                 (store.documentWidth ?? (box.maxWidth * .24).clamp(292.0, 394.0))
                     .clamp(280.0, maxDoc);
@@ -165,114 +175,161 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             }
 
             void document(bool show) => setState(() {
+                  if (show) store.selectNavTab(AppNavTab.library);
                   store.documentDrawerOpen = store.documentVisible = show;
                   store.save();
                 });
-            final reorder = !compact;
-            final side = KbNavPane(
-                dragHandle: reorder ? const _PaneGrip(WorkspacePane.navigation) : null,
+            final reorder = !compact && !workMode;
+            Widget buildNav() {
+              return AppSideNav(
                 store: store,
-                onLibrary: () {
-                  if (_scaffold.currentState?.isDrawerOpen == true)
+                onOpenSettings: () => _openSettings(context),
+                onOpenDocument: () {
+                  if (_scaffold.currentState?.isDrawerOpen == true) {
                     Navigator.pop(context);
+                  }
                   document(true);
-                });
+                },
+              );
+            }
+
+            final side = navColumnWidth <= 0
+                ? const SizedBox.shrink()
+                : SizedBox(width: navColumnWidth, child: buildNav());
+            final drawerSide = buildNav();
+            final workPage = Material(
+                color: AppTheme.surface,
+                child: work == WorkSurface.brainstorm
+                    ? BrainstormBoard(store: store)
+                    : WorkBoard(
+                        projects: work == WorkSurface.projects,
+                        store: store,
+                        onShowDocument: () => document(true),
+                      ));
             final editor = ColoredBox(
                 color: Colors.white,
+                child: Stack(children: [
+                  Positioned.fill(child: editorPane!),
+                  if (reorder)
+                    const Positioned(
+                      top: 10,
+                      right: 44,
+                      child: _PaneGrip(WorkspacePane.document),
+                    ),
+                  Positioned(
+                    top: 2,
+                    right: 2,
+                    child: IconButton(
+                      tooltip: '收起交付区',
+                      onPressed: () => document(false),
+                      icon: const Icon(
+                          WorkspaceIcons.sidebarCollapseRight, size: 19),
+                    ),
+                  ),
+                ]));
+            final chat = Material(
+                color: AppTheme.surface,
                 child: Column(children: [
                   SizedBox(
                       height: 44,
                       child: Row(children: [
                         const SizedBox(width: 16),
-                        const Icon(WorkspaceIcons.fileDocument, size: 15, color: AppTheme.inkMuted),
-                        const SizedBox(width: 7),
                         Expanded(
-                            child: Text(
-                                store.openFilePath == null
-                                    ? '文档'
-                                    : store.openFileLabel,
-                                maxLines: 1,
+                            child: Text(store.active?.title ?? '新建对话',
                                 overflow: TextOverflow.ellipsis,
                                 style: AppTheme.headline)),
-                        if (reorder) const _PaneGrip(WorkspacePane.document),
-                        IconButton(
-                            tooltip: '收起文档',
-                            onPressed: () => document(false),
-                            icon: const Icon(WorkspaceIcons.sidebarCollapseRight, size: 19)),
+                        if (reorder) const _PaneGrip(WorkspacePane.chat),
+                        if (!visible)
+                          TextButton.icon(
+                              onPressed: () => document(true),
+                              icon: const Icon(WorkspaceIcons.sidebarRight,
+                                  size: 16),
+                              label: const Text('交付')),
                       ])),
                   const Divider(height: 1),
-                  Expanded(child: editorPane!),
+                  Expanded(
+                      child: ChatSidePane(
+                          key: _chatKey,
+                          store: store,
+                          inputFocus: _inputFocus,
+                          onShowDocument: () => document(true))),
                 ]));
-            final chat = Material(color: AppTheme.surface, child: Column(children: [
-                            SizedBox(
-                                height: 44,
-                                child: Row(children: [
-                                  const SizedBox(width: 16),
-                                  Expanded(
-                                      child: Text(store.active?.title ?? '新建对话',
-                                          overflow: TextOverflow.ellipsis,
-                                          style: AppTheme.headline)),
-                                  if (reorder) const _PaneGrip(WorkspacePane.chat),
-                                  if (!visible)
-                                    TextButton.icon(
-                                        onPressed: () => document(true),
-                                        icon: const Icon(
-                                            WorkspaceIcons.sidebarRight,
-                                            size: 16),
-                                        label: const Text('文档')),
-                                ])),
-                            const Divider(height: 1),
-                            Expanded(
-                                child: ChatSidePane(
-                                    key: _chatKey,
-                                    store: store,
-                                    inputFocus: _inputFocus,
-                                    onShowDocument: () => document(true))),
-                          ]));
-            final order = store.paneOrder.where((pane) => switch (pane) {
-              WorkspacePane.navigation => sideWidth > 0,
-              WorkspacePane.document => !compact && visible,
-              WorkspacePane.chat => true,
-            }).toList();
-            final chatWidth = box.maxWidth - sideWidth - (dockedDoc ? width : 0)
-                - (order.length - 1) * _assistantResizeHandleWidth;
-            final slack = {
-              WorkspacePane.navigation: sideWidth - 205,
-              WorkspacePane.document: width - 280,
-              WorkspacePane.chat: math.max(0.0, chatWidth - 420),
-            };
             final columns = <Widget>[];
-            for (var i = 0; i < order.length; i++) {
-              final pane = order[i];
-              if (i > 0) {
-                final left = order[i - 1];
-                columns.add(_AssistantResizeHandle(
-                  onDrag: (delta) => setState(() {
-                    final change = delta.clamp(-slack[left]!, slack[pane]!);
-                    if (left == WorkspacePane.navigation || pane == WorkspacePane.navigation) {
-                      store.navigationWidth = sideWidth + (left == WorkspacePane.navigation ? change : -change);
-                    }
-                    if (left == WorkspacePane.document || pane == WorkspacePane.document) {
-                      store.documentWidth = width + (left == WorkspacePane.document ? change : -change);
-                    }
-                  }),
-                  onCommit: store.save,
-                ));
+            if (workMode) {
+              if (navColumnWidth > 0) {
+                columns.add(SizedBox(
+                    key: const ValueKey(WorkspacePane.navigation),
+                    width: navColumnWidth,
+                    child: side));
+                columns.add(const ColoredBox(
+                    color: AppTheme.line,
+                    child: SizedBox(width: 1, height: double.infinity)));
               }
-              final content = switch (pane) {
-                WorkspacePane.navigation => side,
-                WorkspacePane.chat => chat,
-                WorkspacePane.document => editor,
+              columns.add(Expanded(
+                  key: ValueKey(work),
+                  child: workPage));
+            } else {
+              final order = store.paneOrder.where((pane) => switch (pane) {
+                    WorkspacePane.navigation => navColumnWidth > 0,
+                    WorkspacePane.document => !compact && visible,
+                    WorkspacePane.chat => true,
+                  }).toList();
+              final chatWidth = box.maxWidth -
+                  navColumnWidth -
+                  (dockedDoc ? width : 0) -
+                  (order.length - 1) * _assistantResizeHandleWidth;
+              final slack = {
+                WorkspacePane.navigation: navColumnWidth - 220,
+                WorkspacePane.document: width - 280,
+                WorkspacePane.chat: math.max(0.0, chatWidth - 420),
               };
-              final child = reorder
-                  ? _PaneTarget(pane: pane, onSwap: store.swapPanes, child: content)
-                  : content;
-              columns.add(pane == WorkspacePane.chat
-                  ? Expanded(key: ValueKey(pane), child: child)
-                  : SizedBox(key: ValueKey(pane), width: pane == WorkspacePane.document ? width : sideWidth, child: child));
-            }
-            if (!compact && !visible) {
-              columns.add(Offstage(child: SizedBox(width: width, child: editor)));
+              for (var i = 0; i < order.length; i++) {
+                final pane = order[i];
+                if (i > 0) {
+                  final left = order[i - 1];
+                  columns.add(_AssistantResizeHandle(
+                    onDrag: (delta) => setState(() {
+                      final change = delta.clamp(-slack[left]!, slack[pane]!);
+                      if (left == WorkspacePane.navigation ||
+                          pane == WorkspacePane.navigation) {
+                        store.navigationWidth = navColumnWidth +
+                            (left == WorkspacePane.navigation
+                                ? change
+                                : -change);
+                      }
+                      if (left == WorkspacePane.document ||
+                          pane == WorkspacePane.document) {
+                        store.documentWidth = width +
+                            (left == WorkspacePane.document
+                                ? change
+                                : -change);
+                      }
+                    }),
+                    onCommit: store.save,
+                  ));
+                }
+                final content = switch (pane) {
+                  WorkspacePane.navigation => side,
+                  WorkspacePane.chat => chat,
+                  WorkspacePane.document => editor,
+                };
+                final child = reorder
+                    ? _PaneTarget(
+                        pane: pane, onSwap: store.swapPanes, child: content)
+                    : content;
+                columns.add(pane == WorkspacePane.chat
+                    ? Expanded(key: ValueKey(pane), child: child)
+                    : SizedBox(
+                        key: ValueKey(pane),
+                        width: pane == WorkspacePane.document
+                            ? width
+                            : navColumnWidth,
+                        child: child));
+              }
+              if (!compact && !visible) {
+                columns.add(
+                    Offstage(child: SizedBox(width: width, child: editor)));
+              }
             }
             void newChat() {
               store.createConversation(select: true);
@@ -288,7 +345,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               '编辑': {'输入对话内容': _inputFocus.requestFocus},
               '视图': {
                 '显示或隐藏侧栏': toggleSide,
-                '显示或隐藏文档': () => document(!visible)
+                '显示或隐藏交付区': () => document(!visible)
               },
               '帮助': {
                 'Alt + N　新建对话': newChat,
@@ -317,7 +374,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                 },
                 child: Scaffold(
                     key: _scaffold,
-                    drawer: narrow ? Drawer(width: 228, child: side) : null,
+                    drawer: narrow
+                        ? Drawer(width: appSideNavWidth + 16, child: drawerSide)
+                        : null,
                     body: Column(children: [
                       if (useCaption)
                         const ColoredBox(
@@ -363,7 +422,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                       Expanded(
                           child: Stack(children: [
                         ColoredBox(color: AppTheme.surface, child: Row(children: columns)),
-                        if (compact && visible) ...[
+                        if (!workMode && compact && visible) ...[
                           Positioned.fill(
                               child: GestureDetector(
                                   onTap: () => document(false),
@@ -378,7 +437,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                       ])),
                     ])));
           });
-        });
+        }));
   }
 }
 

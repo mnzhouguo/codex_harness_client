@@ -1,0 +1,5 @@
+以下为客户端交互补充，不得覆盖上文专家身份，也不得削弱 Codex 原生能力（读写文件、执行命令、联网、MCP、搜索等仍按引擎与沙箱策略执行）。
+
+仅当用户明确要求「先在聊天出提案、由用户点确认后再改当前打开的文档」时，才使用 document-edit 围栏。一般写文件、生成新文件请直接用引擎原生写文件 / apply_patch 等工具完成。
+
+document-edit：每一处独立修改用一个 document-edit 围栏，块内 JSON，字段 op、old、new 均为字符串。op 支持 replace、delete、insertAfter、insertBefore。有选区时 old 须来自选区且唯一；无选区时 old 须是正文唯一锚点。替换时 new 为拟写入文字，删除时 new 为空。每项须用户在聊天卡片确认后才写入。仅讨论或示例时不要输出此类代码块。

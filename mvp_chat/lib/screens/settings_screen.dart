@@ -1,73 +1,90 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
-import '../workspace_icons.dart';
 import '../services/app_store.dart';
-import '../services/model_catalog.dart';
 import '../services/path_defaults.dart';
 import '../theme.dart';
+import '../widgets/kb_settings_panel.dart';
+import '../widgets/llm_provider_settings.dart';
 import '../widgets/path_field.dart';
-import '../widgets/model_picker.dart';
-import '../widgets/studio_chrome.dart';
+import '../workspace_icons.dart';
 
-class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key, required this.store});
+enum SettingsTab { knowledge, models }
 
-  final AppStore store;
-
-  @override
-  State<SettingsScreen> createState() => _SettingsScreenState();
+Future<void> showSettingsDialog(
+  BuildContext context, {
+  required AppStore store,
+  SettingsTab initialTab = SettingsTab.models,
+}) {
+  return showDialog<void>(
+    context: context,
+    barrierColor: Colors.black.withValues(alpha: 0.28),
+    builder: (_) => SettingsDialog(store: store, initialTab: initialTab),
+  );
 }
 
-class _SettingsScreenState extends State<SettingsScreen> {
+/// 兼容旧命名：全页已改为弹层。
+typedef SettingsScreen = SettingsDialog;
+
+class SettingsDialog extends StatefulWidget {
+  const SettingsDialog({
+    super.key,
+    required this.store,
+    this.initialTab = SettingsTab.models,
+  });
+
+  final AppStore store;
+  final SettingsTab initialTab;
+
+  @override
+  State<SettingsDialog> createState() => _SettingsDialogState();
+}
+
+class _SettingsDialogState extends State<SettingsDialog> {
+  late SettingsTab _tab;
+  late final TextEditingController _search;
   late final TextEditingController _cwd;
   late final TextEditingController _codexBinary;
   late final TextEditingController _codexHome;
-  late final TextEditingController _codexModel;
-  late final TextEditingController _codexProvider;
   late final TextEditingController _libraryPath;
-  late final TextEditingController _baseUrl;
-  late final TextEditingController _apiKey;
-  late final TextEditingController _model;
+  late final TextEditingController _doubaoAsr;
   late bool _autoStart;
-  var _obscureKey = true;
   var _saving = false;
-  var _activeNav = 0;
-
-  final _scrollCtrl = ScrollController();
-  final _workSectionKey = GlobalKey();
-  final _runtimeSectionKey = GlobalKey();
 
   AppStore get store => widget.store;
+
+  static const _nav = <({SettingsTab tab, String label, IconData icon, String group})>[
+    (tab: SettingsTab.knowledge, label: '知识库设置', icon: WorkspaceIcons.bookOpen, group: '功能'),
+    (tab: SettingsTab.models, label: '模型配置', icon: WorkspaceIcons.bolt, group: '功能'),
+  ];
 
   @override
   void initState() {
     super.initState();
+    _tab = widget.initialTab;
+    _search = TextEditingController();
     _cwd = TextEditingController(text: store.workDirectory);
     _codexBinary = TextEditingController(text: store.codexBinaryPath);
     _codexHome = TextEditingController(text: store.codexHomePath);
-    _codexModel = TextEditingController(text: store.codexModel);
-    _codexProvider = TextEditingController(text: store.codexModelProvider);
     _libraryPath = TextEditingController(text: store.narLibraryPath);
-    _baseUrl = TextEditingController(text: store.narBaseUrl);
-    _apiKey = TextEditingController(text: store.narApiKey);
-    _model = TextEditingController(text: store.narModel);
+    _doubaoAsr = TextEditingController(text: store.doubaoAsrApiKey);
     _autoStart = store.autoStartRuntime;
   }
 
   @override
   void dispose() {
-    _scrollCtrl.dispose();
+    _search.dispose();
     _cwd.dispose();
     _codexBinary.dispose();
     _codexHome.dispose();
-    _codexModel.dispose();
-    _codexProvider.dispose();
     _libraryPath.dispose();
-    _baseUrl.dispose();
-    _apiKey.dispose();
-    _model.dispose();
+    _doubaoAsr.dispose();
     super.dispose();
+  }
+
+  List<({SettingsTab tab, String label, IconData icon, String group})> get _filtered {
+    final q = _search.text.trim().toLowerCase();
+    if (q.isEmpty) return _nav;
+    return _nav.where((e) => e.label.toLowerCase().contains(q)).toList();
   }
 
   Future<void> _detectCodex() async {
@@ -75,11 +92,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (!mounted) return;
     if (path == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            '未找到 codex_harness 构建产物，可手动选择：${defaultCodexBinaryPath()}',
-          ),
-        ),
+        SnackBar(content: Text('未找到构建产物：${defaultCodexBinaryPath()}')),
       );
       return;
     }
@@ -91,7 +104,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (!mounted) return;
     if (path == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('未找到默认 DLL，可手动选择：${defaultNarLibraryPath()}')),
+        SnackBar(content: Text('未找到默认 DLL：${defaultNarLibraryPath()}')),
       );
       return;
     }
@@ -105,17 +118,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
     store.setCodexConfig(
       binaryPath: _codexBinary.text,
       homePath: _codexHome.text,
-      model: _codexModel.text,
-      modelProvider: _codexProvider.text,
+      model: store.codexModel,
+      modelProvider: store.codexModelProvider,
       autoStart: _autoStart,
     );
     store.setNarConfig(
       libraryPath: _libraryPath.text,
-      baseUrl: _baseUrl.text,
-      apiKey: _apiKey.text,
-      model: _model.text,
+      baseUrl: store.narBaseUrl,
+      apiKey: store.narApiKey,
+      model: store.narModel,
       autoStart: _autoStart,
     );
+    store.setDoubaoAsrApiKey(_doubaoAsr.text);
 
     if (reloadRuntime) {
       final ok = await store.startRuntime();
@@ -126,7 +140,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
       );
       return;
     }
-
     if (!mounted) return;
     setState(() => _saving = false);
     ScaffoldMessenger.of(context).showSnackBar(
@@ -134,458 +147,224 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  void _scrollToSection(int index, GlobalKey target) {
-    setState(() => _activeNav = index);
-    final ctx = target.currentContext;
-    if (ctx != null) {
-      Scrollable.ensureVisible(
-        ctx,
-        duration: AppTheme.motion,
-        curve: AppTheme.motionCurve,
-        alignment: 0.05,
-      );
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    final wide = MediaQuery.sizeOf(context).width >= 820;
+    final size = MediaQuery.sizeOf(context);
+    final width = (size.width * 0.82).clamp(760.0, 980.0);
+    final height = (size.height * 0.82).clamp(520.0, 720.0);
+    final items = _filtered;
+    final groups = <String, List<({SettingsTab tab, String label, IconData icon, String group})>>{};
+    for (final item in items) {
+      groups.putIfAbsent(item.group, () => []).add(item);
+    }
 
-    return Scaffold(
-      backgroundColor: AppTheme.canvas,
-      body: Column(
-        children: [
-          _SettingsHeader(
-            saving: _saving,
-            status: store.narStatus,
-            onBack: () => Navigator.of(context).maybePop(),
-            onUnload: () async {
-              await store.stopRuntime();
-              if (!mounted) return;
-              setState(() {});
-            },
-            onSave: () => _save(reloadRuntime: false),
-            onSaveAndLoad: () => _save(reloadRuntime: true),
-          ),
-          const Divider(height: 1, thickness: 1, color: AppTheme.line),
-          Expanded(
-            child: Center(
-              child: ConstrainedBox(
-                key: const Key('settings-grouped'),
-                constraints: const BoxConstraints(maxWidth: 960),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (wide)
-                      SizedBox(
-                        width: 210,
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(24, 28, 16, 24),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Text('配置分类', style: AppTheme.caption),
-                              const SizedBox(height: 10),
-                              _SettingsNavItem(
-                                icon: WorkspaceIcons.folder,
-                                label: '工程目录',
-                                active: _activeNav == 0,
-                                onTap: () =>
-                                    _scrollToSection(0, _workSectionKey),
-                              ),
-                              const SizedBox(height: 4),
-                              _SettingsNavItem(
-                                icon: WorkspaceIcons.bolt,
-                                label: 'Agent 运行时',
-                                active: _activeNav == 1,
-                                onTap: () =>
-                                    _scrollToSection(1, _runtimeSectionKey),
-                              ),
-                            ],
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 28),
+      child: Material(
+        color: AppTheme.surface,
+        elevation: 18,
+        shadowColor: Colors.black26,
+        borderRadius: BorderRadius.circular(16),
+        clipBehavior: Clip.antiAlias,
+        child: SizedBox(
+          width: width,
+          height: height,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                width: 228,
+                child: ColoredBox(
+                  color: const Color(0xFFF7F7F8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 16, 14, 10),
+                        child: TextField(
+                          controller: _search,
+                          onChanged: (_) => setState(() {}),
+                          style: AppTheme.subhead,
+                          decoration: InputDecoration(
+                            hintText: '搜索设置项',
+                            hintStyle: AppTheme.footnote,
+                            prefixIcon: const Icon(WorkspaceIcons.search, size: 16),
+                            isDense: true,
+                            filled: true,
+                            fillColor: Colors.white,
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(999),
+                              borderSide: const BorderSide(color: AppTheme.line),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(999),
+                              borderSide: const BorderSide(color: AppTheme.line),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(999),
+                              borderSide: const BorderSide(color: AppTheme.lineStrong),
+                            ),
                           ),
                         ),
                       ),
-                    Expanded(
-                      child: ListView(
-                        controller: _scrollCtrl,
-                        padding: EdgeInsets.fromLTRB(
-                          wide ? 12 : 24,
-                          28,
-                          24,
-                          48,
+                      Expanded(
+                        child: ListView(
+                          padding: const EdgeInsets.fromLTRB(10, 4, 10, 16),
+                          children: [
+                            for (final entry in groups.entries) ...[
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(10, 10, 10, 6),
+                                child: Text(entry.key, style: AppTheme.caption),
+                              ),
+                              for (final item in entry.value)
+                                _NavTile(
+                                  icon: item.icon,
+                                  label: item.label,
+                                  active: _tab == item.tab,
+                                  onTap: () => setState(() => _tab = item.tab),
+                                ),
+                            ],
+                            if (items.isEmpty)
+                              Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: Text('没有匹配的设置项', style: AppTheme.footnote),
+                              ),
+                          ],
                         ),
-                        children: [
-                          KeyedSubtree(
-                            key: _workSectionKey,
-                            child: _SectionCard(
-                              key: const Key('settings-section-work'),
-                              title: '工程',
-                              subtitle: '定义工作助理默认读写与执行命令行工具的本地工程根路径。',
-                              children: [
-                                PathField(
-                                  controller: _cwd,
-                                  mode: PathPickMode.directory,
-                                  label: '工作目录 (cwd)',
-                                  hint: r'D:\code\projects\app',
-                                  helper: '未配置时不会静默回退到知识库目录，发起任务前必须设置。',
-                                  dialogTitle: '选择工程工作目录',
-                                ),
-                              ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const VerticalDivider(width: 1, thickness: 1, color: AppTheme.line),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(
+                      height: 52,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(8, 0, 8, 0),
+                        child: Row(
+                          children: [
+                            const SizedBox(width: 12),
+                            Text(
+                              _tab == SettingsTab.knowledge ? '知识库设置' : '模型配置',
+                              style: AppTheme.title3,
                             ),
-                          ),
-                          const SizedBox(height: 20),
-                          KeyedSubtree(
-                            key: _runtimeSectionKey,
-                            child: _SectionCard(
-                              key: const Key('settings-section-runtime'),
-                              title: '运行时',
-                              subtitle:
-                                  'Codex 走 app-server stdio JSON-RPC；自研 NAR 走进程内 JSON-RPC（底层 FFI）。',
-                              trailing:
-                                  _StatusBadge(status: store.runtimeStatus),
-                              children: [
-                                if (store.runtimeLastError != null) ...[
-                                  Container(
-                                    padding: const EdgeInsets.all(12),
+                            const Spacer(),
+                            if (_tab == SettingsTab.models) ...[
+                              if (store.runtimeStatus != RuntimeStatus.idle)
+                                TextButton(
+                                  onPressed: _saving
+                                      ? null
+                                      : () async {
+                                          await store.stopRuntime();
+                                          if (mounted) setState(() {});
+                                        },
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: AppTheme.danger,
+                                  ),
+                                  child: const Text('卸载运行时'),
+                                ),
+                              TextButton(
+                                onPressed: _saving ? null : () => _save(),
+                                child: const Text('保存'),
+                              ),
+                              FilledButton(
+                                onPressed: _saving
+                                    ? null
+                                    : () => _save(reloadRuntime: true),
+                                child: _saving
+                                    ? const SizedBox(
+                                        width: 14,
+                                        height: 14,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: Colors.white,
+                                        ),
+                                      )
+                                    : const Text('保存并加载'),
+                              ),
+                              const SizedBox(width: 4),
+                            ],
+                            IconButton(
+                              tooltip: '关闭',
+                              onPressed: () => Navigator.of(context).maybePop(),
+                              icon: const Icon(WorkspaceIcons.xCrossed, size: 16),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const Divider(height: 1, thickness: 1, color: AppTheme.line),
+                    Expanded(
+                      child: ColoredBox(
+                        color: const Color(0xFFF4F5F6),
+                        child: _tab == SettingsTab.knowledge
+                            ? Padding(
+                                padding: const EdgeInsets.all(20),
+                                child: SizedBox.expand(
+                                  child: DecoratedBox(
                                     decoration: BoxDecoration(
-                                      color: AppTheme.dangerSoft,
-                                      borderRadius: BorderRadius.circular(
-                                        AppTheme.radiusMd,
-                                      ),
-                                      border: Border.all(
-                                        color: AppTheme.dangerBorder,
-                                      ),
+                                      color: Colors.white,
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(color: AppTheme.line),
                                     ),
-                                    child: Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        const Padding(
-                                          padding: EdgeInsets.only(top: 2),
-                                          child: Icon(
-                                            CupertinoIcons
-                                                .exclamationmark_circle,
-                                            size: 14,
-                                            color: AppTheme.danger,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Expanded(
-                                          child: SelectableText(
-                                            store.runtimeLastError!,
-                                            style: AppTheme.subhead.copyWith(
-                                              color: AppTheme.danger,
-                                              fontSize: 12.5,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(height: 16),
-                                ],
-                                Text('Codex CLI', style: AppTheme.caption),
-                                const SizedBox(height: 10),
-                                PathField(
-                                  controller: _codexBinary,
-                                  mode: PathPickMode.file,
-                                  label: 'codex_harness 构建产物 (codex.exe)',
-                                  hint: defaultCodexBinaryPath(),
-                                  helper:
-                                      '来自旁路仓库 cargo 编译，例如 codex-rs/target/debug/codex.exe；不是本机 PATH 安装版。',
-                                  dialogTitle: '选择 codex_harness 的 codex.exe',
-                                  fileExtensions: const ['exe'],
-                                ),
-                                const SizedBox(height: 8),
-                                Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: OutlinedButton.icon(
-                                    onPressed: _detectCodex,
-                                    icon: const Icon(
-                                      WorkspaceIcons.search,
-                                      size: 14,
-                                    ),
-                                    label: const Text('探测 codex_harness 构建产物'),
-                                    style: OutlinedButton.styleFrom(
-                                      minimumSize: const Size(0, 32),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                      ),
-                                      textStyle: AppTheme.footnote.copyWith(
-                                        fontWeight: FontWeight.w600,
-                                        color: AppTheme.ink,
-                                      ),
+                                    child: Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                          18, 16, 18, 18),
+                                      child: KbSettingsPanel(store: store),
                                     ),
                                   ),
                                 ),
-                                const SizedBox(height: 12),
-                                PathField(
-                                  controller: _codexHome,
-                                  mode: PathPickMode.directory,
-                                  label: 'CODEX_HOME',
-                                  hint:
-                                      r'D:\code\codex_harness_client\runtime\codex-home',
-                                  dialogTitle: '选择 CODEX_HOME',
-                                ),
-                                const SizedBox(height: 12),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: _LabeledField(
-                                        label: 'Codex 模型 (可选)',
-                                        child: TextField(
-                                          controller: _codexModel,
-                                          style: AppTheme.mono
-                                              .copyWith(fontSize: 13),
-                                          decoration: const InputDecoration(
-                                            hintText: '留空则用 config.toml',
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 14),
-                                    Expanded(
-                                      child: _LabeledField(
-                                        label: 'modelProvider (可选)',
-                                        child: TextField(
-                                          controller: _codexProvider,
-                                          style: AppTheme.mono
-                                              .copyWith(fontSize: 13),
-                                          decoration: const InputDecoration(
-                                            hintText: '如 my-gateway',
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 18),
-                                const Divider(
-                                  height: 1,
-                                  thickness: 1,
-                                  color: AppTheme.line,
-                                ),
-                                const SizedBox(height: 14),
-                                Text('自研 NAR', style: AppTheme.caption),
-                                const SizedBox(height: 10),
-                                PathField(
-                                  controller: _libraryPath,
-                                  mode: PathPickMode.file,
-                                  label: '共享库路径 (agent_runtime.dll)',
-                                  hint: defaultNarLibraryPath(),
-                                  dialogTitle: '选择 agent_runtime.dll',
-                                  fileExtensions: const ['dll'],
-                                ),
-                                const SizedBox(height: 8),
-                                Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: OutlinedButton.icon(
-                                    onPressed: _detectNar,
-                                    icon: const Icon(
-                                      WorkspaceIcons.search,
-                                      size: 14,
-                                    ),
-                                    label: const Text('自动探测默认 DLL'),
-                                    style: OutlinedButton.styleFrom(
-                                      minimumSize: const Size(0, 32),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                      ),
-                                      textStyle: AppTheme.footnote.copyWith(
-                                        fontWeight: FontWeight.w600,
-                                        color: AppTheme.ink,
-                                      ),
-                                    ),
+                              )
+                            : ListView(
+                                padding: const EdgeInsets.all(20),
+                                children: [
+                                  _Card(
+                                    title: '模型提供商',
+                                    child: LlmProviderSettings(store: store),
                                   ),
-                                ),
-                                const SizedBox(height: 18),
-                                _LabeledField(
-                                  label: 'Base URL',
-                                  child: TextField(
-                                    controller: _baseUrl,
-                                    style: AppTheme.mono.copyWith(fontSize: 13),
-                                    decoration: const InputDecoration(
-                                      hintText: 'https://llm.talkweb.com.cn/v1',
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 16),
-                                Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Expanded(
-                                      flex: 3,
-                                      child: _LabeledField(
-                                        label: 'API Key',
-                                        child: TextField(
-                                          controller: _apiKey,
-                                          obscureText: _obscureKey,
-                                          style: AppTheme.mono
-                                              .copyWith(fontSize: 13),
-                                          decoration: InputDecoration(
-                                            hintText: 'NAR_API_KEY',
-                                            suffixIcon: IconButton(
-                                              tooltip:
-                                                  _obscureKey ? '显示密钥' : '隐藏密钥',
-                                              icon: Icon(
-                                                _obscureKey
-                                                    ? WorkspaceIcons.eye
-                                                    : WorkspaceIcons.eyeOff,
-                                                size: 16,
-                                                color: AppTheme.inkFaint,
-                                              ),
-                                              onPressed: () => setState(
-                                                () =>
-                                                    _obscureKey = !_obscureKey,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 14),
-                                    Expanded(
-                                      flex: 2,
-                                      child: _LabeledField(
-                                        label: '默认模型 (Model)',
-                                        child: TextField(
-                                          controller: _model,
-                                          style: AppTheme.mono
-                                              .copyWith(fontSize: 13),
-                                          decoration: InputDecoration(
-                                            hintText: 'glm-5.3',
-                                            suffixIcon: ModelPicker(
-                                              selected: _model.text,
-                                              load: () => fetchModelIds(
-                                                  _baseUrl.text.trim().isEmpty
-                                                      ? defaultNarBaseUrl
-                                                      : _baseUrl.text,
-                                                  _apiKey.text),
-                                              iconOnly: true,
-                                              onSelected: (id) => setState(
-                                                  () => _model.text = id),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 18),
-                                const Divider(
-                                  height: 1,
-                                  thickness: 1,
-                                  color: AppTheme.line,
-                                ),
-                                const SizedBox(height: 14),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            '启动应用时自动加载运行时',
-                                            style: AppTheme.callout.copyWith(
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            '满足路径与工作目录条件时自动初始化当前选择的引擎',
-                                            style: AppTheme.footnote,
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    Switch(
-                                      value: _autoStart,
-                                      onChanged: (v) =>
+                                  const SizedBox(height: 14),
+                                  _Card(
+                                    title: '工程与运行时路径',
+                                    trailing: _StatusChip(status: store.runtimeStatus),
+                                    child: _RuntimePaths(
+                                      cwd: _cwd,
+                                      codexBinary: _codexBinary,
+                                      codexHome: _codexHome,
+                                      libraryPath: _libraryPath,
+                                      autoStart: _autoStart,
+                                      runtimeError: store.runtimeLastError,
+                                      onAutoStart: (v) =>
                                           setState(() => _autoStart = v),
+                                      onDetectCodex: _detectCodex,
+                                      onDetectNar: _detectNar,
                                     ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
+                                  ),
+                                  const SizedBox(height: 14),
+                                  _Card(
+                                    title: '头脑风暴 · 豆包语音识别',
+                                    child: TextField(
+                                      controller: _doubaoAsr,
+                                      obscureText: true,
+                                      decoration: const InputDecoration(
+                                        labelText: '豆包 ASR API Key',
+                                        hintText:
+                                            '也可设环境变量 DOUBAO_ASR_API_KEY',
+                                        border: OutlineInputBorder(),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                       ),
                     ),
                   ],
                 ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SettingsHeader extends StatelessWidget {
-  const _SettingsHeader({
-    required this.saving,
-    required this.status,
-    required this.onBack,
-    required this.onUnload,
-    required this.onSave,
-    required this.onSaveAndLoad,
-  });
-
-  final bool saving;
-  final RuntimeStatus status;
-  final VoidCallback onBack;
-  final VoidCallback onUnload;
-  final VoidCallback onSave;
-  final VoidCallback onSaveAndLoad;
-
-  @override
-  Widget build(BuildContext context) {
-    return ColoredBox(
-      color: AppTheme.chromeBg,
-      child: SizedBox(
-        height: 52,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
-            children: [
-              StudioIconButton(
-                tooltip: '返回工作台',
-                icon: WorkspaceIcons.chevronLeft,
-                accent: true,
-                onPressed: onBack,
-              ),
-              const SizedBox(width: 8),
-              const Text('设置', style: AppTheme.title3),
-              const SizedBox(width: 12),
-              if (status != RuntimeStatus.idle) ...[
-                TextButton(
-                  onPressed: saving ? null : onUnload,
-                  style: TextButton.styleFrom(
-                    foregroundColor: AppTheme.danger,
-                  ),
-                  child: const Text('卸载运行时'),
-                ),
-                const SizedBox(width: 8),
-              ],
-              OutlinedButton(
-                onPressed: saving ? null : onSave,
-                child: const Text('保存'),
-              ),
-              const SizedBox(width: 8),
-              FilledButton(
-                onPressed: saving ? null : onSaveAndLoad,
-                child: saving
-                    ? const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Text('保存并加载'),
               ),
             ],
           ),
@@ -595,8 +374,8 @@ class _SettingsHeader extends StatelessWidget {
   }
 }
 
-class _SettingsNavItem extends StatefulWidget {
-  const _SettingsNavItem({
+class _NavTile extends StatefulWidget {
+  const _NavTile({
     required this.icon,
     required this.label,
     required this.active,
@@ -609,53 +388,47 @@ class _SettingsNavItem extends StatefulWidget {
   final VoidCallback onTap;
 
   @override
-  State<_SettingsNavItem> createState() => _SettingsNavItemState();
+  State<_NavTile> createState() => _NavTileState();
 }
 
-class _SettingsNavItemState extends State<_SettingsNavItem> {
+class _NavTileState extends State<_NavTile> {
   var _hover = false;
 
   @override
   Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: AppTheme.motionFast,
-          curve: AppTheme.motionCurve,
-          height: 34,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(
-            color: widget.active
-                ? AppTheme.accentSoft
-                : _hover
-                    ? AppTheme.fillHover
-                    : Colors.transparent,
-            borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-            border: Border.all(
-              color: widget.active ? AppTheme.accentBorder : Colors.transparent,
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: Material(
+          color: widget.active
+              ? const Color(0xFFE8E8EA)
+              : _hover
+                  ? const Color(0xFFEEEEF0)
+                  : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: widget.onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+              child: Row(
+                children: [
+                  Icon(widget.icon, size: 16, color: AppTheme.inkMuted),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      widget.label,
+                      style: AppTheme.subhead.copyWith(
+                        fontWeight:
+                            widget.active ? FontWeight.w600 : FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-          child: Row(
-            children: [
-              Icon(
-                widget.icon,
-                size: 15,
-                color: widget.active ? AppTheme.accent : AppTheme.inkMuted,
-              ),
-              const SizedBox(width: 9),
-              Text(
-                widget.label,
-                style: AppTheme.subhead.copyWith(
-                  fontSize: 13,
-                  fontWeight: widget.active ? FontWeight.w600 : FontWeight.w500,
-                  color: widget.active ? AppTheme.accent : AppTheme.ink,
-                ),
-              ),
-            ],
           ),
         ),
       ),
@@ -663,123 +436,171 @@ class _SettingsNavItemState extends State<_SettingsNavItem> {
   }
 }
 
-class _SectionCard extends StatelessWidget {
-  const _SectionCard({
-    super.key,
-    required this.title,
-    required this.subtitle,
-    required this.children,
-    this.trailing,
-  });
+class _Card extends StatelessWidget {
+  const _Card({required this.child, this.title, this.trailing});
 
-  final String title;
-  final String subtitle;
-  final List<Widget> children;
+  final Widget child;
+  final String? title;
   final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: AppTheme.surface,
-        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: AppTheme.line),
       ),
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 14),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          if (title != null) ...[
+            Row(
               children: [
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(title, style: AppTheme.title3),
-                      const SizedBox(height: 3),
-                      Text(subtitle, style: AppTheme.footnote),
-                    ],
+                  child: Text(
+                    title!,
+                    style: AppTheme.caption.copyWith(
+                      color: AppTheme.inkFaint,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-                if (trailing != null) ...[
-                  const SizedBox(width: 12),
-                  trailing!,
-                ],
+                if (trailing != null) trailing!,
               ],
             ),
-          ),
-          const Divider(height: 1, thickness: 1, color: AppTheme.line),
-          Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: children,
-            ),
-          ),
+            const SizedBox(height: 12),
+          ],
+          child,
         ],
       ),
     );
   }
 }
 
-class _LabeledField extends StatelessWidget {
-  const _LabeledField({required this.label, required this.child});
+class _StatusChip extends StatelessWidget {
+  const _StatusChip({required this.status});
+  final RuntimeStatus status;
 
-  final String label;
-  final Widget child;
+  @override
+  Widget build(BuildContext context) {
+    final (label, color, bg) = switch (status) {
+      RuntimeStatus.ready => ('已就绪', AppTheme.ok, AppTheme.okSoft),
+      RuntimeStatus.failed => ('失败', AppTheme.danger, AppTheme.dangerSoft),
+      RuntimeStatus.idle => ('未加载', AppTheme.inkMuted, AppTheme.fillHover),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(label, style: AppTheme.footnote.copyWith(color: color)),
+    );
+  }
+}
+
+class _RuntimePaths extends StatelessWidget {
+  const _RuntimePaths({
+    required this.cwd,
+    required this.codexBinary,
+    required this.codexHome,
+    required this.libraryPath,
+    required this.autoStart,
+    required this.runtimeError,
+    required this.onAutoStart,
+    required this.onDetectCodex,
+    required this.onDetectNar,
+  });
+
+  final TextEditingController cwd;
+  final TextEditingController codexBinary;
+  final TextEditingController codexHome;
+  final TextEditingController libraryPath;
+  final bool autoStart;
+  final String? runtimeError;
+  final ValueChanged<bool> onAutoStart;
+  final VoidCallback onDetectCodex;
+  final VoidCallback onDetectNar;
 
   @override
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          label,
-          style: AppTheme.subhead.copyWith(
-            fontWeight: FontWeight.w600,
-            color: AppTheme.ink,
+        if (runtimeError != null) ...[
+          Text(runtimeError!, style: AppTheme.footnote.copyWith(color: AppTheme.danger)),
+          const SizedBox(height: 12),
+        ],
+        PathField(
+          controller: cwd,
+          mode: PathPickMode.directory,
+          label: '工作目录 (cwd)',
+          hint: r'D:\code\projects\app',
+          dialogTitle: '选择工程工作目录',
+        ),
+        const SizedBox(height: 14),
+        Text('Codex CLI', style: AppTheme.caption),
+        const SizedBox(height: 8),
+        PathField(
+          controller: codexBinary,
+          mode: PathPickMode.file,
+          label: 'codex_harness 构建产物 (codex.exe)',
+          hint: defaultCodexBinaryPath(),
+          dialogTitle: '选择 codex.exe',
+          fileExtensions: const ['exe'],
+        ),
+        const SizedBox(height: 8),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton.icon(
+            onPressed: onDetectCodex,
+            icon: const Icon(WorkspaceIcons.search, size: 14),
+            label: const Text('探测构建产物'),
           ),
         ),
-        const SizedBox(height: 6),
-        child,
+        const SizedBox(height: 10),
+        PathField(
+          controller: codexHome,
+          mode: PathPickMode.directory,
+          label: 'CODEX_HOME',
+          hint: r'D:\code\codex_harness_client\runtime\codex-home',
+          dialogTitle: '选择 CODEX_HOME',
+        ),
+        const SizedBox(height: 14),
+        Text('自研 NAR', style: AppTheme.caption),
+        const SizedBox(height: 8),
+        PathField(
+          controller: libraryPath,
+          mode: PathPickMode.file,
+          label: '共享库路径 (agent_runtime.dll)',
+          hint: defaultNarLibraryPath(),
+          dialogTitle: '选择 agent_runtime.dll',
+          fileExtensions: const ['dll'],
+        ),
+        const SizedBox(height: 8),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton.icon(
+            onPressed: onDetectNar,
+            icon: const Icon(WorkspaceIcons.search, size: 14),
+            label: const Text('自动探测 DLL'),
+          ),
+        ),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                '启动应用时自动加载运行时',
+                style: AppTheme.subhead.copyWith(fontWeight: FontWeight.w600),
+              ),
+            ),
+            Switch(value: autoStart, onChanged: onAutoStart),
+          ],
+        ),
       ],
-    );
-  }
-}
-
-class _StatusBadge extends StatelessWidget {
-  const _StatusBadge({required this.status});
-  final RuntimeStatus status;
-
-  @override
-  Widget build(BuildContext context) {
-    final (label, color, bg, border) = switch (status) {
-      RuntimeStatus.ready => (
-          '已就绪',
-          AppTheme.ok,
-          AppTheme.okSoft,
-          AppTheme.okBorder,
-        ),
-      RuntimeStatus.failed => (
-          '加载失败',
-          AppTheme.danger,
-          AppTheme.dangerSoft,
-          AppTheme.dangerBorder,
-        ),
-      RuntimeStatus.idle => (
-          '未加载',
-          AppTheme.inkFaint,
-          AppTheme.surfaceSubtle,
-          AppTheme.line,
-        ),
-    };
-    return StudioStatusPill(
-      label: label,
-      color: color,
-      background: bg,
-      borderColor: border,
     );
   }
 }

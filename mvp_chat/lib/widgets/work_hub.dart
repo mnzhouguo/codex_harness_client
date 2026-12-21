@@ -1,106 +1,132 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
-import '../services/work_node.dart';
 
-class WorkHub extends StatefulWidget {
-  const WorkHub({super.key, required this.base, required this.space});
+import '../services/app_store.dart';
+import '../services/work_node.dart';
+import '../theme.dart';
+import 'work_project_workspace.dart';
+import 'work_projects_home.dart';
+
+/// 提供共享 [WorkNode]，供侧栏入口与主区页面共用。
+class WorkScope extends StatefulWidget {
+  const WorkScope({
+    super.key,
+    required this.base,
+    required this.space,
+    required this.child,
+  });
+
   final String base;
   final int space;
+  final Widget child;
+
+  static WorkHost of(BuildContext context) {
+    final host = context.dependOnInheritedWidgetOfExactType<_WorkInherited>()?.host;
+    assert(host != null, 'WorkScope not found');
+    return host!;
+  }
+
+  static WorkHost? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_WorkInherited>()?.host;
+
   @override
-  State<WorkHub> createState() => _WorkHubState();
+  State<WorkScope> createState() => _WorkScopeState();
 }
 
-class _WorkHubState extends State<WorkHub> {
+class WorkHost extends ChangeNotifier {
+  WorkHost(this.node);
+  final WorkNode node;
+
+  void bump() => notifyListeners();
+}
+
+class _WorkScopeState extends State<WorkScope> {
   static const endpoint = String.fromEnvironment('WORK_URL');
-  late final node =
-      WorkNode(endpoint.isEmpty ? widget.base : endpoint, widget.space);
+  late final WorkHost host = WorkHost(
+      WorkNode(endpoint.isEmpty ? widget.base : endpoint, widget.space));
   Timer? timer;
+
   @override
   void initState() {
     super.initState();
-    init();
+    _open();
   }
 
-  Future<void> init() async {
+  Future<void> _open() async {
     try {
-      await node.open();
+      await host.node.open();
       if (!mounted) return;
       timer = Timer.periodic(const Duration(seconds: 15), (_) => sync());
       await sync();
     } catch (e) {
-      if (mounted) setState(() => node.error = e.toString());
+      host.node.error = e.toString();
+      host.bump();
     }
   }
 
   Future<void> sync() async {
-    await node.tick();
-    if (mounted) setState(() {});
+    await host.node.tick();
+    if (mounted) host.bump();
   }
 
   @override
   void dispose() {
     timer?.cancel();
-    node.closed = true;
+    host.node.closed = true;
+    host.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) {
-    final pending = node.projects
-        .expand((p) => p['tasks'] as List)
-        .where((t) => t['assignee'] == node.me && t['status'] != 'done')
-        .length;
-    return Column(children: [
-      for (final projects in [true, false])
-        ListTile(
-            dense: true,
-            minTileHeight: 36,
-            leading: Icon(projects ? Icons.folder_outlined : Icons.task_alt,
-                size: 18),
-            title: Text(projects ? '我的项目' : '我的任务'),
-            trailing: Text(node.error != null
-                ? '离线'
-                : (projects ? node.projects.length : pending).toString()),
-            onTap: () => showDialog<void>(
-                context: context,
-                builder: (_) => Dialog(
-                    insetPadding: const EdgeInsets.all(28),
-                    child: SizedBox(
-                        width: 1050,
-                        height: 730,
-                        child: WorkBoard(node: node, projects: projects)))))
-    ]);
-  }
+  Widget build(BuildContext context) =>
+      _WorkInherited(host: host, child: widget.child);
 }
 
+class _WorkInherited extends InheritedWidget {
+  const _WorkInherited({required this.host, required super.child});
+  final WorkHost host;
+
+  @override
+  bool updateShouldNotify(_WorkInherited old) => host != old.host;
+}
+
+/// 主内容区项目 / 任务工作台。
 class WorkBoard extends StatefulWidget {
-  const WorkBoard({super.key, required this.node, required this.projects});
-  final WorkNode node;
+  const WorkBoard({
+    super.key,
+    required this.projects,
+    required this.store,
+    required this.onShowDocument,
+  });
   final bool projects;
+  final AppStore store;
+  final VoidCallback onShowDocument;
+
   @override
   State<WorkBoard> createState() => _BoardState();
 }
 
 class _BoardState extends State<WorkBoard> {
-  WorkNode get node => widget.node;
   String? projectId, taskId;
   String filter = '全部';
-  Timer? timer;
   bool saving = false;
-  @override
-  void initState() {
-    super.initState();
-    timer = Timer.periodic(const Duration(seconds: 2), (_) {
-      if (mounted) setState(() {});
-    });
-  }
+  int section = 0;
+
+  WorkHost get host => WorkScope.of(context);
+  WorkNode get node => host.node;
 
   @override
-  void dispose() {
-    timer?.cancel();
-    super.dispose();
+  void didUpdateWidget(WorkBoard old) {
+    super.didUpdateWidget(old);
+    if (old.projects != widget.projects) {
+      projectId = null;
+      taskId = null;
+      filter = '全部';
+      section = 0;
+    }
   }
 
   Future<void> act(String op, WorkData p,
@@ -114,6 +140,7 @@ class _BoardState extends State<WorkBoard> {
         ...extra
       });
       await node.refresh();
+      host.bump();
     } catch (e) {
       if (mounted) {
         await showDialog<void>(
@@ -161,285 +188,589 @@ class _BoardState extends State<WorkBoard> {
       ? '我'
       : id == 'system'
           ? '系统'
-          : id.substring(0, 8);
+          : (id.length <= 8 ? id : id.substring(0, 8));
+
   String role(String id) =>
       node.agents.where((a) => a['id'] == id).firstOrNull?['role'] ?? '未绑定';
-  Widget taskRow(WorkData p, WorkData t) {
-    final blocked = (t['depends'] as List).any((id) => (p['tasks'] as List)
-        .any((a) => a['id'] == id && a['status'] != 'done'));
-    return ListTile(
-        selected: taskId == t['id'],
-        title: Text(t['title']),
-        subtitle: Text(
-            '${role(t['agent'])} · ${blocked ? '等待前置验收' : stages[t['status']]!} · ${DateTime.parse(t['due']).toLocal().toString().substring(0, 10)}'),
-        onTap: () => setState(() {
-              projectId = p['id'];
-              taskId = t['id'];
-            }));
+
+  String due(WorkData t) =>
+      DateTime.parse(t['due']).toLocal().toString().substring(0, 10);
+
+  bool blocked(WorkData p, WorkData t) => (t['depends'] as List).any((id) =>
+      (p['tasks'] as List).any((a) => a['id'] == id && a['status'] != 'done'));
+
+  Future<void> _refresh() async {
+    await host.node.tick();
+    host.bump();
   }
 
-  Widget detail(WorkData p, WorkData t) {
-    final s = t['status'],
-        owner = p['owner'] == node.me,
-        worker = t['assignee'] == node.me;
-    Widget action(String op, String name, [bool input = false]) =>
-        OutlinedButton(
-            onPressed: saving
-                ? null
-                : () async {
-                    final value = input ? await ask(name) : null;
-                    if (!input || value != null) {
-                      await act(op, p,
-                          task: t, extra: {if (value != null) 'text': value});
-                    }
-                  },
-            child: Text(name));
-    return ListView(
-        key: ValueKey(t['id']),
-        padding: const EdgeInsets.all(24),
-        children: [
-          Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                  onPressed: () => setState(() => taskId = null),
-                  icon: const Icon(Icons.arrow_back, size: 16),
-                  label: Text(p['title']))),
-          Text(t['title'], style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 12),
-          Text([
-            stages[s],
-            person(t['assignee']),
-            role(t['agent']),
-            DateTime.parse(t['due']).toLocal().toString().substring(0, 16),
-            if (t['device'] != null) '节点 ${person(t['device'])}'
-          ].join('   ·   ')),
-          const Divider(height: 32),
-          SelectableText('验收标准\n' + t['criteria']),
-          const SizedBox(height: 18),
-          Wrap(spacing: 8, children: [
-            action('message', '补充要求', true),
-            if (owner && s == 'review') ...[
-              action('accept', '验收通过'),
-              action('return', '退回并说明', true)
-            ],
-            if (worker && s == 'pending' && t['mode'] == 'manual')
-              action('submit', '提交成果', true),
-            if ((owner || worker) &&
-                t['mode'] != 'manual' &&
-                ['pending', 'help', 'paused', 'failed'].contains(s))
-              action('start', '开始执行'),
-            if ((owner || worker) && ['queued', 'running'].contains(s))
-              action('pause', '暂停')
-          ]),
-          for (final v
-              in (t['versions'] as List).asMap().entries.toList().reversed)
-            ExpansionTile(
-                key: ValueKey(v.key),
-                initiallyExpanded: v.key == t['versions'].length - 1,
-                title: Text('成果 v${v.key + 1}'),
-                children: [
-                  MarkdownBody(data: v.value['text'], selectable: true)
-                ]),
-          const Divider(height: 32),
-          const Text('任务会话与执行记录'),
-          for (final e in (t['events'] as List).reversed)
-            ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(e['text'] == '' ? e['action'] : e['text']),
-                subtitle: Text(
-                    '${DateTime.fromMillisecondsSinceEpoch(e['at']).toString().substring(0, 16)} · ${person(e['actor'])}')),
-        ]);
-  }
+  Widget _taskDetail(WorkData p, WorkData t) => _TaskDetail(
+        project: p,
+        task: t,
+        person: person,
+        role: role,
+        due: due(t),
+        blocked: blocked(p, t),
+        saving: saving,
+        onBack: () => setState(() => taskId = null),
+        onAct: (op, {input = false}) async {
+          final value = input
+              ? await ask(op == 'return'
+                  ? '退回并说明'
+                  : op == 'message'
+                      ? '补充要求'
+                      : '提交成果')
+              : null;
+          if (!input || value != null) {
+            await act(op, p, task: t, extra: {if (value != null) 'text': value});
+          }
+        },
+      );
 
-  Widget overview(WorkData p) {
-    final tasks = (p['tasks'] as List).cast<WorkData>();
-    final enabled = List<String>.from(node.grants[p['id']] ?? []);
-    final done = tasks.where((t) => t['status'] == 'done').length;
-    return DefaultTabController(
-        key: ValueKey(p['id']),
-        length: 6,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Padding(
-              padding: const EdgeInsets.all(22),
-              child: Text(p['title'],
-                  style: Theme.of(context).textTheme.titleLarge)),
-          const TabBar(isScrollable: true, tabs: [
-            Tab(text: '概览'),
-            Tab(text: '任务'),
-            Tab(text: '成员'),
-            Tab(text: 'Agent'),
-            Tab(text: '知识'),
-            Tab(text: '成果')
-          ]),
-          Expanded(
-              child: TabBarView(children: [
-            ListView(padding: const EdgeInsets.all(24), children: [
-              Text(p['goal']),
-              const SizedBox(height: 24),
-              LinearProgressIndicator(
-                  value: tasks.isEmpty ? 0 : done / tasks.length),
-              Text('已验收 $done / ${tasks.length}'),
-              const Divider(height: 32),
-              for (final t in tasks) taskRow(p, t)
-            ]),
-            ListView(children: [for (final t in tasks) taskRow(p, t)]),
-            ListView(children: [
-              for (final m in p['members'])
-                ListTile(
-                    title: SelectableText(m),
-                    subtitle: Text(m == p['owner'] ? '负责人' : '参与人')),
-              if (p['owner'] == node.me)
-                TextButton(
-                    onPressed: () async {
-                      final id = await ask('输入成员公开编号');
-                      if (id != null) {
-                        await act('invite', p, extra: {'member': id});
-                      }
-                    },
-                    child: const Text('添加成员'))
-            ]),
-            ListView(children: [
-              const ListTile(
-                  title: Text('允许本机自动执行'),
-                  subtitle: Text('仅执行已分配给我的资料摘编与政策核验任务')),
-              for (final a in node.agents)
-                SwitchListTile(
-                    title: Text(a['role']),
-                    value: enabled.contains(a['id']),
-                    onChanged: (v) async {
-                      if (v) {
-                        enabled.add(a['id']);
-                      } else {
-                        enabled.remove(a['id']);
-                      }
-                      node.grants[p['id']] = enabled;
-                      await node.save();
-                      await node.tick();
-                      if (mounted) setState(() {});
-                    })
-            ]),
-            SingleChildScrollView(
-                padding: const EdgeInsets.all(20),
-                child: SelectableText(
-                    p['knowledge'] == '' ? '暂无项目资料' : p['knowledge'])),
-            ListView(children: [
-              for (final t in tasks)
-                if (t['versions'].isNotEmpty) taskRow(p, t)
-            ])
-          ]))
-        ]));
-  }
+  Widget _projectDetail(WorkData p) => WorkProjectWorkspace(
+        project: p,
+        node: node,
+        catalog: node.catalog,
+        store: widget.store,
+        person: person,
+        role: role,
+        due: due,
+        blocked: blocked,
+        saving: saving,
+        onBack: () => setState(() {
+          projectId = null;
+          taskId = null;
+          section = 0;
+        }),
+        onOpenTask: (id) => setState(() => taskId = id),
+        onInvite: () async {
+          final id = await ask('输入成员公开编号');
+          if (id != null) await act('invite', p, extra: {'member': id});
+        },
+        onRefresh: () async {
+          await node.refresh();
+          host.bump();
+        },
+        onAsk: ask,
+        onShowDocument: widget.onShowDocument,
+      );
 
   @override
   Widget build(BuildContext context) {
-    final ps = node.projects;
-    final p =
-        ps.where((x) => x['id'] == projectId).firstOrNull ?? ps.firstOrNull;
-    final t = (p?['tasks'] as List?)
-        ?.cast<WorkData>()
-        .where((x) => x['id'] == taskId)
-        .firstOrNull;
-    final filters = widget.projects
-        ? ['全部', '我负责', '我参与']
-        : ['全部', '待处理', '执行中', '待确认', '已完成'];
-    final rows = [
-      for (final x in ps)
-        for (final a in (x['tasks'] as List).cast<WorkData>())
-          if (a['assignee'] == node.me ||
-              (x['owner'] == node.me && a['status'] == 'review'))
-            (x, a)
-    ];
-    int priority(WorkData a) => [
-          'review',
-          'help',
-          'failed',
-          'pending',
-          'paused',
-          'running',
-          'queued',
-          'done'
-        ].indexOf(a['status']);
-    rows.sort((a, b) => priority(a.$2).compareTo(priority(b.$2)));
-    return Column(children: [
-      ListTile(
-          title: Text(widget.projects ? '我的项目' : '我的任务'),
-          subtitle: Text(node.error ?? '节点在线 · 在项目 Agent 页授权本机接单', maxLines: 2),
-          trailing: Wrap(children: [
-            TextButton(
-                onPressed: node.me.isEmpty
-                    ? null
-                    : () async {
-                        await Clipboard.setData(ClipboardData(text: node.me));
-                      },
-                child: const Text('复制成员编号')),
-            IconButton(onPressed: node.tick, icon: const Icon(Icons.refresh)),
-            IconButton(
-                onPressed: () => Navigator.pop(context),
-                icon: const Icon(Icons.close))
-          ])),
-      const Divider(height: 1),
-      Expanded(child: LayoutBuilder(builder: (context, box) {
-        final narrow = box.maxWidth < 660;
-        final list = ListView(children: [
-          Padding(
-              padding: const EdgeInsets.all(12),
-              child: Wrap(spacing: 6, children: [
-                for (final f in filters)
-                  ChoiceChip(
-                      label: Text(f),
-                      selected: filter == f,
-                      onSelected: (_) => setState(() => filter = f))
-              ])),
-          if (widget.projects)
-            for (final x in ps) ...[
-              if (filter == '全部' ||
-                  (filter == '我负责') == (x['owner'] == node.me))
-                ListTile(
-                    selected: p == x,
-                    title: Text(x['title']),
-                    subtitle: Text('任务 ${x['tasks'].length}'),
-                    onTap: () => setState(() {
-                          projectId = x['id'];
-                          taskId = null;
-                        }))
-            ],
-          if (!widget.projects)
-            for (final r in rows)
-              if (filter == '全部' ||
-                  filter == stages[r.$2['status']] ||
-                  (filter == '待处理' &&
-                      ['help', 'failed', 'paused', 'queued']
-                          .contains(r.$2['status'])))
-                taskRow(r.$1, r.$2),
-          if (ps.isEmpty)
-            const Padding(
-                padding: EdgeInsets.all(16),
-                child: Text('复制成员编号，由云端项目负责人添加成员并派发任务。'))
-        ]);
-        final body = t != null && p != null
-            ? detail(p, t)
-            : p != null
-                ? overview(p)
-                : const Center(child: Text('尚未加入项目'));
-        if (narrow) {
-          return projectId == null
-              ? list
-              : Column(children: [
-                  TextButton(
-                      onPressed: () => setState(() {
-                            projectId = null;
-                            taskId = null;
-                          }),
-                      child: const Text('返回列表')),
-                  Expanded(child: body)
-                ]);
+    return ListenableBuilder(
+      listenable: host,
+      builder: (context, _) {
+        final ps = node.projects;
+        final p = ps.where((x) => x['id'] == projectId).firstOrNull;
+        final t = (p?['tasks'] as List?)
+            ?.cast<WorkData>()
+            .where((x) => x['id'] == taskId)
+            .firstOrNull;
+
+        if (widget.projects) {
+          if (p == null) {
+            return WorkProjectsHome(
+              node: node,
+              onOpen: (id) => setState(() {
+                projectId = id;
+                taskId = null;
+                section = 0;
+              }),
+              onCreated: (id) => setState(() {
+                projectId = id;
+                taskId = null;
+                section = 0;
+              }),
+              onRefresh: _refresh,
+              onArchive: (id) async {
+                await node.archiveProject(id);
+                host.bump();
+                if (projectId == id) {
+                  setState(() {
+                    projectId = null;
+                    taskId = null;
+                  });
+                }
+              },
+            );
+          }
+          if (t != null) return _taskDetail(p, t);
+          return _projectDetail(p);
         }
-        return Row(children: [
-          SizedBox(width: 278, child: list),
-          const VerticalDivider(width: 1),
-          Expanded(child: body)
+
+        final filters = const ['全部', '待处理', '执行中', '待确认', '已完成'];
+        final rows = <(WorkData, WorkData)>[
+          for (final x in ps)
+            for (final a in (x['tasks'] as List).cast<WorkData>())
+              if (a['assignee'] == node.me ||
+                  (x['owner'] == node.me && a['status'] == 'review'))
+                (x, a)
+        ];
+        int priority(WorkData a) => [
+              'review',
+              'help',
+              'failed',
+              'pending',
+              'paused',
+              'running',
+              'queued',
+              'done'
+            ].indexOf(a['status']);
+        rows.sort((a, b) => priority(a.$2).compareTo(priority(b.$2)));
+        final filteredTasks = [
+          for (final r in rows)
+            if (filter == '全部' ||
+                filter == stages[r.$2['status']] ||
+                (filter == '待处理' &&
+                    ['help', 'failed', 'paused', 'queued']
+                        .contains(r.$2['status'])))
+              r
+        ];
+
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          _BoardHeader(
+            title: '我的任务',
+            subtitle: node.error ??
+                (node.me.isEmpty
+                    ? '连接任务平台…'
+                    : '节点在线 · 在项目中授权本机接单'),
+            offline: node.error != null,
+            me: node.me,
+            onRefresh: _refresh,
+          ),
+          const Divider(height: 1, color: AppTheme.line),
+          Expanded(
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              SizedBox(
+                width: 280,
+                child: _SideList(
+                  filters: filters,
+                  filter: filter,
+                  onFilter: (f) => setState(() => filter = f),
+                  empty: ps.isEmpty
+                      ? '复制成员编号，由云端项目负责人添加成员并派发任务。'
+                      : null,
+                  children: [
+                    for (final r in filteredTasks)
+                      _SideItem(
+                        selected: taskId == r.$2['id'],
+                        title: r.$2['title'] as String,
+                        subtitle:
+                            '${r.$1['title']} · ${blocked(r.$1, r.$2) ? '等待前置' : stages[r.$2['status']]} · ${due(r.$2)}',
+                        trailing: _StatusPill(r.$2['status'] as String),
+                        onTap: () => setState(() {
+                          projectId = r.$1['id'];
+                          taskId = r.$2['id'];
+                        }),
+                      ),
+                  ],
+                ),
+              ),
+              const VerticalDivider(width: 1, color: AppTheme.line),
+              Expanded(
+                child: t != null && p != null
+                    ? _taskDetail(p, t)
+                    : const Center(
+                        child: Text('选择左侧任务处理', style: AppTheme.subhead),
+                      ),
+              ),
+            ]),
+          ),
         ]);
-      }))
-    ]);
+      },
+    );
+  }
+}
+
+class _BoardHeader extends StatelessWidget {
+  const _BoardHeader({
+    required this.title,
+    required this.subtitle,
+    required this.offline,
+    required this.me,
+    required this.onRefresh,
+  });
+
+  final String title;
+  final String subtitle;
+  final bool offline;
+  final String me;
+  final Future<void> Function() onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 14, 12, 14),
+      child: Row(children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: AppTheme.title3),
+              const SizedBox(height: 4),
+              Row(children: [
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: offline ? AppTheme.danger : AppTheme.ok,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                    child: Text(subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTheme.footnote)),
+              ]),
+            ],
+          ),
+        ),
+        if (me.isNotEmpty)
+          TextButton(
+            onPressed: () => Clipboard.setData(ClipboardData(text: me)),
+            child: const Text('复制成员编号'),
+          ),
+        IconButton(
+          tooltip: '刷新',
+          onPressed: onRefresh,
+          icon: const Icon(Icons.refresh, size: 20),
+        ),
+      ]),
+    );
+  }
+}
+
+class _SideList extends StatelessWidget {
+  const _SideList({
+    required this.filters,
+    required this.filter,
+    required this.onFilter,
+    required this.children,
+    this.empty,
+  });
+
+  final List<String> filters;
+  final String filter;
+  final ValueChanged<String> onFilter;
+  final List<Widget> children;
+  final String? empty;
+
+  @override
+  Widget build(BuildContext context) {
+    return ColoredBox(
+      color: AppTheme.surfaceSubtle,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+          child: Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final f in filters)
+                FilterChip(
+                  label: Text(f, style: const TextStyle(fontSize: 12)),
+                  selected: filter == f,
+                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  selectedColor: AppTheme.accentSoft,
+                  checkmarkColor: AppTheme.accent,
+                  side: BorderSide(
+                      color: filter == f ? AppTheme.accentBorder : AppTheme.line),
+                  onSelected: (_) => onFilter(f),
+                ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: children.isEmpty
+              ? Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(empty ?? '暂无内容', style: AppTheme.subhead),
+                )
+              : ListView(
+                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+                  children: children,
+                ),
+        ),
+      ]),
+    );
+  }
+}
+
+class _SideItem extends StatelessWidget {
+  const _SideItem({
+    required this.selected,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+    this.trailing,
+  });
+
+  final bool selected;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Material(
+        color: selected ? AppTheme.accentSoft : AppTheme.surface,
+        borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+              border: Border.all(
+                  color: selected ? AppTheme.accentBorder : AppTheme.line),
+            ),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTheme.headline),
+                    const SizedBox(height: 4),
+                    Text(subtitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTheme.footnote),
+                  ],
+                ),
+              ),
+              if (trailing != null) ...[const SizedBox(width: 8), trailing!],
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StatusPill extends StatelessWidget {
+  const _StatusPill(this.status);
+  final String status;
+
+  @override
+  Widget build(BuildContext context) {
+    final (bg, fg, border) = switch (status) {
+      'done' => (AppTheme.okSoft, AppTheme.ok, AppTheme.okBorder),
+      'review' => (AppTheme.warnSoft, AppTheme.warn, AppTheme.warnBorder),
+      'help' || 'failed' =>
+        (AppTheme.dangerSoft, AppTheme.danger, AppTheme.dangerBorder),
+      'running' || 'queued' =>
+        (AppTheme.accentSoft, AppTheme.accent, AppTheme.accentBorder),
+      _ => (AppTheme.fill, AppTheme.inkMuted, AppTheme.line),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: border),
+      ),
+      child: Text(stages[status] ?? status,
+          style: TextStyle(
+              fontSize: 11, fontWeight: FontWeight.w600, color: fg)),
+    );
+  }
+}
+
+class _MetaChip extends StatelessWidget {
+  const _MetaChip(this.label, this.bg, this.fg);
+  final String label;
+  final Color bg;
+  final Color fg;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(label,
+          style: TextStyle(
+              fontSize: 12, fontWeight: FontWeight.w600, color: fg)),
+    );
+  }
+}
+
+class _TaskDetail extends StatelessWidget {
+  const _TaskDetail({
+    required this.project,
+    required this.task,
+    required this.person,
+    required this.role,
+    required this.due,
+    required this.blocked,
+    required this.saving,
+    required this.onAct,
+    this.onBack,
+  });
+
+  final WorkData project;
+  final WorkData task;
+  final String Function(String) person;
+  final String Function(String) role;
+  final String due;
+  final bool blocked;
+  final bool saving;
+  final VoidCallback? onBack;
+  final Future<void> Function(String op, {bool input}) onAct;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = task['status'] as String;
+    final owner = project['owner'] == WorkScope.of(context).node.me;
+    final worker = task['assignee'] == WorkScope.of(context).node.me;
+    final versions = (task['versions'] as List).asMap().entries.toList().reversed;
+    final events = (task['events'] as List).reversed;
+
+    Widget action(String op, String name, {bool input = false, bool filled = false}) {
+      final child = Text(name);
+      return filled
+          ? FilledButton(
+              onPressed: saving ? null : () => onAct(op, input: input),
+              child: child)
+          : OutlinedButton(
+              onPressed: saving ? null : () => onAct(op, input: input),
+              child: child);
+    }
+
+    return ListView(
+      key: ValueKey(task['id']),
+      padding: const EdgeInsets.fromLTRB(28, 20, 28, 40),
+      children: [
+        if (onBack != null)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: onBack,
+              icon: const Icon(Icons.arrow_back, size: 16),
+              label: Text(project['title'] as String),
+            ),
+          ),
+        const SizedBox(height: 4),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(
+              child: Text(task['title'] as String, style: AppTheme.title2)),
+          _StatusPill(s),
+        ]),
+        if (blocked) ...[
+          const SizedBox(height: 8),
+          Text('等待前置任务验收通过后可继续', style: AppTheme.footnote),
+        ],
+        const SizedBox(height: 14),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          _MetaChip(person(task['assignee'] as String), AppTheme.fill, AppTheme.inkMuted),
+          _MetaChip(role(task['agent'] as String), AppTheme.fill, AppTheme.inkMuted),
+          _MetaChip('截止 $due', AppTheme.fill, AppTheme.inkMuted),
+          if (task['device'] != null)
+            _MetaChip('节点 ${person(task['device'] as String)}', AppTheme.fill,
+                AppTheme.inkMuted),
+        ]),
+        const SizedBox(height: 24),
+        Text('验收标准', style: AppTheme.caption),
+        const SizedBox(height: 8),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: AppTheme.surfaceSubtle,
+            borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+            border: Border.all(color: AppTheme.line),
+          ),
+          child: SelectableText(task['criteria'] as String, style: AppTheme.body),
+        ),
+        const SizedBox(height: 20),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          action('message', '补充要求', input: true),
+          if (owner && s == 'review') ...[
+            action('accept', '验收通过', filled: true),
+            action('return', '退回并说明', input: true),
+          ],
+          if (worker && s == 'pending' && task['mode'] == 'manual')
+            action('submit', '提交成果', input: true, filled: true),
+          if ((owner || worker) &&
+              task['mode'] != 'manual' &&
+              ['pending', 'help', 'paused', 'failed'].contains(s))
+            action('start', '开始执行', filled: true),
+          if ((owner || worker) && ['queued', 'running'].contains(s))
+            action('pause', '暂停'),
+        ]),
+        if (versions.isNotEmpty) ...[
+          const SizedBox(height: 28),
+          Text('成果版本', style: AppTheme.caption),
+          const SizedBox(height: 8),
+          for (final v in versions)
+            ExpansionTile(
+              key: ValueKey(v.key),
+              initiallyExpanded: v.key == (task['versions'] as List).length - 1,
+              tilePadding: EdgeInsets.zero,
+              title: Text('成果 v${v.key + 1}', style: AppTheme.headline),
+              children: [
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(14),
+                  margin: const EdgeInsets.only(bottom: 8),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: AppTheme.line),
+                    borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                  ),
+                  child: MarkdownBody(
+                      data: v.value['text'] as String, selectable: true),
+                ),
+              ],
+            ),
+        ],
+        const SizedBox(height: 28),
+        Text('执行记录', style: AppTheme.caption),
+        const SizedBox(height: 8),
+        for (final e in events)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Container(
+                width: 6,
+                height: 6,
+                margin: const EdgeInsets.only(top: 6),
+                decoration: const BoxDecoration(
+                    color: AppTheme.inkSubtle, shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      (e['text'] as String).isEmpty
+                          ? e['action'] as String
+                          : e['text'] as String,
+                      style: AppTheme.callout,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${DateTime.fromMillisecondsSinceEpoch(e['at'] as int).toString().substring(0, 16)} · ${person(e['actor'] as String)}',
+                      style: AppTheme.footnote,
+                    ),
+                  ],
+                ),
+              ),
+            ]),
+          ),
+      ],
+    );
   }
 }

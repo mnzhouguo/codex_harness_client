@@ -17,6 +17,9 @@ Thumbs.db
 Desktop.ini
 .DS_Store
 
+# 安装包产物
+dist/
+
 # Local Codex / NAR runtime state (keep README + config.toml)
 runtime/_as_*.txt
 runtime/codex-home/.sandbox/

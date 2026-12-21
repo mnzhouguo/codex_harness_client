@@ -24,6 +24,7 @@ class TimelineItem {
     this.running = false,
     this.elapsedSeconds,
     this.feedback = 0,
+    this.phase,
     List<DocumentEdit>? edits,
   }) : _edits = edits;
   List<DocumentEdit>? _edits;
@@ -38,6 +39,8 @@ class TimelineItem {
   List<String> paths;
   bool running;
   int? elapsedSeconds;
+  /// Codex `agentMessage.phase`：`commentary` / `partial_answer` / `final_answer`。
+  String? phase;
 
   void recordCompletion() {
     final elapsed = DateTime.now().difference(createdAt);
@@ -66,6 +69,7 @@ class TimelineItem {
         'paths': paths,
         'running': running,
         if (elapsedSeconds != null) 'elapsedSeconds': elapsedSeconds,
+        if (phase != null) 'phase': phase,
         if (feedback != 0) 'feedback': feedback,
         if (edits.isNotEmpty) 'edits': edits.map((e) => e.toJson()).toList(),
         if (edits.any((e) => e.baseline != null))
@@ -98,6 +102,7 @@ class TimelineItem {
       edits: (json['edits'] as List?)?.map((e) => DocumentEdit.fromJson(e, json['editBaseline'] as String?)).toList(),
       running: json['running'] as bool? ?? false,
       elapsedSeconds: json['elapsedSeconds'] as int?,
+      phase: json['phase'] as String?,
       createdAt: DateTime.parse(json['createdAt'] as String),
     );
   }

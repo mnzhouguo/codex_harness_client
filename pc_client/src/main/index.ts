@@ -1,0 +1,45 @@
+import { app, BrowserWindow } from 'electron'
+import { AppStore } from './app_store'
+import { registerIpc } from './ipc'
+import { createMainWindow } from './window'
+import { IpcChannels } from '../shared/ipc'
+
+const store = new AppStore({ storeRoot: process.env.PC_CLIENT_STORE_ROOT })
+let mainWindow: BrowserWindow | null = null
+
+app.setAppUserModelId('com.enterprise.aispace')
+
+const gotLock = app.requestSingleInstanceLock()
+if (!gotLock) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    if (!mainWindow) return
+    if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.show()
+    mainWindow.focus()
+  })
+
+  app.whenReady().then(() => {
+    try {
+      store.load()
+    } catch {
+      store.load()
+    }
+    void store.refreshWork()
+    if (store.autoStartRuntime && store.workDirectory.trim()) void store.startRuntime()
+    mainWindow = createMainWindow()
+    registerIpc(store, () => mainWindow)
+    store.onChanged = () => {
+      mainWindow?.webContents.send(IpcChannels.stateSync, store.snapshot())
+    }
+    mainWindow.on('closed', () => {
+      void store.clearThreads()
+      mainWindow = null
+    })
+  })
+}
+
+app.on('window-all-closed', () => {
+  void store.clearThreads().finally(() => app.quit())
+})

@@ -17,7 +17,6 @@ abstract class AgentThreadSession {
     String? model,
     required String userText,
     required List<TimelineItem> messages,
-    required TimelineItem assistant,
     Map<String, Map<String, dynamic>>? additionalContext,
     void Function()? onChanged,
   });
@@ -73,7 +72,6 @@ class ThreadTurnCoordinator {
     required String cwd,
     required String userText,
     required List<TimelineItem> messages,
-    required TimelineItem assistant,
     List<String> runtimeWorkspaceRoots = const [],
     String? model,
     String? modelProvider,
@@ -89,13 +87,14 @@ class ThreadTurnCoordinator {
       modelProvider: modelProvider,
     );
 
+    final startedAt = messages.length;
+
     Future<void> once(String id) {
       return session.runTurn(
         threadId: id,
         model: model,
         userText: userText,
         messages: messages,
-        assistant: assistant,
         additionalContext: additionalContext,
         onChanged: onChanged,
       );
@@ -105,6 +104,9 @@ class ThreadTurnCoordinator {
       await once(threadId);
     } catch (e) {
       if (!isMissingThreadError(e)) rethrow;
+      if (messages.length > startedAt) {
+        messages.removeRange(startedAt, messages.length);
+      }
       threadId = await ensureThreadId(
         session: session,
         conv: conv,
@@ -114,8 +116,6 @@ class ThreadTurnCoordinator {
         modelProvider: modelProvider,
         forceNew: true,
       );
-      assistant.text = '';
-      assistant.running = true;
       onChanged?.call();
       await once(threadId);
     }

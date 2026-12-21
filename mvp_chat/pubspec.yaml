@@ -16,8 +16,11 @@ dependencies:
   path: ^1.9.0
   # Windows WebView2 承载离线 Vditor 所见即所得 Markdown
   toml: ^0.18.0
+  web_socket_channel: ^3.0.3
   webview_windows: 0.4.0
   win32: ^6.4.0
+  # Windows 麦克风采集 → 豆包流式 ASR（头脑风暴）
+  record: ^6.0.0
 
 dev_dependencies:
   flutter_test:
@@ -33,6 +36,8 @@ flutter:
   assets:
     - assets/icons/LICENSE.txt
     - assets/prompts/assistant.txt
+    - assets/prompts/protocol.txt
+    - assets/prompts/brainstorm-minutes/SKILL.md
     - assets/md_wysiwyg/
     - assets/md_wysiwyg/dist/
     - assets/md_wysiwyg/dist/css/
