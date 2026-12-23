@@ -42,6 +42,8 @@ if (!gotLock) {
   })
 }
 
-app.on('window-all-closed', () => {
+app.on('window-all-closed', () => app.quit())
+app.once('before-quit', (event) => {
+  event.preventDefault()
   void store.dispose().finally(() => app.quit())
 })

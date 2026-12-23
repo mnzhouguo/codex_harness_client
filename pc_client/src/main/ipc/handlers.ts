@@ -61,7 +61,9 @@ export function registerHandlers(store: AppStore, handle: (channel: IpcChannel, 
   handle(IpcChannels.fileRead, (id, path, encoding) => {
     const chat = chats.requireActive(id)
     if (typeof path !== 'string') throw new Error('参数无效')
-    return encoding === 'base64' ? workspace.readWorkspaceFileBase64(chat, path) : workspace.readWorkspaceFile(chat, path)
+    return encoding === 'base64'
+      ? workspace.readWorkspaceFileBase64(chat, path)
+      : workspace.readWorkspaceFile(chat, path)
   })
   handle(IpcChannels.fileOpen, (id, path) => {
     const chat = chats.requireActive(id)

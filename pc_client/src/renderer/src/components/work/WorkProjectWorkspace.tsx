@@ -83,7 +83,17 @@ export function WorkProjectWorkspace() {
         </button>
       </div>
     )
-  const { title, goal, owner, events: feed = [], tasks = [], assets = [], members = [], connectors = [], experts = [] } = project
+  const {
+    title,
+    goal,
+    owner,
+    events: feed = [],
+    tasks = [],
+    assets = [],
+    members = [],
+    connectors = [],
+    experts = [],
+  } = project
   const plans = projectPlans(project)
   const manage = project.phase !== 'archived' && (project.canManage ?? owner === work.me)
   const canChat = project.phase !== 'archived'
@@ -196,9 +206,7 @@ export function WorkProjectWorkspace() {
                   <div>
                     <strong>{person(item.actor)}</strong>
                     <time>{projectDate(item.created)}</time>
-                    <p>
-                      {events[item.op] || '更新项目'}
-                    </p>
+                    <p>{events[item.op] || '更新项目'}</p>
                     {(item.detail?.report || item.detail?.reason) && (
                       <p>{item.detail.report || item.detail.reason}</p>
                     )}

@@ -10,7 +10,10 @@ writeFileSync(join(root, 'mvp_chat_state_v2.json'), JSON.stringify({ cloudBaseUr
 process.env.PC_CLIENT_STORE_ROOT = root
 process.env.PC_CLIENT_PORT = '5185'
 const server = await createServer()
-server.httpServer.once('close', team.close)
+process.once('SIGINT', () => {
+  team.close()
+  void server.close()
+})
 await server.listen()
 server.printUrls()
 console.log('本机测试账号 tester，密码 local-test')

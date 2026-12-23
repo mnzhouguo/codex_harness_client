@@ -84,6 +84,7 @@ function browserDev(): Plugin {
     },
     async closeBundle() {
       for (const client of clients) client.end()
+      clients.clear()
       await store?.dispose()
     },
   }

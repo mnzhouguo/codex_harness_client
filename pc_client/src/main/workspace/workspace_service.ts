@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { basename, isAbsolute, join } from 'node:path'
 import { FileOpenResolver } from '../../core/file_citation'
 import { isBinaryPreview, previewKind } from '../../shared/filePreviewKind'

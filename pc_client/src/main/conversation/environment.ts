@@ -13,25 +13,29 @@ export function restoreConversation(
   workspaceId: number,
   origin: string,
 ): Conversation {
-  const {
-    cwd,
-    expertRole,
-    expertEmployeeId,
-    expertNickname,
-    expertSystemPrompt,
-    expertSkillRoots,
-    ...chat
-  } = record
+  const { cwd, expertRole, expertEmployeeId, expertNickname, expertSystemPrompt, expertSkillRoots, ...chat } =
+    record
   const env = chat.environment
   const project = env?.project
   // 历史项目快照只恢复云端引用，不能重新激活已撤销的本地执行配置。
   if (project) {
-    const { projectId, projectTitle, taskId, taskTitle, expertIds, skillIds, connectorIds } = project
+    const {
+      projectId,
+      projectTitle,
+      taskId,
+      taskTitle,
+      expertIds = [],
+      skillIds = [],
+      connectorIds = [],
+    } = project
+    const selected = env.expertEmployeeId && expertIds.includes(env.expertEmployeeId)
     chat.environment = {
-      cwd: env.cwd, model: env.model, providerId: env.providerId,
-      knowledgeBaseLabel: '', expertSkillRoots: [],
-      expertEmployeeId: env.expertEmployeeId,
-      expertRole: env.expertRole,
+      cwd: env.cwd,
+      model: env.model,
+      providerId: env.providerId,
+      knowledgeBaseLabel: '',
+      expertSkillRoots: [],
+      expertEmployeeId: selected ? env.expertEmployeeId : undefined,
       project: { projectId, projectTitle, taskId, taskTitle, expertIds, skillIds, connectorIds },
     }
   }

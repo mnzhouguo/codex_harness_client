@@ -13,6 +13,7 @@ export class AppServerSession {
   onChanged?: () => void
   private threadId = ''
   private activeTurnId = ''
+  private turnStarted = false
   private stopRequested = false
   private messages: TimelineItem[] = []
   private cards = new Map<string, TimelineItem>()
@@ -102,7 +103,6 @@ export class AppServerSession {
         if (!turn?.id) throw new Error('turn/start 未返回 turn.id')
         this.activeTurnId = turn.id
         for (const event of this.early.splice(0)) this.onInbound(event)
-        if (this.stopRequested && this.turnDone) return this.interruptTurn()
       }).catch(error => {
         if (pending === this.turnDone) this.finishTurn(error)
       })
@@ -117,11 +117,19 @@ export class AppServerSession {
   }
 
   async interruptTurn(): Promise<void> {
-    if (!this.turnDone) return
+    if (!this.turnDone || this.stopRequested) return
     this.stopRequested = true
     this.cancelApprovals()
-    if (!this.activeTurnId) return
-    await this.rpc.request('turn/interrupt', { threadId: this.threadId, turnId: this.activeTurnId })
+    if (this.turnStarted) await this.sendInterrupt()
+  }
+
+  private async sendInterrupt() {
+    const pending = this.turnDone
+    try {
+      await this.rpc.request('turn/interrupt', { threadId: this.threadId, turnId: this.activeTurnId })
+    } catch (error) {
+      if (this.turnDone === pending) this.finishTurn(error instanceof Error ? error : new Error(String(error)))
+    }
   }
 
   submitPromptAnswer(requestId: string, result: Record<string, unknown>): void {
@@ -158,6 +166,12 @@ export class AppServerSession {
     }
     if (!this.activeTurnId) {
       this.early.push(event)
+      return
+    }
+    if (method === 'turn/started') {
+      if (this.turnStarted) return
+      this.turnStarted = true
+      if (this.stopRequested) void this.sendInterrupt()
       return
     }
     if (event.type === 'request') {
@@ -215,6 +229,7 @@ export class AppServerSession {
     if (!pending) return
     this.turnDone = undefined
     this.activeTurnId = ''
+    this.turnStarted = false
     this.stopRequested = false
     this.early = []
     this.cancelApprovals()

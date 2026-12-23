@@ -83,12 +83,20 @@ describe('AppServerSession', () => {
     await expect(closed).rejects.toThrow('closed')
   })
 
-  it('retains stop before turn/start response and interrupts only that turn', async () => {
+  it.each([true, false])('waits for both the turn ID and turn/started before interrupt (early event=%s)', async early => {
     const h = harness()
     const response = h.start()
+    const started = { method: 'turn/started', params: { threadId: 'A', turn: { id: 't' } } }
     await h.session.interruptTurn()
-    h.push(h.reply)
+    h.push(early ? started : h.reply)
     await Promise.resolve()
+    h.push({ ...started, params: { threadId: 'A', turn: { id: 'old' } } })
+    expect(h.writes).toHaveLength(1)
+    h.push(early ? h.reply : started)
+    await Promise.resolve()
+    h.push(started)
+    await h.session.interruptTurn()
+    expect(h.writes).toHaveLength(2)
     expect(h.writes[1]).toMatchObject({ method: 'turn/interrupt', params: { threadId: 'A', turnId: 't' } })
     h.push({ id: 2, result: {} }, h.done('A', 't', 'interrupted'))
     await expect(response).resolves.toBe('interrupted')

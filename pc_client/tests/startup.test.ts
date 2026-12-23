@@ -1,17 +1,81 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { AppStore } from '../src/main/app_store'
+import { createTimelineItem } from '../src/shared/models/message'
+import { startTestTeam } from './live/support/team'
+
+const safeStorage = {
+  encryptString: (value: string) => Buffer.from(value),
+  decryptString: (value: Buffer) => value.toString(),
+}
+
+it('preserves unreadable state when closing the startup error window', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'startup-'))
+  const file = join(root, 'mvp_chat_state_v2.json')
+  try {
+    writeFileSync(file, '{"conversations":[')
+    const store = new AppStore({ storeRoot: root })
+    expect(() => store.load()).toThrow()
+    await store.dispose()
+    expect(readFileSync(file, 'utf8')).toBe('{"conversations":[')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+it('creates an ordinary project and restores its messages without old execution permissions', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'project-'))
+  const team = await startTestTeam()
+  const options = { storeRoot: root, safeStorage }
+  let store = new AppStore(options)
+  try {
+    const file = join(root, 'mvp_chat_state_v2.json')
+    writeFileSync(file, JSON.stringify({ cloudBaseUrl: team.base, workDirectory: root }))
+    store.load()
+    await store.requestWork({ op: 'login', name: 'tester', password: 'local-test' })
+    await expect(store.requestWork({ op: 'create', title: ' ', goal: '目标' })).rejects.toThrow('名称')
+    await expect(store.requestWork({ op: 'unknown' })).rejects.toThrow('不支持')
+    await store.requestWork({ op: 'create', title: ' 周报 ', goal: ' 汇总进展 ', extra: true })
+    const project = store.snapshot().work.projects![0]
+    expect(project).toMatchObject({ title: '周报', goal: '汇总进展', phase: 'draft' })
+    const chat = store.chats.createConversation(project.id)
+    expect(chat.environment.cwd).toBe('')
+    chat.messages.push(createTimelineItem({ id: 'm', kind: 'userText', text: '项目进度' }))
+    chat.threadId = 'old-thread'
+    Object.assign(chat.environment, {
+      cwd: root,
+      expertEmployeeId: 'revoked',
+      expertRole: 'obsolete',
+      expertSystemPrompt: 'obsolete',
+      expertSkillRoots: ['obsolete'],
+    })
+    Object.assign(chat.environment.project!, { localConfig: 'obsolete' })
+    store.persist()
+    await store.dispose()
+    store = new AppStore(options)
+    store.load()
+    await store.projects.refresh()
+    const restored = store.chats.requireActive(chat.id)
+    expect(restored).toMatchObject({
+      threadId: null,
+      messages: [{ text: '项目进度' }],
+      environment: { cwd: root, expertSkillRoots: [], project: { projectId: project.id } },
+    })
+    expect(restored.environment.expertEmployeeId).toBeUndefined()
+    expect(JSON.stringify(restored)).not.toContain('obsolete')
+  } finally {
+    await store.dispose()
+    team.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
 
 it('requires a verified employee session and allows re-login after expiry', async () => {
   const root = mkdtempSync(join(tmpdir(), 'login-'))
   const network = vi.spyOn(globalThis, 'fetch')
   try {
-    const safeStorage = {
-      encryptString: (value: string) => Buffer.from(value),
-      decryptString: (value: Buffer) => value.toString(),
-    }
     const restart = () => {
       const app = new AppStore({ storeRoot: root, safeStorage })
       app.load()

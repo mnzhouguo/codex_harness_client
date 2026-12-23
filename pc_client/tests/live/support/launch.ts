@@ -1,11 +1,12 @@
-import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
+import { _electron as electron, type Page } from '@playwright/test'
+import { once } from 'node:events'
 import { startTestTeam } from './team'
 import { mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { loadLiveEnv, prepareStore, tempCwd } from './codex_test_env'
 
 export type LiveApp = {
-  app: ElectronApplication
+  close: () => Promise<void>
   page: Page
   cwd: string
   storeRoot: string
@@ -34,47 +35,61 @@ export async function launchLiveApp(opts: {
     team.close()
     rmSync(join(storeRoot, 'mvp_chat_state_v2.json'), { force: true })
   }
-  const app = await electron.launch({
-    args: ['.'],
-    cwd: join(__dirname, '../../..'),
-    env: {
-      ...process.env,
-      PC_CLIENT_STORE_ROOT: storeRoot,
-      CODEX_WIRE_LOG: wireLog,
-    },
-  }).catch(error => {
+  const app = await electron
+    .launch({
+      args: ['.'],
+      cwd: join(__dirname, '../../..'),
+      env: {
+        ...process.env,
+        PC_CLIENT_STORE_ROOT: storeRoot,
+        CODEX_WIRE_LOG: wireLog,
+      },
+    })
+    .catch((error) => {
+      cleanup()
+      throw error
+    })
+  const child = app.process()
+  const exited = once(child, 'exit').then(([code]) => {
+    // Windows 下子进程可能继承管道。Electron 退出后释放管道，让 Playwright 收到 close。
+    for (const pipe of child.stdio) pipe?.destroy()
     cleanup()
-    throw error
+    return code
   })
-  app.once('close', cleanup)
+  async function close() {
+    const win = app.windows()[0]
+    if (win)
+      await win.evaluate(() => {
+        void window.api.close()
+      })
+    else if (child.exitCode === null) await app.close()
+    const code = await exited
+    if (code !== 0) throw Error('Electron 异常退出，退出码 ' + code)
+  }
   try {
-  const page = await app.firstWindow()
-  await page.setViewportSize({ width: 1280, height: 720 })
-  page.setDefaultTimeout(15000)
-  await page.getByRole('button', { name: '登录' }).click()
-  const dialog = page.getByRole('dialog')
-  await dialog.getByLabel('用户名').fill('tester')
-  await dialog.getByLabel('密码', { exact: true }).fill('local-test')
-  await dialog.getByRole('button', { name: '登录' }).click()
-  await page.getByLabel('对话消息').waitFor()
-  return { app, page, cwd, storeRoot, wireLog }
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1280, height: 720 })
+    page.setDefaultTimeout(15000)
+    await page.getByRole('button', { name: '登录', exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('用户名').fill('tester')
+    await dialog.getByLabel('密码', { exact: true }).fill('local-test')
+    await dialog.getByRole('button', { name: '登录', exact: true }).click()
+    await page.getByLabel('对话消息').waitFor()
+    return { close, page, cwd, storeRoot, wireLog }
   } catch (error) {
-    await app.close()
+    await close()
     throw error
   }
 }
 
 export async function sendTask(page: Page, text: string): Promise<void> {
-  const box = page.locator('textarea').first()
+  const box = page.getByLabel('对话消息')
   await box.fill(text)
-  await box.press('Enter')
+  await box.press('Enter', { timeout: 60000 })
+  await page.locator('.working').waitFor({ timeout: 60000 })
 }
 
 export async function waitTurnDone(page: Page): Promise<void> {
-  await page.getByText('正在工作').waitFor({ timeout: 60000 }).catch(() => undefined)
-  await page.waitForFunction(() => {
-    const working = [...document.querySelectorAll('.working')].some((n) => n.textContent?.includes('正在工作'))
-    return !working
-  }, undefined, { timeout: 240000 })
-  await page.waitForTimeout(800)
+  await page.locator('.working').waitFor({ state: 'hidden', timeout: 240000 })
 }

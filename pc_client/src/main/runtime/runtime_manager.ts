@@ -10,7 +10,7 @@ import { createTimelineItem } from '../../shared/models/message'
 import { AppServerSession } from './app_server_session'
 import { RuntimeSupervisor } from './runtime_supervisor'
 
-export type RuntimeSettings = { binary: string; home: string; providers: LlmProvider[]; meeting?: boolean }
+type RuntimeSettings = { binary: string; home: string; providers: LlmProvider[]; meeting?: boolean }
 type Run = RunTarget & { stopping: boolean; queued: string[] }
 
 let initializing = Promise.resolve()

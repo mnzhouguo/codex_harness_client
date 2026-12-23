@@ -26,6 +26,7 @@ export class ProjectService {
   }
 
   async attach(client: TeamClient, work: WorkSnapshot, offline = false) {
+    if (this.team) this.close()
     this.work = work
     this.team = client
     client.createAssetWorker = this.createAssetWorker

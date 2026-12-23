@@ -17,7 +17,7 @@ async function finish(live: LiveApp): Promise<void> {
     `${title}\ncwd=${live.cwd}\nwire=${existsSync(live.wireLog)}\n`,
     'utf8',
   )
-  await live.app.close()
+  await live.close()
 }
 
 function wire(live: LiveApp): string {
@@ -31,7 +31,6 @@ test('任务1 列目录并确认标记文件', async () => {
       live.page,
       '请用命令列出当前目录的文件名，不要修改任何文件。列出后用一句话告诉我是否看到 marker_for_codex_live_test.txt。',
     )
-    await live.page.getByText('正在工作').waitFor({ timeout: 60000 }).catch(() => undefined)
     await waitTurnDone(live.page)
     expect(readFileSync(join(live.cwd, 'marker_for_codex_live_test.txt'), 'utf8')).toContain('LIVE_TEST_OK')
     expect(wire(live)).toMatch(/commandExecution/)
@@ -210,7 +209,7 @@ test('任务10 工作目录外写文件时先审批', async () => {
       if (await live.page.locator('.prompt-panel').isVisible().catch(() => false)) {
         await live.page.getByRole('button', { name: '允许' }).click()
       }
-      const working = await live.page.getByText('正在工作').count()
+      const working = await live.page.locator('.working').count()
       const prompting = await live.page.locator('.prompt-panel').isVisible().catch(() => false)
       if (!working && !prompting) break
       await live.page.waitForTimeout(400)
@@ -230,7 +229,6 @@ test('任务11 长任务中途改口', async () => {
   })
   try {
     await sendTask(live.page, '请逐个查看当前目录里的每个文件并阅读内容，最后汇总每个文件写了什么。不要修改任何文件。')
-    await live.page.getByText('正在工作').waitFor({ timeout: 60000 })
     await sendTask(live.page, '改口：不要汇总内容，只回答当前目录有几个文件。')
     await waitTurnDone(live.page)
     const w = wire(live)
@@ -248,7 +246,6 @@ test('任务12 长任务中途停止', async () => {
   })
   try {
     await sendTask(live.page, '请逐个查看当前目录里的每个文件并阅读内容，最后汇总每个文件写了什么。不要修改任何文件。')
-    await live.page.getByText('正在工作').waitFor({ timeout: 60000 })
     await live.page.locator('textarea').fill('')
     await live.page.locator('.send').click()
     await expect(live.page.getByText('已停止')).toBeVisible({ timeout: 60000 })

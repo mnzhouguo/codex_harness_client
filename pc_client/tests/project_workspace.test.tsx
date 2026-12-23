@@ -36,8 +36,8 @@ const project: Project = {
   ],
 }
 
-function open(path: string, projects = [project]) {
-  useAppStore.setState({ work: { me: 'a', projects } })
+function open(path: string, projects = [project], canCreate = false) {
+  useAppStore.setState({ work: { me: 'a', account: { name: 'A', canCreate, admin: false }, projects } })
   vi.stubGlobal('api', {
     workList: vi.fn(),
     workRequest: vi.fn().mockResolvedValue({ version: 1, data: '' }),
@@ -67,6 +67,20 @@ afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
   useAppStore.setState({ work: useAppStore.getInitialState().work })
+})
+
+it('creates a project using only its name and goal and opens the draft for discussion', async () => {
+  open('/projects', [{ ...project, phase: 'draft', tasks: [], plans: [] }], true)
+  vi.mocked(window.api.workRequest).mockResolvedValueOnce({ id: project.id })
+  fireEvent.click(screen.getByRole('button', { name: '新建项目' }))
+  fireEvent.change(screen.getByLabelText('项目名称'), { target: { value: '项目周报' } })
+  fireEvent.change(screen.getByLabelText('项目目标'), { target: { value: '汇总进展' } })
+  fireEvent.click(screen.getByRole('button', { name: '创建项目' }))
+  expect(window.api.workRequest).toHaveBeenCalledWith({ op: 'create', title: '项目周报', goal: '汇总进展' })
+  const start = await screen.findByRole('button', { name: '发起项目对话' })
+  fireEvent.click(start)
+  expect(window.api.createConversation).toHaveBeenCalledWith('pc', undefined)
+  expect((await screen.findByRole('alert')).textContent).toBe('离线')
 })
 
 it('keeps project access and plan progress consistent from directory to board', () => {

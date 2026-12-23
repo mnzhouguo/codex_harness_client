@@ -51,8 +51,11 @@ export type Plan = {
   description?: string
 }
 export type WorkSnapshot = {
-  agents?: {id:string;role:string}[]
-  catalog?: {skills: Record<string,{name:string;description:string}>;connectors:Record<string,{name:string}>}
+  agents?: { id: string; role: string }[]
+  catalog?: {
+    skills: Record<string, { name: string; description: string }>
+    connectors: Record<string, { name: string }>
+  }
   account?: { name: string; avatarUrl?: string; workspaceName?: string; canCreate: boolean; admin: boolean }
   people?: {
     id: string

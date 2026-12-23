@@ -28,7 +28,7 @@ export function loadLiveEnv(): LiveEnv {
   const active =
     providers.find((p) => p && typeof p === 'object' && String((p as { id?: string }).id) === activeId) ??
     providers[0]
-  const key = String((active as { apiKey?: string } | undefined)?.apiKey ?? state.narApiKey ?? '').trim()
+  const key = String((active as { apiKey?: string } | undefined)?.apiKey ?? '').trim()
   if (!key) throw new Error('缺少 API Key，直播任务失败')
   return { binary, home, state }
 }

@@ -54,7 +54,9 @@ export function WorkProjectsHome() {
       <header className="projects-header">
         <h1>我的项目</h1>
         <span className="workspace-name" data-offline={Boolean(error)}>
-          {account?.workspaceName && account.workspaceName + ' · '}{account?.name}{error && ' · 离线'}
+          {account?.workspaceName && account.workspaceName + ' · '}
+          {account?.name}
+          {error && ' · 离线'}
         </span>
         <button
           className="project-btn"
@@ -129,7 +131,7 @@ export function WorkProjectsHome() {
                     (query.trim()
                       ? '请尝试其他项目名称。'
                       : account?.canCreate
-                        ? '点击「新建项目」填写目标和验收标准。'
+                        ? '点击「新建项目」填写项目名称和目标。'
                         : '请联系项目负责人加入项目。')}
                 </p>
               )}

@@ -12,6 +12,7 @@ export async function startTestTeam() {
     res.setHeader('Content-Type', 'application/json')
     const reply = (value: object, status = 200) => res.writeHead(status).end(JSON.stringify(value))
     if (req.method !== 'POST' || req.url !== '/api/work/team') return reply({}, 404)
+    req.setEncoding('utf8')
     let raw = ''
     for await (const chunk of req) raw += chunk
     const body = JSON.parse(raw)
@@ -24,7 +25,12 @@ export async function startTestTeam() {
     if (body.op === 'create' && Object.keys(body).sort().join() === 'goal,op,title') {
       const id = randomUUID()
       projects.push({
-        id, title: body.title, goal: body.goal, phase: 'draft', owner: me, members: [me],
+        id,
+        title: body.title,
+        goal: body.goal,
+        phase: 'draft',
+        owner: me,
+        members: [me],
         events: [{ op: 'create', actor: me, rev: 0, created: Date.now() }],
       })
       return reply({ id })

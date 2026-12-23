@@ -8,7 +8,10 @@ export class SessionService {
   private file?: LocalStore
   private cachedProjects = ''
 
-  constructor(private storage?: SessionStorage, root?: string) {
+  constructor(
+    private storage?: SessionStorage,
+    root?: string,
+  ) {
     if (storage) this.file = LocalStore.open('employee-session.enc', root)
   }
 
@@ -55,7 +58,12 @@ export class SessionService {
   rememberProjects(base: string, space: number, work: WorkSnapshot) {
     if (!this.file) return
     const projects = (work.projects ?? []).map(({ id, title, phase, owner, canManage, members }) => ({
-      id, title, phase, owner, canManage, members,
+      id,
+      title,
+      phase,
+      owner,
+      canManage,
+      members,
     }))
     const cached = JSON.stringify(projects)
     if (cached === this.cachedProjects) return

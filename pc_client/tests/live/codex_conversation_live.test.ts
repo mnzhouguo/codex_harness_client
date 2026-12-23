@@ -13,6 +13,6 @@ test('真实 Codex 能在窗口里完成一次对话', async () => {
     expect(wire).toContain('thread/start')
     expect(wire).not.toContain('developerInstructions')
   } finally {
-    await live.app.close()
+    await live.close()
   }
 })

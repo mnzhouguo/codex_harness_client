@@ -85,10 +85,6 @@
   font-size: 13px;
   font-weight: 500;
 }
-.ui-form label.inline-check {
-  display: flex;
-  align-items: center;
-}
 .ui-form input[type='checkbox'] {
   accent-color: #191919;
   width: 16px;

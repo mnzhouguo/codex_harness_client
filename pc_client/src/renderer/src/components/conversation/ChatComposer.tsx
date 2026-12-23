@@ -1,6 +1,7 @@
 import { Paperclip, Folder, Bot, Hammer, Link2, X, ShieldCheck, ChevronDown } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { activeConversation, blankDraft, useAppStore } from '../../stores/app_store'
+import { cn } from '../../lib/utils'
 import { TurnPromptPanel } from './TurnPromptPanel'
 import { ModelPicker } from './ModelPicker'
 import { Mascot } from './Mascot'
@@ -143,10 +144,10 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
   }
 
   return (
-    <div className={`composer-wrap ${expanded ? 'expanded' : ''}`}>
+    <div className={cn('composer-wrap', expanded && 'expanded')}>
       {expanded && <Mascot size={80} />}
       <div className={expanded ? 'composer-shell' : undefined}>
-        <div className={`composer ${expanded ? 'expanded' : ''}`}>
+        <div className={cn('composer', expanded && 'expanded')}>
           {status && (
             <div className="composer-context" role="status">
               {status}
@@ -352,7 +353,7 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
               )}
               <button
                 type="button"
-                className={`send ${expanded ? '' : 'compact'} ${canSend || canStop ? 'ready' : ''}`}
+                className={cn('send', !expanded && 'compact', (canSend || canStop) && 'ready')}
                 title={canStop ? '停止' : running ? '插话（Enter）' : '发送（Enter）'}
                 disabled={!id || (!canStop && !canSend)}
                 onClick={submit}

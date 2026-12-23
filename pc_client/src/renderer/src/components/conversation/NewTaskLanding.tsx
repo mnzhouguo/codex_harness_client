@@ -32,7 +32,7 @@ export function NewTaskLanding() {
         {(topic
           ? topics[topic]
           : project
-            ? ['根据验收标准分析问题，列出修改步骤和验证风险', '检查当前工作目录的改动，生成回归测试清单']
+            ? ['把项目目标拆成可执行的任务', '列出需要确认的事项和潜在风险']
             : suggestions
         ).map((text) => (
           <button

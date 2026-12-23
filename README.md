@@ -4,16 +4,14 @@
 
 ## 业务设计
 
-人提出核心目标与验收标准，平台在授权范围内识别差距、规划工作、匹配执行者并汇总证据，由人最终验收。这是产品目标，现有客户端能力见运行时文档。
-
-从[业务领域模型](./docs/业务领域模型.md)开始，查看[业务流程与状态](./docs/业务流程与状态.md)。[文档索引](./docs/README.md)列出业务与工程约定的维护边界。
+[业务领域模型](./docs/业务领域模型.md)说明项目、任务、对话和成果的关系，以及参与、修改和验收权限。
 
 ## 目录
 
 | 路径 | 说明 |
 |------|------|
 | [`pc_client/`](./pc_client/) | Electron + React 工作台实现 |
-| [`docs/`](./docs/) | 业务领域模型、流程、验收及技术约定 |
+| [`docs/`](./docs/) | 业务领域模型、技术架构与本地存储 |
 | [`packaging/windows/`](./packaging/windows/) | Windows 安装包 |
 | [`runtime/codex-home/`](./runtime/codex-home/) | 二次开发专用 `CODEX_HOME`（与官方 `~/.codex` 隔离） |
 | [`AGENTS.md`](./AGENTS.md) | 工程规范 |
@@ -41,7 +39,7 @@ Codex 来自旁路仓库 [`codex_harness`](../codex_harness) 的 cargo 构建产
 1. 在 `codex_harness/codex-rs` 编译出 `target/debug/codex.exe`（或 `release`）
 2. 客户端默认探测该路径；设置页也可手动指定
 3. 使用本仓库 `runtime/codex-home` 作为 `CODEX_HOME`（与官方 `~/.codex` 隔离）
-4. 使用本机提供商配置，启动时同步引擎配置。详见[运行时约定](./docs/领域-Agent运行时与对话引擎.md)。
+4. 使用本机提供商配置，启动时同步引擎配置。详见[运行时约定](./docs/技术与架构选型.md#运行时约束)。
 
 ## Windows 安装包
 

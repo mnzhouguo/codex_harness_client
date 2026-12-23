@@ -215,7 +215,6 @@ export function ConversationTurnList({
             )
           }
           if (block.kind === 'answer') {
-            const seconds = messages.find((m) => m.id === block.item?.id)?.elapsedSeconds
             return (
               <div key={block.item?.id} className="answer">
                 <div className="answer-author">
@@ -226,7 +225,7 @@ export function ConversationTurnList({
                 </div>
                 <ActivityView
                   bundle={block.leadingActivity}
-                  seconds={block.item?.running ? undefined : seconds}
+                  seconds={block.item?.running ? undefined : block.item?.elapsedSeconds}
                 />
                 <MarkdownBody text={block.item?.text ?? ''} />
                 {!block.item?.running && (

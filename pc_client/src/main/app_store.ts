@@ -50,14 +50,24 @@ export class AppStore {
     this.workspace = new WorkspaceService(this.runtime)
     this.sessions = new SessionService(opts.safeStorage, root)
     this.projects = new ProjectService(
-      this.settings, this.sessions, root, opts.createAssetWorker, changed, () => this.expireSession(),
+      this.settings,
+      this.sessions,
+      root,
+      opts.createAssetWorker,
+      changed,
+      () => this.expireSession(),
     )
     this.chats = new ConversationService(
-      this.settings, this.projects, this.runtime, this.workspace, () => this.persist(), changed,
+      this.settings,
+      this.projects,
+      this.runtime,
+      this.workspace,
+      () => this.persist(),
+      changed,
     )
     this.meetings = new Brainstorms(
       LocalStore.open('brainstorms.json', root),
-      () => this.projects.work.account ? this.projects.scope : '',
+      () => (this.projects.work.account ? this.projects.scope : ''),
       changed,
     )
   }
@@ -76,13 +86,15 @@ export class AppStore {
   }
 
   persist() {
-    this.store.write(JSON.stringify({
-      ...this.settings.serialize(),
-      conversations: this.chats.conversations,
-      activeId: this.chats.activeId,
-      workDirectory: this.workspace.workDirectory,
-      groups: this.workspace.groups,
-    }))
+    this.store.write(
+      JSON.stringify({
+        ...this.settings.serialize(),
+        conversations: this.chats.conversations,
+        activeId: this.chats.activeId,
+        workDirectory: this.workspace.workDirectory,
+        groups: this.workspace.groups,
+      }),
+    )
   }
 
   commit() {
@@ -114,7 +126,9 @@ export class AppStore {
       runStates: runtime.states(),
       pendingPrompt: target ? runtime.prompt(target.conversationId) : null,
       deliveredFiles: collectDeliveredFiles(
-        active?.messages ?? [], active?.environment.cwd, workspace.openDocumentPath ?? undefined,
+        active?.messages ?? [],
+        active?.environment.cwd,
+        workspace.openDocumentPath ?? undefined,
       ),
       cloudBaseUrl: settings.cloudBaseUrl,
       cloudWorkspaceId: settings.cloudWorkspaceId,
@@ -130,7 +144,14 @@ export class AppStore {
   }
 
   summarizeMeeting(id: unknown) {
-    return summarizeMeeting(this.meetings, id, this.chats.ownerId, this.settings, this.runtime, this.protocolPath)
+    return summarizeMeeting(
+      this.meetings,
+      id,
+      this.chats.ownerId,
+      this.settings,
+      this.runtime,
+      this.protocolPath,
+    )
   }
 
   private expireSession() {
@@ -180,7 +201,9 @@ export class AppStore {
   }
 
   async dispose() {
+    this.onChanged = undefined
     this.projects.close()
-    await this.stopRuntime()
+    this.meetings.disconnect()
+    await this.runtime.dispose()
   }
 }

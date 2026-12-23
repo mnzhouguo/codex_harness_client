@@ -30,7 +30,13 @@ export function summarizeMeeting(
       updatedAt: new Date().toISOString(),
       messages: [],
       threadId: null,
-      environment: { cwd, providerId: settings.activeProviderId, model: settings.selectedModel, expertSkillRoots: [], knowledgeBaseLabel: '' },
+      environment: {
+        cwd,
+        providerId: settings.activeProviderId,
+        model: settings.selectedModel,
+        expertSkillRoots: [],
+        knowledgeBaseLabel: '',
+      },
     }
     const timeout = setTimeout(() => {
       const target = runtime.targetFor(chat.id)
