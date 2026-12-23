@@ -8,9 +8,20 @@
     />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>企业轻办公</title>
+    <style>
+      #startup { position: fixed; inset: 0; display: grid; place-content: center; gap: 12px;
+        background: #f7f9fb; color: #344054; text-align: center; font: 14px system-ui, sans-serif }
+      #root:not(:empty) + #startup { display: none }
+      #startup a { color: #087a74; animation: reveal 4s step-end }
+      @keyframes reveal { from { visibility: hidden } to { visibility: visible } }
+    </style>
   </head>
   <body>
     <div id="root"></div>
+    <div id="startup" role="status">
+      <strong>正在打开企业轻办公…</strong>
+      <a href="./index.html">加载遇到问题？重新加载</a>
+    </div>
     <script type="module" src="./src/main.tsx"></script>
   </body>
 </html>

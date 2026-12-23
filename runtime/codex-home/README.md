@@ -1,6 +1,6 @@
 ﻿# 二次开发 CODEX_HOME
 
-此目录专供 codex_harness / pc_client 二次开发。`mvp_chat/` 本阶段保留对照。
+此目录专供 codex_harness / pc_client 二次开发。
 
 - 官方本机 Codex：C:\Users\admin\.codex（与本目录隔离）
 - 本目录不需要 OpenAI / ChatGPT 登录

@@ -23,12 +23,12 @@ export function BrainstormBoard() {
     <div className="work-page brainstorm-list">
       <div className="work-section-head">
         <h1>头脑风暴</h1>
-        <button type="button" className="accent-btn">
+        <button type="button" className="accent-btn" disabled title="当前版本尚未接入会议创建">
           <MaterialIcon name="add" size={18} /> 新建头脑风暴
         </button>
       </div>
       {items.length === 0 ? (
-        <div className="brainstorm-empty">还没有头脑风暴。新建后可开启实时会议记录。</div>
+        <div className="brainstorm-empty">暂无头脑风暴</div>
       ) : (
         <ul className="brainstorm-items">
           {items.map((s) => (

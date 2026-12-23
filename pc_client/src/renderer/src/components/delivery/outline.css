@@ -1,0 +1,109 @@
+.outline-frame {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  position: relative;
+  container-type: inline-size;
+}
+.outline-content {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+}
+.document-outline {
+  width: clamp(175px, 22cqw, 242px);
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--line);
+  background: white;
+  color: var(--ink);
+  font-size: 13px;
+}
+.document-outline[data-open='false'] {
+  width: 38px;
+}
+.document-outline[data-open='false'] .outline-toggle {
+  padding: 0;
+}
+.document-outline button {
+  display: flex;
+  align-items: center;
+  background: none;
+  border: 0;
+  font-size: 13px;
+  gap: 7px;
+  color: #555;
+}
+.document-outline .outline-toggle {
+  height: 48px;
+  flex: none;
+  justify-content: center;
+  border-bottom: 1px solid var(--line);
+  padding: 0 14px;
+}
+.outline-toggle strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+.outline-toggle svg {
+  flex: none;
+}
+.outline-toggle span {
+  margin-right: auto;
+  color: #777;
+  font-size: 12px;
+}
+.outline-items {
+  position: relative;
+  padding: 8px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.outline-items button {
+  width: 100%;
+  padding: 8px 10px;
+  text-align: left;
+  min-height: 35px;
+  border-radius: 7px;
+  margin-bottom: 2px;
+  line-height: 1.5;
+}
+.outline-items button span {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+.outline-items small {
+  color: #888;
+  font-variant-numeric: tabular-nums;
+  min-width: 18px;
+  font-size: 12px;
+}
+.document-outline button:hover {
+  background: #f6f6f6;
+}
+.outline-items button[aria-current] {
+  color: #1a1a1a;
+  font-weight: 550;
+  background: #ededed;
+}
+@container (max-width:649px) {
+  .outline-content:has(+ .document-outline) {
+    margin-right: 38px;
+  }
+  .document-outline {
+    position: absolute;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    z-index: 5;
+  }
+  .document-outline[data-open='true'] {
+    width: min(220px, 64cqw);
+    box-shadow: -5px 0 16px #0000000a;
+  }
+}

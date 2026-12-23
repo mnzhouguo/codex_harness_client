@@ -1,9 +1,20 @@
-import { useEffect, useState } from 'react'
-import { Minus, Square, X } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import { useNavigate, useLocation } from 'react-router-dom'
+import { GlobalSearch } from './GlobalSearch'
+import { Minus, Square, X, Search, Funnel, Check } from 'lucide-react'
 import { useAppStore } from '../../stores/app_store'
 import { WorkspaceIcon } from '../ui/WorkspaceIcon'
 
-export function StudioChrome({ onToggleSide, compact = false }: { onToggleSide: () => void; compact?: boolean }) {
+export function StudioChrome({
+  onToggleSide,
+  filter,
+  setFilter,
+}: {
+  onToggleSide: () => void
+  filter: string
+  setFilter: (v: string) => void
+}) {
+  const [search, setSearch] = useState(false)
   const [menu, setMenu] = useState<string | null>(null)
   useEffect(() => {
     if (!menu) return
@@ -22,30 +33,44 @@ export function StudioChrome({ onToggleSide, compact = false }: { onToggleSide: 
   const deliveryVisible = useAppStore((s) => s.deliveryVisible)
   const setDeliveryVisible = useAppStore((s) => s.setDeliveryVisible)
 
+  const navigate = useNavigate()
+  const inChat = useLocation().pathname === '/'
+  const newChat = useCallback(async () => {
+    const snapshot = await window.api.createConversation()
+    useAppStore.getState().hydrate(snapshot as never)
+
+    useAppStore.getState().setLibraryMode(false)
+    navigate('/')
+    requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus())
+  }, [navigate])
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.altKey && e.key.toLowerCase() === 'n' && !document.querySelector('.dialog-mask')) {
+        e.preventDefault()
+        void newChat()
+      }
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [newChat])
   const menus: Record<string, Array<{ label: string; run: () => void }>> = {
     文件: [
-      {
-        label: '新建对话',
-        run: () => {
-          void window.api.createConversation().then((s) => useAppStore.getState().hydrate(s as never))
-        },
-      },
-      { label: '保存文档', run: () => undefined },
+      { label: '新建对话', run: newChat },
       { label: '设置', run: () => setSettingsOpen(true, 'models') },
     ],
-    编辑: [{ label: '输入对话内容', run: () => document.querySelector('textarea')?.focus() }],
+    ...(inChat
+      ? {
+          编辑: [
+            {
+              label: '输入对话内容',
+              run: () => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus(),
+            },
+          ],
+        }
+      : {}),
     视图: [
       { label: '显示或隐藏侧栏', run: onToggleSide },
-      { label: '显示或隐藏交付区', run: () => setDeliveryVisible(!deliveryVisible) },
-    ],
-    帮助: [
-      {
-        label: 'Alt + N　新建对话',
-        run: () => {
-          void window.api.createConversation().then((s) => useAppStore.getState().hydrate(s as never))
-        },
-      },
-      { label: 'Shift + Enter　换行', run: () => document.querySelector('textarea')?.focus() },
+      ...(inChat ? [{ label: '显示或隐藏交付区', run: () => setDeliveryVisible(!deliveryVisible) }] : []),
     ],
   }
 
@@ -55,14 +80,37 @@ export function StudioChrome({ onToggleSide, compact = false }: { onToggleSide: 
         <button type="button" className="chrome-btn" onClick={onToggleSide} title="显示或隐藏侧栏">
           <WorkspaceIcon name="sidebarLeft" size={17} />
         </button>
-        {!compact && (
-          <>
-        <button type="button" className="chrome-btn" title="后退" disabled>
-          <WorkspaceIcon name="chevronLeft" size={16} />
+
+        <button className="chrome-btn" title="搜索" onClick={() => setSearch(true)}>
+          <Search size={16} />
         </button>
-        <button type="button" className="chrome-btn" title="前进" disabled>
-          <WorkspaceIcon name="chevronRight" size={16} />
-        </button>
+        <div className="menu-wrap" onMouseDown={(e) => e.stopPropagation()}>
+          <button
+            className="chrome-btn"
+            title="筛选对话"
+            onClick={() => setMenu(menu === 'filter' ? null : 'filter')}
+          >
+            <Funnel size={15} />
+          </button>
+          {menu === 'filter' && (
+            <div className="menu-pop">
+              {['最近', '执行中', '已置顶', '已归档'].map((key) => (
+                <button
+                  key={key}
+                  onClick={() => {
+                    setFilter(key)
+                    setMenu(null)
+                  }}
+                >
+                  {key}
+                  {filter === key && <Check size={14} />}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        {search && <GlobalSearch close={() => setSearch(false)} />}
+        <i className="menu-divider" />
         {Object.keys(menus).map((name) => (
           <div key={name} className="menu-wrap" onMouseDown={(e) => e.stopPropagation()}>
             <button type="button" className="menu-btn" onClick={() => setMenu(menu === name ? null : name)}>
@@ -75,8 +123,8 @@ export function StudioChrome({ onToggleSide, compact = false }: { onToggleSide: 
                     key={item.label}
                     type="button"
                     onClick={() => {
-                      item.run()
                       setMenu(null)
+                      item.run()
                     }}
                   >
                     {item.label}
@@ -86,20 +134,20 @@ export function StudioChrome({ onToggleSide, compact = false }: { onToggleSide: 
             )}
           </div>
         ))}
-          </>
-        )}
       </div>
-      <div className="chrome-win">
-        <button type="button" onClick={() => window.api?.minimize()} aria-label="最小化">
-          <Minus size={14} />
-        </button>
-        <button type="button" onClick={() => window.api?.maximize()} aria-label="最大化">
-          <Square size={12} />
-        </button>
-        <button type="button" className="win-close" onClick={() => window.api?.close()} aria-label="关闭">
-          <X size={14} />
-        </button>
-      </div>
+      {!window.api?.browser && (
+        <div className="chrome-win">
+          <button type="button" onClick={() => window.api?.minimize()} aria-label="最小化">
+            <Minus size={14} />
+          </button>
+          <button type="button" onClick={() => window.api?.maximize()} aria-label="最大化">
+            <Square size={12} />
+          </button>
+          <button type="button" className="win-close" onClick={() => window.api?.close()} aria-label="关闭">
+            <X size={14} />
+          </button>
+        </div>
+      )}
     </header>
   )
 }

@@ -23,8 +23,9 @@ if (!gotLock) {
   app.whenReady().then(() => {
     try {
       store.load()
-    } catch {
-      store.load()
+    } catch (error) {
+      mainWindow = createMainWindow(error instanceof Error ? error.message : String(error))
+      return
     }
     void store.refreshWork()
     if (store.autoStartRuntime && store.workDirectory.trim()) void store.startRuntime()
@@ -34,12 +35,11 @@ if (!gotLock) {
       mainWindow?.webContents.send(IpcChannels.stateSync, store.snapshot())
     }
     mainWindow.on('closed', () => {
-      void store.clearThreads()
       mainWindow = null
     })
   })
 }
 
 app.on('window-all-closed', () => {
-  void store.clearThreads().finally(() => app.quit())
+  void store.stopRuntime().finally(() => app.quit())
 })

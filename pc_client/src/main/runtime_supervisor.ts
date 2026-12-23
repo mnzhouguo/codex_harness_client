@@ -62,8 +62,10 @@ export class RuntimeSupervisor {
       child.stdin?.write(`${line}\n`)
     }, child.stdout ?? undefined)
     this.rpc = rpc
-    child.on('exit', () => {
-      this.process = null
+    child.once('error', error => rpc.close(error))
+    child.stdin?.on('error', error => rpc.close(error))
+    child.once('exit', () => {
+      if (this.process === child) this.process = null
       rpc.close()
     })
     return rpc

@@ -1,58 +1,158 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { notify } from '../AppDialog'
+import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { Ellipsis, SlidersHorizontal, PanelRight, Search } from 'lucide-react'
 import { activeConversation, useAppStore } from '../../stores/app_store'
 import { ConversationTurnList } from './ConversationTurnList'
 import { ChatComposer } from './ChatComposer'
 import { NewTaskLanding } from './NewTaskLanding'
-import { WorkspaceIcon } from '../ui/WorkspaceIcon'
 
 export function ChatSidePane() {
   const state = useAppStore()
   const conv = activeConversation(state)
+  const [panel, show] = useState('')
+  const env = conv?.environment
+  const ctx = env?.project
+  const save = (chatEdit: object) =>
+    window.api.saveSettings({ conversationId: conv?.id, chatEdit }).catch((e) => notify(String(e)))
+  useEffect(() => {
+    show('')
+  }, [conv?.id])
+  useEffect(() => {
+    if (!panel) return
+    const close = (event: MouseEvent) => {
+      if (!(event.target as Element).closest('.chat-pop,[aria-label="管理对话"],[title="搜索对话内容"]')) show('')
+    }
+    const key = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') show('')
+    }
+    window.addEventListener('mousedown', close)
+    window.addEventListener('keydown', key)
+    return () => {
+      window.removeEventListener('mousedown', close)
+      window.removeEventListener('keydown', key)
+    }
+  }, [panel])
   const empty = !conv || conv.messages.length === 0
-  const [draft, setDraft] = useState('')
   const [outlineHover, setOutlineHover] = useState(false)
-  const [inset, setInset] = useState(28)
   const paneRef = useRef<HTMLElement>(null)
   const deliveryVisible = useAppStore((s) => s.deliveryVisible)
   const setDeliveryVisible = useAppStore((s) => s.setDeliveryVisible)
   const prompts = conv?.messages.filter((m) => m.kind === 'userText') ?? []
 
-  useEffect(() => {
-    const el = paneRef.current
-    if (!el) return
-    const sync = () => {
-      const width = el.clientWidth
-      const contentMax = empty ? 920 : 760
-      setInset(Math.max(width >= 640 ? 28 : 16, (width - contentMax) / 2))
-    }
-    sync()
-    const observer = new ResizeObserver(sync)
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [empty])
-
   return (
-    <section className="chat-pane" ref={paneRef} style={{ '--chat-inset': `${inset}px` } as CSSProperties}>
-      <div className="chat-head">
-        <div className="chat-title">{conv?.title ?? '新建对话'}</div>
+    <section className="chat-pane" ref={paneRef}>
+      <div className={'chat-head' + (empty && !ctx ? ' blank' : '')}>
+        <div className="chat-title">
+          {ctx && (
+            <Link
+              to={
+                '/projects/' + ctx.projectId + (ctx.taskId ? '?task=' + encodeURIComponent(ctx.taskId) : '')
+              }
+              title="返回项目工作项"
+            >
+              {ctx.projectTitle}
+              {ctx.taskTitle && ctx.taskTitle !== conv?.title ? ' / ' + ctx.taskTitle : ''}
+            </Link>
+          )}
+          {(!empty || ctx) && <strong title={conv?.title}>{conv?.title || '新建对话'}</strong>}
+        </div>
         <div className="chat-head-actions">
+          {!empty && (
+            <button
+              className="ghost"
+              aria-expanded={panel === 'find'}
+              title="搜索对话内容"
+              onClick={() => show(panel === 'find' ? '' : 'find')}
+            >
+              <Search size={16} />
+            </button>
+          )}
+          <button
+            className="ghost"
+            aria-label="查看运行环境"
+            title="运行环境"
+            onClick={() => {
+              state.setDeliveryTab('运行环境')
+              setDeliveryVisible(true)
+            }}
+          >
+            <SlidersHorizontal size={15} />
+          </button>
+          <button
+            className="ghost"
+            aria-label="管理对话"
+            onClick={() => show(panel === 'edit' ? '' : 'edit')}
+            aria-expanded={panel === 'edit'}
+          >
+            <Ellipsis size={17} />
+          </button>
           {!deliveryVisible && (
-            <button type="button" className="ghost deliver-btn" onClick={() => setDeliveryVisible(true)}>
-              <WorkspaceIcon name="sidebarRight" size={16} />
-              交付
+            <button
+              type="button"
+              className="ghost deliver-btn"
+              title="交付成果"
+              onClick={() => {
+                state.setDeliveryTab('交付成果')
+                setDeliveryVisible(true)
+              }}
+            >
+              <PanelRight size={16} />
             </button>
           )}
         </div>
       </div>
+      {panel === 'find' && (
+        <aside className="chat-pop">
+          <input
+            autoFocus
+            placeholder="搜索对话内容"
+            aria-label="查找消息"
+            onChange={(e) => {
+              const q = e.target.value.trim().toLowerCase()
+              if (q)
+                Array.from(paneRef.current?.querySelectorAll('.user-bubble,.answer') ?? [])
+                  .find((el) => el.textContent?.toLowerCase().includes(q))
+                  ?.scrollIntoView({ block: 'center' })
+            }}
+          />
+        </aside>
+      )}
+      {panel === 'edit' && (
+        <aside className="chat-pop">
+          <>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                void save({ title: new FormData(e.currentTarget).get('name') })
+                show('')
+              }}
+            >
+              <input name="name" required defaultValue={conv?.title} aria-label="对话名称" />
+              <button>重命名</button>
+            </form>
+            <button onClick={() => void save({ pinned: !conv?.pinned })}>
+              {conv?.pinned ? '取消置顶' : '置顶对话'}
+            </button>
+            <button onClick={() => void save({ archived: !conv?.archived })}>
+              {conv?.archived ? '恢复对话' : '归档对话'}
+            </button>
+          </>
+        </aside>
+      )}
       {empty ? (
         <div className="landing-stage">
-          <NewTaskLanding draft={draft} onPick={setDraft} />
+          <NewTaskLanding key={conv?.id} />
         </div>
       ) : (
         <>
           <div className="turn-stage">
-            <ConversationTurnList messages={conv.messages} running={state.turnRunning} conversationId={conv.id} />
-            {prompts.length > 0 && (
+            <ConversationTurnList
+              messages={conv.messages}
+              running={state.turnRunning}
+              conversationId={conv.id}
+            />
+            {prompts.length > 1 && (
               <div
                 className={`outline-rail ${outlineHover ? 'open' : ''}`}
                 onMouseEnter={() => setOutlineHover(true)}
@@ -65,7 +165,10 @@ export function ChatSidePane() {
                         key={item.id}
                         type="button"
                         className={index === prompts.length - 1 ? 'active' : ''}
-                        onClick={() => document.getElementById(`msg-${item.id}`)?.scrollIntoView({ block: 'center' })}
+                        aria-label={'跳至第 ' + (index + 1) + ' 轮对话'}
+                        onClick={() =>
+                          document.getElementById(`msg-${item.id}`)?.scrollIntoView({ block: 'center' })
+                        }
                       >
                         <span>{item.text.replace(/\s+/g, ' ').trim()}</span>
                         <i />
@@ -79,7 +182,10 @@ export function ChatSidePane() {
                         key={item.id}
                         type="button"
                         className={index === prompts.length - 1 ? 'active' : ''}
-                        onClick={() => document.getElementById(`msg-${item.id}`)?.scrollIntoView({ block: 'center' })}
+                        aria-label={'跳至第 ' + (index + 1) + ' 轮对话'}
+                        onClick={() =>
+                          document.getElementById(`msg-${item.id}`)?.scrollIntoView({ block: 'center' })
+                        }
                       />
                     ))}
                   </div>
@@ -92,6 +198,7 @@ export function ChatSidePane() {
           </div>
         </>
       )}
+      <footer className="ai-note">内容由 AI 生成，请核实重要信息</footer>
     </section>
   )
 }

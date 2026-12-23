@@ -1,4 +1,7 @@
 import { WorkspacePage } from '../pages/WorkspacePage'
+import { useAppStore } from '../stores/app_store'
+
 export function ConversationRoute() {
-  return <WorkspacePage />
+  const id = useAppStore(s => s.activeId)
+  return <WorkspacePage key={id} />
 }

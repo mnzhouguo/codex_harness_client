@@ -8,6 +8,7 @@ export const IpcChannels = {
   conversationStop: 'conversation:stop',
   conversationSteer: 'conversation:steer',
   promptAnswer: 'prompt:answer',
+  fileList: 'file:list',
   fileOpen: 'file:open',
   fileRead: 'file:read',
   fileSave: 'file:save',

@@ -1,10 +1,14 @@
+import { AppDialog } from '../AppDialog'
 import { useEffect, useState } from 'react'
-import { useAppStore } from '../../stores/app_store'
+import { activeConversation, useAppStore } from '../../stores/app_store'
 import { MaterialIcon } from '../ui/MaterialIcon'
 import { WorkspaceIcon } from '../ui/WorkspaceIcon'
 
 function samePath(a: string, b: string): boolean {
-  return a.replaceAll('/', '\\').replace(/\\+$/, '').toLowerCase() === b.replaceAll('/', '\\').replace(/\\+$/, '').toLowerCase()
+  return (
+    a.replaceAll('/', '\\').replace(/\\+$/, '').toLowerCase() ===
+    b.replaceAll('/', '\\').replace(/\\+$/, '').toLowerCase()
+  )
 }
 
 function parentOf(path: string): string {
@@ -20,7 +24,8 @@ function messageOf(error: unknown): string {
 
 export function GroupPicker() {
   const groups = useAppStore((s) => s.groups) ?? []
-  const workDirectory = useAppStore((s) => s.workDirectory)
+  const conversationId = useAppStore((s) => s.activeId)
+  const workDirectory = useAppStore((s) => activeConversation(s)?.environment.cwd ?? s.workDirectory)
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [creating, setCreating] = useState(false)
@@ -45,7 +50,7 @@ export function GroupPicker() {
 
   const apply = async (patch: Record<string, unknown>) => {
     try {
-      const state = await window.api.saveSettings(patch)
+      const state = await window.api.saveSettings({ ...patch, conversationId })
       useAppStore.getState().hydrate(state as never)
       setError('')
       return true
@@ -79,7 +84,10 @@ export function GroupPicker() {
   }
 
   const keyword = query.trim().toLowerCase()
-  const visible = groups.filter((group) => !keyword || group.name.toLowerCase().includes(keyword) || group.path.toLowerCase().includes(keyword))
+  const visible = groups.filter(
+    (group) =>
+      !keyword || group.name.toLowerCase().includes(keyword) || group.path.toLowerCase().includes(keyword),
+  )
 
   return (
     <div className="group-bar">
@@ -87,7 +95,7 @@ export function GroupPicker() {
         <button
           type="button"
           className="group-trigger"
-          title={workDirectory || '选择分组'}
+          title={workDirectory || '选择工作目录'}
           aria-expanded={open}
           onClick={() => {
             setQuery('')
@@ -103,7 +111,12 @@ export function GroupPicker() {
           <div className="group-menu" role="menu">
             <label className="group-search">
               <MaterialIcon name="search" size={16} />
-              <input autoFocus value={query} placeholder="搜索分组" onChange={(event) => setQuery(event.target.value)} />
+              <input
+                autoFocus
+                value={query}
+                placeholder="搜索分组"
+                onChange={(event) => setQuery(event.target.value)}
+              />
             </label>
             <div className="group-list">
               {visible.map((group) => (
@@ -122,7 +135,9 @@ export function GroupPicker() {
                   <span>{group.name}</span>
                 </button>
               ))}
-              {visible.length === 0 && <div className="group-empty">{groups.length ? '没有匹配的分组' : '暂无分组'}</div>}
+              {visible.length === 0 && (
+                <div className="group-empty">{groups.length ? '没有匹配的分组' : '暂无分组'}</div>
+              )}
             </div>
             <div className="group-divider" />
             <button type="button" role="menuitem" onClick={startCreate}>
@@ -139,12 +154,22 @@ export function GroupPicker() {
       </div>
       {error && !creating && <span className="group-error">{error}</span>}
       {creating && (
-        <div className="dialog-mask" onMouseDown={(event) => event.stopPropagation()}>
-          <div className="dialog group-dialog" role="dialog" aria-label="新建分组">
-            <h2>新建分组</h2>
+        <AppDialog title="新建分组" onClose={() => setCreating(false)}>
+          <form
+            className="ui-form"
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (name.trim()) void create()
+            }}
+          >
             <label>
               分组名称
-              <input autoFocus value={name} placeholder="输入分组名称" onChange={(event) => setName(event.target.value)} />
+              <input
+                autoFocus
+                value={name}
+                placeholder="输入分组名称"
+                onChange={(event) => setName(event.target.value)}
+              />
             </label>
             <label>
               保存位置
@@ -157,16 +182,16 @@ export function GroupPicker() {
             </label>
             <p className="faint">将在保存位置下创建同名文件夹，并作为当前工作目录。</p>
             {error && <p className="group-error">{error}</p>}
-            <div className="dialog-actions">
+            <footer>
               <button type="button" className="ghost" onClick={() => setCreating(false)}>
                 取消
               </button>
-              <button type="button" className="accent-btn" disabled={!name.trim()} onClick={() => void create()}>
+              <button className="ink-btn" disabled={!name.trim()}>
                 创建
               </button>
-            </div>
-          </div>
-        </div>
+            </footer>
+          </form>
+        </AppDialog>
       )}
     </div>
   )

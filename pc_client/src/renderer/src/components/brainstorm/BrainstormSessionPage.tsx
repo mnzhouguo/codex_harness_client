@@ -31,7 +31,7 @@ export function BrainstormSessionPage() {
     }
     setError(null)
     try {
-      await window.api.asrStart(asrKey)
+      await window.api.asrStart()
       await startCapture()
       setRecording(true)
     } catch (e) {
@@ -67,11 +67,11 @@ export function BrainstormSessionPage() {
               {recording ? '录音中' : '开始录音'}
             </button>
           )}
-          <button type="button" className="ghost">
+          <button type="button" className="ghost" disabled title="尚未接入整理服务">
             立即整理
           </button>
           {!committed && (
-            <button type="button" className="accent-btn">
+            <button type="button" className="accent-btn" disabled title="尚未接入确认服务">
               结束并确认
             </button>
           )}
@@ -86,12 +86,11 @@ export function BrainstormSessionPage() {
         <section>
           <div className="minutes-head">
             <h2>会议纪要与待办</h2>
-            <small>Skill: brainstorm-minutes · Codex</small>
           </div>
           <div className="minutes-box">
             <MarkdownBody text={session.minutesMd || '_等待 Codex 按云端 Skill 整理…_'} cite={false} />
           </div>
-          <h3>待办（确认前可勾选）</h3>
+          <h3>待办</h3>
           {session.todos.length === 0 ? (
             <p className="muted">暂无待办</p>
           ) : (

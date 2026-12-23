@@ -92,7 +92,7 @@ function createDocumentPane(drafts) {
   });
 
   editor = new Vditor("mdEdit", {
-    mode: "wysiwyg", lang: "zh_CN", cdn: new URL("../mvp_chat/assets/md_wysiwyg/", location.href).href.slice(0,-1),
+    mode: "wysiwyg", lang: "zh_CN", cdn: new URL("./md_wysiwyg/", location.href).href.slice(0,-1),
     height: "100%", cache: { enable: false },
     toolbar: ["undo", "redo", "|", { name: "headings", icon: "段落 ▾", tip: "段落样式" }, "|", "bold", "italic", "|",
       "list", "ordered-list", "|", "link", "upload", "table", "line"],

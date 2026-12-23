@@ -1,42 +1,77 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { DocxEditorViewer, setWasmSource, useDocxEditor } from '@extend-ai/react-docx'
-import docxWasmUrl from '@extend-ai/react-docx/docx_wasm_bg.wasm?url'
-import { XlsxViewer } from '@extend-ai/react-xlsx'
-import { ReactPptxViewer } from '@extend-ai/react-pptx'
+import { useMemo, useRef, useState } from 'react'
+import { XlsxViewer, useXlsxViewerController } from '@extend-ai/react-xlsx'
+import { ReactPptxViewer, type ParsedPresentation, type PptxViewerController } from '@extend-ai/react-pptx'
 import '@extend-ai/react-pptx/styles.css'
+import { DocumentOutline, type OutlineItem } from './DocumentOutline'
 
-// 打包后的页面通过 file:// 加载。库遇到 file: 地址时会改用 Node 的文件读取，而渲染进程不能使用它，
-// 因此直接提供 wasm 地址，让它通过 fetch 读取。
-setWasmSource(new URL(docxWasmUrl, document.baseURI).href)
-
-function toArrayBuffer(data: Uint8Array): ArrayBuffer {
-  return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer
-}
-
-function DocxPreview({ data, name }: { data: Uint8Array; name: string }) {
-  const editor = useDocxEditor()
-  const editorRef = useRef(editor)
-  editorRef.current = editor
-  const [error, setError] = useState('')
-  useEffect(() => {
-    let active = true
-    setError('')
-    editorRef.current.importDocxFile(new File([toArrayBuffer(data)], name)).catch((reason: unknown) => {
-      if (active) setError(reason instanceof Error ? reason.message : String(reason))
-    })
-    return () => {
-      active = false
-    }
-  }, [data, name])
-  const message = error || editor.importError?.message
+function Workbook({ file, name }: { file: ArrayBuffer; name: string }) {
+  const controller = useXlsxViewerController({ file, fileName: name, readOnly: true, locale: 'zh-CN' })
+  const sheets = controller.sheets.flatMap((sheet, index) =>
+    sheet.visibility && sheet.visibility !== 'visible' ? [] : [{ label: sheet.name, index }],
+  )
   return (
-    <div className="office-preview docx-preview">
-      {message ? (
-        <div className="preview-status">无法预览这个文档：{message}</div>
-      ) : (
-        <DocxEditorViewer editor={editor} mode="read-only" defaultZoom="fit-width" loadingState={<div className="preview-status">正在加载文档…</div>} />
-      )}
-    </div>
+    <DocumentOutline
+      title="工作表目录"
+      items={sheets}
+      current={sheets.findIndex((s) => s.index === controller.activeSheetIndex)}
+      onSelect={(i) => controller.setActiveSheetIndex(sheets[i].index)}
+    >
+      <div className="office-preview xlsx-preview">
+        <XlsxViewer
+          controller={controller}
+          height="100%"
+          readOnly
+          locale="zh-CN"
+          loadingState={<div className="preview-status">正在加载表格…</div>}
+          errorState={(error) => <div className="preview-status">无法预览这个表格：{error.message}</div>}
+        />
+      </div>
+    </DocumentOutline>
+  )
+}
+function slideTitles(presentation: ParsedPresentation) {
+  return presentation.document.slides.map((slide, i) => {
+    const lines = slide.nodes.flatMap((node) =>
+      node.type === 'shape'
+        ? (node.paragraphs ?? []).map((p) => ({
+            title: p.runs
+              .map((run) => run.text)
+              .join('')
+              .trim(),
+            size: Math.max(0, ...p.runs.map((run) => run.fontSizePt ?? 0)),
+          }))
+        : [],
+    )
+    const title = lines.filter((line) => line.title).sort((a, b) => b.size - a.size)[0]?.title
+    return { number: i + 1, label: title || slide.name || '第 ' + (i + 1) + ' 张幻灯片' }
+  })
+}
+function Presentation({ file }: { file: ArrayBuffer }) {
+  const viewer = useRef<PptxViewerController>(null)
+  const [items, setItems] = useState<OutlineItem[]>([])
+  const [current, select] = useState(0)
+  return (
+    <DocumentOutline
+      title="幻灯片目录"
+      items={items}
+      current={current}
+      onSelect={(i) => void viewer.current?.goToSlide(i)}
+    >
+      <div className="office-preview pptx-preview">
+        <ReactPptxViewer
+          ref={viewer}
+          source={file}
+          height="100%"
+          defaultZoom="fit-width"
+          showToolbar
+          showThumbnails={false}
+          onLoad={(p) => setItems(slideTitles(p))}
+          onSlideChange={select}
+          renderLoading={() => <div className="preview-status">正在加载演示文稿…</div>}
+          renderError={(error) => <div className="preview-status">无法预览这个演示文稿：{error.message}</div>}
+        />
+      </div>
+    </DocumentOutline>
   )
 }
 
@@ -45,37 +80,10 @@ export function OfficePreview({
   data,
   name,
 }: {
-  kind: 'docx' | 'xlsx' | 'pptx'
+  kind: 'xlsx' | 'pptx'
   data: Uint8Array
   name: string
 }) {
-  const buffer = useMemo(() => toArrayBuffer(data), [data])
-  if (kind === 'docx') return <DocxPreview data={data} name={name} />
-  if (kind === 'xlsx') {
-    return (
-      <div className="office-preview xlsx-preview">
-        <XlsxViewer
-          file={buffer}
-          fileName={name}
-          height="100%"
-          readOnly
-          loadingState={<div className="preview-status">正在加载表格…</div>}
-          errorState={(error) => <div className="preview-status">无法预览这个表格：{error.message}</div>}
-        />
-      </div>
-    )
-  }
-  return (
-    <div className="office-preview pptx-preview">
-      <ReactPptxViewer
-        source={buffer}
-        height="100%"
-        defaultZoom="fit-width"
-        showToolbar
-        showThumbnails
-        renderLoading={() => <div className="preview-status">正在加载演示文稿…</div>}
-        renderError={(error) => <div className="preview-status">无法预览这个演示文稿：{error.message}</div>}
-      />
-    </div>
-  )
+  const file = useMemo(() => data.slice().buffer, [data])
+  return kind === 'xlsx' ? <Workbook file={file} name={name} /> : <Presentation file={file} />
 }

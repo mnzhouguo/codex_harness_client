@@ -1,12 +1,3 @@
-# Flutter / Dart
-**/build/
-**/.dart_tool/
-**/.packages
-**/.pub-cache/
-**/.flutter-plugins
-**/.flutter-plugins-dependencies
-**/windows/flutter/ephemeral/
-
 # IDE
 .idea/
 .vscode/
@@ -19,10 +10,13 @@ Desktop.ini
 
 # 安装包产物
 dist/
+!prototypes/md_wysiwyg/dist/
 
 # Local Codex / NAR runtime state (keep README + config.toml)
 runtime/_as_*.txt
 runtime/codex-home/.sandbox/
+runtime/codex-home/.sandbox-bin/
+runtime/codex-home/mcp-oauth-locks/
 runtime/codex-home/.tmp/
 runtime/codex-home/log/
 runtime/codex-home/sessions/
@@ -37,7 +31,6 @@ runtime/codex-home/.sandbox_migration
 runtime/codex-home/auth.json
 
 # Local session / secrets
-mvp_chat/会话/
 runtime/codex-home/cap_sid
 runtime/codex-home/*.json
 runtime/codex-home/*.jsonl

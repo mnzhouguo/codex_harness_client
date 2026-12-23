@@ -31,15 +31,6 @@ function isSearch(item: TimelineItem): boolean {
   return title.startsWith('搜索') || title.toLowerCase().includes('search')
 }
 
-function isActivity(item: TimelineItem): boolean {
-  return item.kind === 'command' || item.kind === 'fileChange' || item.kind === 'reasoning'
-}
-
-function isFinalAssistant(item: TimelineItem): boolean {
-  const phase = item.phase
-  return !phase || phase === 'final_answer'
-}
-
 function basename(path: string): string {
   const normalized = path.replaceAll('\\', '/')
   const index = normalized.lastIndexOf('/')
@@ -51,10 +42,7 @@ export function shortCommandLabel(command: string): string {
   const ps = /powershell(?:\.exe)?["']?\s+(?:-NoProfile\s+)?-Command\s+(.+)$/i.exec(text)
   if (ps) {
     let inner = (ps[1] ?? '').trim()
-    if (
-      (inner.startsWith("'") && inner.endsWith("'")) ||
-      (inner.startsWith('"') && inner.endsWith('"'))
-    ) {
+    if ((inner.startsWith("'") && inner.endsWith("'")) || (inner.startsWith('"') && inner.endsWith('"'))) {
       inner = inner.substring(1, inner.length - 1).trim()
     }
     if (inner) text = inner
@@ -64,6 +52,7 @@ export function shortCommandLabel(command: string): string {
 }
 
 export function activityLineLabel(item: TimelineItem): string {
+  if (item.kind === 'assistantText') return item.text
   if (item.kind === 'command') return shortCommandLabel(item.title ?? '命令')
   if (item.kind === 'fileChange') {
     if (item.paths.length === 0) return '编辑文件'
@@ -88,22 +77,19 @@ export function summarizeActivity(entries: TimelineItem[]): string {
   if (files > 0) parts.push(`编辑了 ${files} 个文件`)
   if (commands > 0) parts.push(`执行了 ${commands} 个命令`)
   if (searches > 0) parts.push(searches === 1 ? '搜索了网络' : `搜索了网络 ${searches} 次`)
-  if (parts.length === 0) return entries.some((e) => e.running) ? '正在工作' : '已完成工作'
+  if (parts.length === 0) return '工作过程'
   return parts.join('，')
 }
 
 export function buildActivityBundle(items: TimelineItem[]): ActivityBundle {
-  const lines: ActivityLine[] = items
-    .filter((item) => item.kind === 'command' || item.kind === 'fileChange')
-    .map((item) => ({
-      id: item.id,
-      label: activityLineLabel(item),
-      kind: item.kind,
-      paths: item.paths,
-      detail: item.text.trim(),
-      failed:
-        (item.detail ?? '').toLowerCase().includes('fail') || (item.title ?? '').includes('失败'),
-    }))
+  const lines: ActivityLine[] = items.map((item) => ({
+    id: item.id,
+    label: activityLineLabel(item),
+    kind: item.kind,
+    paths: item.paths,
+    detail: item.text.trim(),
+    failed: (item.detail ?? '').toLowerCase().includes('fail') || (item.title ?? '').includes('失败'),
+  }))
   return {
     items: [...items],
     label: summarizeActivity(items),
@@ -118,44 +104,40 @@ export function projectConversationSurface(messages: TimelineItem[]): SurfaceBlo
   const pending: TimelineItem[] = []
 
   const flush = () => {
-    if (pending.length === 0) return
-    rows.push({
-      kind: 'activity',
-      item: null,
-      activity: buildActivityBundle(pending),
-      leadingActivity: null,
-    })
+    // 未收到终稿时保留最新进展，其余步骤可展开查看。
+    const latest = [...pending].reverse().find((entry) => entry.kind === 'assistantText')
+    const history = pending.filter((entry) => entry !== latest)
+    if (history.length)
+      rows.push({
+        kind: 'activity',
+        item: null,
+        activity: buildActivityBundle(history),
+        leadingActivity: null,
+      })
+    if (latest) rows.push({ kind: 'commentary', item: latest, activity: null, leadingActivity: null })
     pending.length = 0
   }
 
   for (const item of messages) {
-    if (isActivity(item)) {
+    if (item.kind === 'reasoning') continue
+    if (item.kind === 'userText' || item.kind === 'status') {
+      flush()
+      rows.push({
+        kind: item.kind === 'userText' ? 'user' : 'status',
+        item,
+        activity: null,
+        leadingActivity: null,
+      })
+    } else if (item.kind === 'assistantText' && (!item.phase || item.phase === 'final_answer')) {
+      rows.push({
+        kind: 'answer',
+        item,
+        activity: null,
+        leadingActivity: pending.length ? buildActivityBundle(pending) : null,
+      })
+      pending.length = 0
+    } else {
       pending.push(item)
-      continue
-    }
-    if (item.kind === 'userText') {
-      flush()
-      rows.push({ kind: 'user', item, activity: null, leadingActivity: null })
-    } else if (item.kind === 'assistantText') {
-      const phase = item.phase
-      if (phase === 'commentary' || phase === 'partial_answer') {
-        flush()
-        rows.push({ kind: 'commentary', item, activity: null, leadingActivity: null })
-      } else if (isFinalAssistant(item) && pending.length > 0) {
-        rows.push({
-          kind: 'answer',
-          item,
-          activity: null,
-          leadingActivity: buildActivityBundle(pending),
-        })
-        pending.length = 0
-      } else {
-        flush()
-        rows.push({ kind: 'answer', item, activity: null, leadingActivity: null })
-      }
-    } else if (item.kind === 'status') {
-      flush()
-      rows.push({ kind: 'status', item, activity: null, leadingActivity: null })
     }
   }
   flush()

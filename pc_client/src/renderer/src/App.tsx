@@ -1,3 +1,4 @@
+import { DialogHost } from './components/AppDialog'
 import { useEffect } from 'react'
 import { HashRouter, Route, Routes } from 'react-router-dom'
 import { AppShell } from './components/shell/AppShell'
@@ -13,17 +14,13 @@ import { useAppStore } from './stores/app_store'
 export default function App() {
   const setSettingsOpen = useAppStore((s) => s.setSettingsOpen)
   useEffect(() => {
-    if (!window.api) return
+    if (!window.api) throw new Error('工作台接口未就绪')
     void window.api.getState().then((s) => useAppStore.getState().hydrate(s as never))
-    void window.api.workList?.().then((w) => useAppStore.setState({ work: w as never }))
     return window.api.onState((s) => useAppStore.getState().hydrate(s as never))
   }, [])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.altKey && e.key.toLowerCase() === 'n') {
-        void window.api.createConversation().then((s) => useAppStore.getState().hydrate(s as never))
-      }
-      if (e.ctrlKey && e.key === ',') {
+      if (!document.querySelector('.dialog-mask') && e.ctrlKey && e.key === ',') {
         e.preventDefault()
         setSettingsOpen(true, 'models')
       }
@@ -46,6 +43,7 @@ export default function App() {
           </Routes>
         </AppShell>
         <SettingsDialog />
+        <DialogHost />
       </div>
     </HashRouter>
   )

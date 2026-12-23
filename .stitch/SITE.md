@@ -10,18 +10,11 @@
 
 ## 2. Visual Language
 
-- **Primary:** 冷静办公（cool office）
-- **Secondary:** 扁平分区（flat panes）
-- **Tertiary:** 单一蓝强调（single office blue）
-
-详见 `.stitch/DESIGN.md`。
+UI 必须 100% 按 WorkBuddy 桌面端实现。只做桌面端，不考虑手机端。详见 [设计规范](./DESIGN.md)。
 
 ## 3. Architecture & File Structure
 
-- 客户端：`mvp_chat/`（Flutter Windows）
-- 主题令牌：`mvp_chat/lib/theme.dart`
-- 主界面：`mvp_chat/lib/screens/workspace_screen.dart`
-- 三栏：`kb_nav_pane` / `markdown_editor_pane` / `chat_side_pane`
+- 客户端：`pc_client/`（Electron）
 - 设计源：`.stitch/DESIGN.md`、本文件
 - Skills：`.agents/skills/`（Stitch skills，工程内安装）
 
@@ -36,18 +29,16 @@
 ## 5. Roadmap
 
 ### High
-- 按 DESIGN.md 完成轻办公视觉重规划并落地 Flutter
+- 按 DESIGN.md 逐页核对 WorkBuddy 桌面端并记录差异
 - 保持现有业务能力：知识库、文档读写、Agent 对话
 
 ### Medium
 - 配置 Stitch MCP 后可用 generate-design 产出对照稿
-- 窄屏栏宽自适应
 
 ### Low
 - 深色模式（当前不在范围）
 
-## 6. Creative Freedom
+## 6. 设计约束
 
-- 允许在 DESIGN.md 令牌内微调间距与字号
-- 禁止偏离「B 端轻办公」定位引入营销站或消费级聊天 UI 气质
-- 禁止新增与需求无关的功能模块
+- 遵守 [AGENTS.md 第三节](../AGENTS.md)，禁止设计插件自行更改风格。
+- 禁止新增与需求无关的功能模块。

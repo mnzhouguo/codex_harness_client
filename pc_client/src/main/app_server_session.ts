@@ -1,209 +1,170 @@
+import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { isAbsolute, relative, sep } from 'node:path'
 import { JsonRpcClient, type JsonRpcInbound } from '../core/json_rpc_client'
 import { buildDeveloperInstructions } from '../core/developer_instructions'
+import type { ConversationEnvironment } from '../shared/models/conversation'
 import { createTimelineItem, type TimelineItem } from '../shared/models/message'
 import type { TurnPrompt, TurnQuestion } from '../shared/models/turn_prompt'
 
-export class AppServerSession {
-  expertSystemPrompt?: string
-  expertRole?: string
-  pendingPrompt: TurnPrompt | null = null
-  replyStreaming = false
-  wireEvents: Array<Record<string, unknown>> = []
-  onChanged?: () => void
+type Approval = { id: unknown; prompt: TurnPrompt & { requestId: string } }
 
-  private initialized = false
-  private threadId: string | null = null
-  private activeTurnId: string | null = null
+export class AppServerSession {
+  onChanged?: () => void
+  private threadId = ''
+  private activeTurnId = ''
   private stopRequested = false
-  private turnCwd = ''
   private messages: TimelineItem[] = []
   private cards = new Map<string, TimelineItem>()
-  private turnDone: { resolve: () => void; reject: (e: Error) => void } | null = null
-  private promptWait: { resolve: (v: Record<string, unknown>) => void } | null = null
-  private unsub?: () => void
+  private approvals: Approval[] = []
+  private early: JsonRpcInbound[] = []
+  private turnDone?: { startedAt: number; resolve: (status: 'completed' | 'interrupted') => void; reject: (error: Error) => void }
 
-  get currentThreadId(): string | null {
-    return this.threadId
+  constructor(private readonly rpc: JsonRpcClient, private readonly protocolPath: string) {
+    rpc.onEvent(event => this.onInbound(event))
+    rpc.onClose(error => this.finishTurn(error))
   }
 
-  setCwd(cwd: string): void {
-    this.turnCwd = cwd
+  get pendingPrompt() {
+    return this.approvals[0]?.prompt ?? null
   }
-
-  constructor(
-    private readonly rpc: JsonRpcClient,
-    private readonly protocolPath: string,
-  ) {}
 
   async initialize(): Promise<void> {
-    if (this.initialized) return
-    this.unsub = this.rpc.onEvent((event) => this.onInbound(event))
     await this.rpc.request('initialize', {
       clientInfo: { name: 'pc_client', title: '企业 AI 空间', version: '0.3.0' },
       capabilities: { experimentalApi: true },
     })
     this.rpc.notify('initialized')
-    this.initialized = true
   }
 
-  async startThread(opts: {
-    cwd: string
-    model?: string
-    modelProvider?: string
-  }): Promise<string> {
-    await this.initialize()
-    this.turnCwd = opts.cwd
-    const developerInstructions = this.developerInstructions()
-    const params: Record<string, unknown> = {
-      cwd: opts.cwd,
-      approvalPolicy: 'on-request',
-      sandbox: 'workspace-write',
-      config: { 'windows.sandbox': 'unelevated' },
+  async bindThread(env: ConversationEnvironment, threadId: string | null): Promise<string> {
+    const roots = env.expertSkillRoots
+    if (roots.length) {
+      await this.rpc.request('skills/extraRoots/set', { extraRoots: roots })
+      const result = await this.rpc.request('skills/list', { cwds: [env.cwd], forceReload: true })
+      const entries = result.data as { skills: { path: string; enabled: boolean }[] }[]
+      const skills = entries.flatMap(entry => entry.skills).filter(skill => skill.enabled)
+      for (const root of roots) {
+        if (!skills.some(skill => {
+          const path = relative(root, skill.path)
+          return !isAbsolute(path) && !path.startsWith('..' + sep) && path !== '..'
+        })) throw new Error('未发现已启用的专家技能，请检查本地技能目录')
+      }
     }
-    if (developerInstructions) params.developerInstructions = developerInstructions
-    if (opts.model?.trim()) params.model = opts.model.trim()
-    if (opts.modelProvider?.trim()) params.modelProvider = opts.modelProvider.trim()
+    const instructions = buildDeveloperInstructions({
+      ...env, protocol: readFileSync(this.protocolPath, 'utf8'),
+    })
+    const params = {
+      cwd: env.cwd, model: env.model, modelProvider: env.providerId,
+      approvalPolicy: 'on-request', sandbox: 'workspace-write',
+      config: { 'windows.sandbox': 'unelevated' },
+      ...(instructions ? { developerInstructions: instructions } : {}),
+    }
+    if (threadId) {
+      try {
+        await this.rpc.request('thread/resume', { ...params, threadId })
+        return threadId
+      } catch (error) {
+        if (!(error instanceof Error && /thread not found|no rollout found/i.test(error.message))) throw error
+      }
+    }
     const result = await this.rpc.request('thread/start', params)
     const thread = result.thread as { id?: string } | undefined
     if (!thread?.id) throw new Error('thread/start 未返回 thread.id')
-    this.threadId = thread.id
     return thread.id
   }
 
-  async resumeThread(threadId: string): Promise<void> {
-    await this.initialize()
-    const developerInstructions = this.developerInstructions()
-    const params: Record<string, unknown> = {
-      threadId,
-      sandbox: 'workspace-write',
-      approvalPolicy: 'on-request',
-      config: { 'windows.sandbox': 'unelevated' },
-    }
-    if (this.turnCwd) params.cwd = this.turnCwd
-    if (developerInstructions) params.developerInstructions = developerInstructions
-    await this.rpc.request('thread/resume', params)
-    this.threadId = threadId
-  }
-
-  async runTurn(opts: {
+  runTurn(opts: {
     threadId: string
+    cwd: string
     userText: string
     messages: TimelineItem[]
-    model?: string
-    additionalContext?: Record<string, Record<string, unknown>>
-  }): Promise<void> {
-    await this.initialize()
+    model: string
+    additionalContext: Record<string, Record<string, unknown>>
+  }): Promise<'completed' | 'interrupted'> {
+    if (this.turnDone) throw new Error('当前回合尚未结束')
     this.messages = opts.messages
     this.threadId = opts.threadId
-    this.activeTurnId = null
-    this.stopRequested = false
-    this.cards.clear()
-    this.replyStreaming = false
-    const params: Record<string, unknown> = {
-      threadId: opts.threadId,
-      approvalPolicy: 'on-request',
-      input: [{ type: 'text', text: opts.userText }],
-    }
-    if (this.turnCwd) {
-      params.sandboxPolicy = {
-        type: 'workspaceWrite',
-        writableRoots: [this.turnCwd],
-        networkAccess: true,
-      }
-    }
-    if (opts.model?.trim()) params.model = opts.model.trim()
-    if (opts.additionalContext) params.additionalContext = opts.additionalContext
-    const started = await this.rpc.request('turn/start', params)
-    this.noteTurn(started)
-    await new Promise<void>((resolve, reject) => {
-      this.turnDone = { resolve, reject }
+    return new Promise((resolve, reject) => {
+      // 回复与首批通知可能在同一个 stdout 数据块中到达。
+      const pending = { resolve, reject, startedAt: Date.now() }
+      this.turnDone = pending
+      this.rpc.request('turn/start', {
+        threadId: opts.threadId, model: opts.model, approvalPolicy: 'on-request',
+        input: [{ type: 'text', text: opts.userText }],
+        sandboxPolicy: { type: 'workspaceWrite', writableRoots: [opts.cwd], networkAccess: true },
+        additionalContext: opts.additionalContext,
+      }).then(result => {
+        if (pending !== this.turnDone) return
+        const turn = result.turn as { id?: string }
+        if (!turn?.id) throw new Error('turn/start 未返回 turn.id')
+        this.activeTurnId = turn.id
+        for (const event of this.early.splice(0)) this.onInbound(event)
+        if (this.stopRequested && this.turnDone) return this.interruptTurn()
+      }).catch(error => {
+        if (pending === this.turnDone) this.finishTurn(error)
+      })
     })
   }
 
   async steerTurn(text: string): Promise<void> {
-    if (!this.threadId || !this.activeTurnId) throw new Error('no active turn to steer')
+    if (!this.activeTurnId || this.stopRequested) throw new Error('当前无法插话')
     await this.rpc.request('turn/steer', {
-      threadId: this.threadId,
-      expectedTurnId: this.activeTurnId,
-      input: [{ type: 'text', text }],
+      threadId: this.threadId, expectedTurnId: this.activeTurnId, input: [{ type: 'text', text }],
     })
   }
 
   async interruptTurn(): Promise<void> {
+    if (!this.turnDone) return
     this.stopRequested = true
-    this.answerPrompt({ decision: 'cancel' })
-    if (!this.threadId || !this.activeTurnId) {
-      this.finishTurn()
-      return
-    }
-    await this.rpc.request('turn/interrupt', {
-      threadId: this.threadId,
-      turnId: this.activeTurnId,
-    })
+    this.cancelApprovals()
+    if (!this.activeTurnId) return
+    await this.rpc.request('turn/interrupt', { threadId: this.threadId, turnId: this.activeTurnId })
   }
 
-  submitPromptAnswer(result: Record<string, unknown>): void {
-    const kind = this.pendingPrompt?.kind
-    if (kind === 'permissions') {
-      const accept = result.decision === 'accept'
-      this.answerPrompt({ permissions: accept ? this.pendingPrompt?.permissions ?? {} : {} })
-      return
+  submitPromptAnswer(requestId: string, result: Record<string, unknown>): void {
+    const current = this.approvals[0]
+    if (!current || requestId !== current.prompt.requestId) throw new Error('审批已失效')
+    const { id, prompt } = current
+    if (prompt.kind === 'questions' && result.decision !== 'cancel') {
+      const answers = result.answers as Record<string, { answers: string[] }>
+      if (prompt.questions.some(q => !answers?.[q.id]?.answers?.[0]?.trim())) throw new Error('请回答每个问题')
     }
-    if (kind === 'questions') {
-      this.answerPrompt({ answers: (result.answers as Record<string, unknown>) ?? {} })
-      return
+    this.approvals.shift()
+    const decision = result.decision === 'accept' ? 'accept' : result.decision === 'cancel' ? 'cancel' : 'decline'
+    if (prompt.kind === 'permissions') {
+      this.rpc.respond(id, { permissions: decision === 'accept' ? prompt.permissions : {}, scope: 'turn' })
+    } else if (prompt.kind === 'questions') {
+      this.rpc.respond(id, { answers: result.answers ?? {} })
+    } else {
+      this.rpc.respond(id, { decision })
     }
-    this.answerPrompt({ decision: String(result.decision ?? 'decline') })
+    this.onChanged?.()
   }
 
-  close(): void {
-    this.unsub?.()
-    this.initialized = false
-    this.answerPrompt({ decision: 'cancel' })
-    this.turnDone?.reject(new Error('session closed'))
-    this.turnDone = null
-  }
-
-  private developerInstructions(): string | null {
-    const protocol = readFileSync(this.protocolPath, 'utf8')
-    return buildDeveloperInstructions({
-      expertSystemPrompt: this.expertSystemPrompt,
-      expertRole: this.expertRole,
-      protocol,
-    })
+  private cancelApprovals() {
+    while (this.pendingPrompt) this.submitPromptAnswer(this.pendingPrompt.requestId, { decision: 'cancel' })
   }
 
   private onInbound(event: JsonRpcInbound): void {
-    this.wireEvents.push({ method: event.method, params: event.params, id: event.type === 'request' ? event.id : undefined })
+    const { method, params } = event
+    const turnId = params.turnId ?? (params.turn as { id?: string } | undefined)?.id
+    if (!this.turnDone || params.threadId !== this.threadId || !turnId ||
+        (this.activeTurnId && turnId !== this.activeTurnId)) {
+      if (event.type === 'request') this.rpc.respond(event.id, {})
+      return
+    }
+    if (!this.activeTurnId) {
+      this.early.push(event)
+      return
+    }
     if (event.type === 'request') {
-      void this.handleRequest(event.id, event.method, event.params)
+      const prompt = this.promptFrom(method, params)
+      if (!prompt) return this.rpc.respond(event.id, {})
+      this.approvals.push({ id: event.id, prompt: { ...prompt, requestId: randomUUID() } })
+      if (this.stopRequested) this.cancelApprovals()
+      this.onChanged?.()
       return
-    }
-    this.handleNotification(event.method, event.params)
-  }
-
-  private async handleRequest(id: unknown, method: string, params: Record<string, unknown>): Promise<void> {
-    const prompt = this.promptFrom(method, params)
-    if (!prompt) {
-      this.rpc.respond(id, {})
-      return
-    }
-    this.pendingPrompt = prompt
-    this.onChanged?.()
-    const result = await new Promise<Record<string, unknown>>((resolve) => {
-      this.promptWait = { resolve }
-    })
-    this.pendingPrompt = null
-    this.rpc.respond(id, result)
-    this.onChanged?.()
-  }
-
-  private handleNotification(method: string, params: Record<string, unknown>): void {
-    this.noteTurn(params)
-    if (method === 'turn/started' && this.stopRequested) {
-      void this.interruptTurn()
     }
     if (method === 'item/agentMessage/delta') {
       const itemId = String(params.itemId ?? params.id ?? '')
@@ -211,7 +172,6 @@ export class AppServerSession {
       const card = this.ensureCard(itemId, 'assistantText')
       card.text += delta
       card.running = true
-      this.replyStreaming = true
       this.onChanged?.()
       return
     }
@@ -236,21 +196,32 @@ export class AppServerSession {
       return
     }
     if (method === 'turn/completed') {
-      this.replyStreaming = false
-      for (const item of this.messages) item.running = false
-      const status = String((params.turn as { status?: string } | undefined)?.status ?? '')
-      if (status === 'interrupted') {
-        this.messages.push(createTimelineItem({ id: `stop-${Date.now()}`, kind: 'status', text: '已停止' }))
-      } else {
-        const last = [...this.messages].reverse().find((m) => m.kind === 'assistantText')
-        if (last && last.elapsedSeconds == null) {
-          const started = Date.parse(last.createdAt)
-          last.elapsedSeconds = Number.isFinite(started) ? Math.max(0, Math.round((Date.now() - started) / 1000)) : 0
-        }
-      }
-      this.finishTurn()
-      this.onChanged?.()
+      const turn = params.turn as { status: string; error?: { message?: string } }
+      if (turn.status === 'failed') return this.finishTurn(new Error(turn.error?.message || 'Codex 回合失败'))
+      if (turn.status === 'interrupted') {
+        this.messages.push(createTimelineItem({ id: randomUUID(), kind: 'status', text: '已停止' }))
+      } else if (turn.status === 'completed') {
+        const last = [...this.cards.values()].reverse().find(m => m.kind === 'assistantText')
+        if (last) last.elapsedSeconds = Math.max(0, Math.round((Date.now() - this.turnDone.startedAt) / 1000))
+      } else return this.finishTurn(new Error('未知的回合结束状态'))
+      this.finishTurn(undefined, turn.status)
     }
+  }
+
+  private finishTurn(error?: Error, status: 'completed' | 'interrupted' = 'interrupted') {
+    const pending = this.turnDone
+    if (!pending) return
+    this.turnDone = undefined
+    this.activeTurnId = ''
+    this.stopRequested = false
+    this.early = []
+    this.cancelApprovals()
+    for (const item of this.cards.values()) item.running = false
+    this.cards.clear()
+    this.messages = []
+    if (error) pending.reject(error)
+    else pending.resolve(status)
+    this.onChanged?.()
   }
 
   private applyItem(item: Record<string, unknown>, completed: boolean): void {
@@ -261,7 +232,6 @@ export class AppServerSession {
       if (typeof item.text === 'string' && item.text) card.text = item.text
       if (typeof item.phase === 'string') card.phase = item.phase
       card.running = !completed
-      if (completed) this.replyStreaming = false
     } else if (type === 'commandExecution') {
       const card = this.ensureCard(id, 'command')
       card.title = String(item.command ?? card.title ?? '命令')
@@ -271,6 +241,7 @@ export class AppServerSession {
       const card = this.ensureCard(id, 'fileChange')
       const changes = item.changes
       if (Array.isArray(changes)) {
+        card.text = changes.map(c => String(c?.diff ?? '')).filter(Boolean).join('\n')
         card.paths = changes
           .map((c) => (c && typeof c === 'object' ? String((c as { path?: string }).path ?? '') : ''))
           .filter(Boolean)
@@ -353,26 +324,4 @@ export class AppServerSession {
     return null
   }
 
-  private answerPrompt(result: Record<string, unknown>): void {
-    this.promptWait?.resolve(result)
-    this.promptWait = null
-  }
-
-  private noteTurn(params: Record<string, unknown>): void {
-    const turnId = params.turnId
-    if (typeof turnId === 'string' && turnId) this.activeTurnId = turnId
-    const turn = params.turn as { id?: string } | undefined
-    if (turn?.id) this.activeTurnId = turn.id
-  }
-
-  private finishTurn(): void {
-    this.turnDone?.resolve()
-    this.turnDone = null
-    this.activeTurnId = null
-    this.stopRequested = false
-  }
-}
-
-export function protocolFileFrom(root: string): string {
-  return join(root, 'src', 'assets', 'prompts', 'protocol.txt')
 }

@@ -1,0 +1,185 @@
+.dialog-mask {
+  position: fixed;
+  inset: 0;
+  background: rgb(20 24 32 / 32%);
+  z-index: 1000;
+  -webkit-app-region: no-drag;
+}
+.dialog-mask ~ .dialog-mask {
+  background: rgb(20 24 32 / 18%);
+}
+.ui-dialog ~ .ui-dialog {
+  max-width: 384px;
+}
+.ui-dialog {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 1000;
+  width: 432px;
+  max-width: calc(100vw - 64px);
+  max-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: white;
+  color: #202124;
+  font-size: 14px;
+  border-radius: 17px;
+  box-shadow:
+    0 22px 70px #10182826,
+    0 4px 16px #1018280d;
+  outline: none;
+  -webkit-app-region: no-drag;
+}
+.ui-dialog.settings-dialog {
+  flex-direction: row;
+}
+.ui-dialog.new-project {
+  width: 600px;
+}
+.ui-dialog.global-search {
+  width: 760px;
+}
+.ui-head {
+  padding: 20px 19px 0 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.ui-head h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 28px;
+}
+.ui-head button {
+  display: grid;
+  place-items: center;
+  background: none;
+  color: #63666b;
+  border: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.ui-head button:hover {
+  background: #f1f2f4;
+}
+.ui-dialog .ui-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 14px 24px 24px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  scroll-padding-block: 12px 84px;
+}
+.ui-form label {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+.ui-form label.inline-check {
+  display: flex;
+  align-items: center;
+}
+.ui-form input[type='checkbox'] {
+  accent-color: #191919;
+  width: 16px;
+  height: 16px;
+}
+.ui-form :is(input:not([type='checkbox']), textarea, select) {
+  min-width: 0;
+  width: 100%;
+  padding: 9px 12px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  color: #202124;
+  background: #fff;
+  border: 1px solid #dddfe3;
+  border-radius: 9px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.ui-form :is(input:not([type='checkbox']), textarea, select):focus {
+  outline: none;
+  border-color: #56585b;
+  box-shadow: 0 0 0 3px #1416190a;
+}
+.ui-form :is(small, .faint) {
+  color: #73767d;
+  font-size: 13px;
+}
+.ui-message {
+  margin: 0;
+  line-height: 1.75;
+  color: #565961;
+  white-space: pre-wrap;
+}
+.ui-validation {
+  padding: 12px 24px 0;
+}
+.ui-validation,
+.ui-form [role='alert'] {
+  color: #b23526;
+  font-size: 13px;
+}
+.ui-form footer {
+  position: sticky;
+  bottom: -24px;
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  padding: 8px 0 24px;
+  margin-bottom: -24px;
+  background: white;
+}
+.ui-dialog .ui-form :is(footer button, footer a, button.ink-btn, .group-parent button) {
+  font: inherit;
+  font-weight: 500;
+  text-align: center;
+  text-decoration: none;
+  padding: 0 16px;
+  min-width: 76px;
+  height: 36px;
+  line-height: 34px;
+  border: 1px solid #dedfe2;
+  border-radius: 9px;
+  color: #303237;
+  background: white;
+  cursor: pointer;
+}
+.ui-dialog .ui-form :is(footer button, footer a, button.ink-btn, .group-parent button):hover {
+  background: #f6f6f7;
+}
+.ui-dialog .ui-form :is(button, a).ink-btn {
+  background: #191919;
+  border-color: #191919;
+  color: white;
+}
+.ui-dialog .ui-form :is(button, a).ink-btn:hover {
+  background: #333;
+}
+.ui-dialog .ui-form button.ui-danger {
+  color: white;
+  background: #c0382e;
+  border-color: #c0382e;
+}
+.ui-dialog .ui-form button.ui-danger:hover {
+  background: #ab3128;
+}
+.ui-dialog button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.ui-dialog button:focus-visible {
+  outline: 2px solid #888;
+  outline-offset: 2px;
+}

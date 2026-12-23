@@ -1,8 +1,9 @@
 import { app, BrowserWindow, session } from 'electron'
+import dialogStyles from '../shared/dialog.css?raw'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 
-const isDev = !!process.env.ELECTRON_RENDERER_URL
+const rendererUrl = process.env.ELECTRON_RENDERER_URL
 
 function appIconPath(): string | undefined {
   const candidates = [
@@ -14,7 +15,7 @@ function appIconPath(): string | undefined {
   return candidates.find((p) => existsSync(p))
 }
 
-export function createMainWindow(): BrowserWindow {
+export function createMainWindow(startupError?: string): BrowserWindow {
   const icon = appIconPath()
   const win = new BrowserWindow({
     width: 1280,
@@ -29,15 +30,23 @@ export function createMainWindow(): BrowserWindow {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      disableDialogs: true,
       webSecurity: true,
       backgroundThrottling: false,
     },
   })
 
+  let recovering = false
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (event, url) => {
-    const allowed = isDev
-      ? url.startsWith(process.env.ELECTRON_RENDERER_URL ?? '')
+    if (recovering) {
+      event.preventDefault()
+      if (url === 'app:quit') win.close()
+      if (url === 'app:retry' && startupError === undefined) void loadPage()
+      return
+    }
+    const allowed = rendererUrl
+      ? new URL(url).origin === new URL(rendererUrl).origin
       : url.startsWith('file:') || url.startsWith('app:')
     if (!allowed) event.preventDefault()
   })
@@ -46,30 +55,38 @@ export function createMainWindow(): BrowserWindow {
     callback(permission === 'media')
   })
 
-  const showWindow = () => {
-    if (win.isDestroyed()) return
-    if (win.isMinimized()) win.restore()
-    win.show()
-  }
-  win.once('ready-to-show', showWindow)
-  win.webContents.once('did-finish-load', showWindow)
-  const showTimer = setTimeout(showWindow, 4000)
-  win.on('closed', () => clearTimeout(showTimer))
+  win.once('ready-to-show', () => win.show())
 
-  const loadPage = () => {
-    if (isDev && process.env.ELECTRON_RENDERER_URL) return win.loadURL(process.env.ELECTRON_RENDERER_URL)
-    return win.loadFile(join(__dirname, '../renderer/index.html'))
+  // 工作台尚未加载时也使用与渲染进程相同的弹窗样式。恢复页不运行脚本。
+  const recover = async (title: string, detail: string) => {
+    recovering = true
+    const safe = detail.replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+    const html = `<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+      <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+      <style>*{box-sizing:border-box}body{background:#f7f7f7;font:14px "Microsoft YaHei",sans-serif}${dialogStyles}</style>
+      <div class="dialog-mask"></div><main class="ui-dialog">
+      <div class="ui-head"><h2>${title}</h2></div>
+      <div class="ui-form"><p class="ui-message">${safe}</p><footer>
+      <a href="app:quit">退出</a>${startupError === undefined ? '<a class="ink-btn" href="app:retry">重新加载</a>' : ''}
+      </footer></div></main></html>`
+    await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html))
+    if (!win.isDestroyed()) win.show()
   }
-  let retried = false
-  win.webContents.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
-    if (!isMainFrame || code === -3) return
-    console.error(`页面加载失败 ${code} ${description} ${url}`)
-    if (retried) return
-    retried = true
-    setTimeout(() => {
-      if (!win.isDestroyed()) void loadPage()
-    }, 500)
-  })
+  const loadPage = async () => {
+    if (startupError !== undefined) return recover('无法读取工作台数据', startupError)
+    recovering = false
+    try {
+      if (rendererUrl) await win.loadURL(rendererUrl)
+      else await win.loadFile(join(__dirname, '../renderer/index.html'))
+    } catch (err) {
+      if (win.isDestroyed()) return
+      console.error('工作台加载失败', err)
+      await recover(
+        '无法加载工作台',
+        rendererUrl ? '请检查本机页面开发服务是否正常运行。' : '请检查应用文件是否完整。',
+      )
+    }
+  }
   win.webContents.on('render-process-gone', (_event, details) => {
     console.error(`渲染进程退出 ${details.reason}`)
     if (!win.isDestroyed()) void loadPage()

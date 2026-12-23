@@ -1,10 +1,54 @@
 /** @vitest-environment jsdom */
-import { render, screen } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { ConversationTurnList } from '../src/renderer/src/components/conversation/ConversationTurnList'
 
 describe('ConversationTurnList', () => {
+  afterEach(cleanup)
+
+  it('shows one progress entry for the whole answer and reveals ordered notes on demand', async () => {
+    render(
+      <ConversationTurnList
+        running={false}
+        messages={[
+          {
+            id: 't1',
+            paths: [],
+            running: false,
+            kind: 'assistantText',
+            text: '检查配置',
+            phase: 'commentary',
+          },
+          { id: 'c1', paths: [], running: false, kind: 'command', title: 'dir', text: 'result' },
+          {
+            id: 't2',
+            paths: [],
+            running: false,
+            kind: 'assistantText',
+            text: '核对结果',
+            phase: 'commentary',
+          },
+          {
+            id: 'a1',
+            paths: [],
+            running: false,
+            kind: 'assistantText',
+            text: '已整理',
+            phase: 'final_answer',
+            elapsedSeconds: 12,
+          },
+        ]}
+      />,
+    )
+    expect(screen.getByText('已整理')).toBeTruthy()
+    expect(screen.queryByText('检查配置')).toBeNull()
+    await userEvent.click(screen.getByText('已完成 12s'))
+    expect(screen.getByText('检查配置')).toBeTruthy()
+    expect(screen.getByText('dir')).toBeTruthy()
+    expect(screen.getByText('核对结果')).toBeTruthy()
+  })
+
   it('shows L1 activity summary and hides L2 until opened', async () => {
     render(
       <ConversationTurnList

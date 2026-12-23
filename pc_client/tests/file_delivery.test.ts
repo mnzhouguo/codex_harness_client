@@ -9,12 +9,12 @@ describe('file_delivery', () => {
         createTimelineItem({
           id: 'f1',
           kind: 'fileChange',
-          paths: ['src/a.dart', 'readme.md'],
+          paths: ['src/a.ts', 'readme.md'],
         }),
         createTimelineItem({
           id: 'a1',
           kind: 'assistantText',
-          text: '见 :codex-file-citation{path="src/a.dart" line=9} 与 `extra.txt`',
+          text: '见 :codex-file-citation{path="src/a.ts" line=9} 与 `extra.txt`',
           phase: 'final_answer',
           edits: [
             {
@@ -31,8 +31,8 @@ describe('file_delivery', () => {
       ],
       'D:\\proj',
     )
-    expect(files.map((f) => f.basename)).toEqual(expect.arrayContaining(['a.dart', 'readme.md', 'extra.txt', 'notes.md']))
-    expect(files.find((f) => f.basename === 'a.dart')?.source).toBe('fileChange')
+    expect(files.map((f) => f.basename)).toEqual(expect.arrayContaining(['a.ts', 'readme.md', 'extra.txt', 'notes.md']))
+    expect(files.find((f) => f.basename === 'a.ts')?.source).toBe('fileChange')
   })
 
   it('collects command patch paths', () => {

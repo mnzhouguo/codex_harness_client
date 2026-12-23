@@ -1,3 +1,4 @@
+import { useAppStore } from '../../stores/app_store'
 import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { MarkdownBody } from '../conversation/MarkdownBody'
 import { SourceEditor } from './SourceEditor'
@@ -9,20 +10,19 @@ import {
   mediaTypes,
   previewKind,
   type PreviewKind,
-} from './filePreviewKind'
+} from '@shared/filePreviewKind'
 
+const DocxPreview = lazy(() => import('./DocxPreview'))
 const PdfPreview = lazy(() => import('./PdfPreview').then((module) => ({ default: module.PdfPreview })))
-const OfficePreview = lazy(() => import('./OfficePreview').then((module) => ({ default: module.OfficePreview })))
+const OfficePreview = lazy(() =>
+  import('./OfficePreview').then((module) => ({ default: module.OfficePreview })),
+)
 
-class PreviewBoundary extends Component<{ children: ReactNode; resetKey: string }, { error: string | null }> {
+class PreviewBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
   state = { error: null as string | null }
 
   static getDerivedStateFromError(error: unknown) {
     return { error: error instanceof Error ? error.message : String(error) }
-  }
-
-  componentDidUpdate(prev: { resetKey: string }) {
-    if (prev.resetKey !== this.props.resetKey && this.state.error) this.setState({ error: null })
   }
 
   render() {
@@ -31,25 +31,25 @@ class PreviewBoundary extends Component<{ children: ReactNode; resetKey: string 
   }
 }
 
-function useBinaryFile(path: string, enabled: boolean) {
-  const [state, setState] = useState<{ path: string; data?: Uint8Array; error?: string }>({ path: '' })
+function useBinaryFile(path: string) {
+  const activeId = useAppStore((s) => s.activeId)
+  const [state, setState] = useState<{ data?: Uint8Array; error?: string }>({})
   useEffect(() => {
-    if (!enabled) return
     let active = true
-    setState({ path })
-    window.api
-      .readFile(path, 'base64')
-      .then((base64) => {
-        if (active) setState({ path, data: base64ToBytes(base64) })
-      })
-      .catch((error: unknown) => {
-        if (active) setState({ path, error: error instanceof Error ? error.message : String(error) })
-      })
+    queueMicrotask(async () => {
+      if (!active) return
+      try {
+        const base64 = await window.api.readFile(activeId, path, 'base64')
+        if (active) setState({ data: base64ToBytes(base64) })
+      } catch (error) {
+        if (active) setState({ error: error instanceof Error ? error.message : String(error) })
+      }
+    })
     return () => {
       active = false
     }
-  }, [path, enabled])
-  return state.path === path ? state : { path }
+  }, [path, activeId])
+  return state
 }
 
 function MediaPreview({ kind, data, path }: { kind: PreviewKind; data: Uint8Array; path: string }) {
@@ -62,19 +62,49 @@ function MediaPreview({ kind, data, path }: { kind: PreviewKind; data: Uint8Arra
   }, [data, path])
   if (!url) return null
   const name = path.split(/[\\/]/).pop()
-  if (kind === 'image') return <div className="media-preview"><img src={url} alt={name} /></div>
-  if (kind === 'audio') return <div className="media-preview"><audio src={url} controls /></div>
-  return <div className="media-preview"><video src={url} controls /></div>
+  if (kind === 'image')
+    return (
+      <div className="media-preview">
+        <img src={url} alt={name} />
+      </div>
+    )
+  if (kind === 'audio')
+    return (
+      <div className="media-preview">
+        <audio src={url} controls />
+      </div>
+    )
+  return (
+    <div className="media-preview">
+      <video src={url} controls />
+    </div>
+  )
 }
 
 function BinaryPreview({ kind, path }: { kind: PreviewKind; path: string }) {
-  const file = useBinaryFile(path, true)
+  const file = useBinaryFile(path)
   if (file.error) return <div className="preview-status">{file.error}</div>
   if (!file.data) return <div className="preview-status">正在读取文件…</div>
+  return <BinaryContent kind={kind} path={path} data={file.data} />
+}
+
+export function BinaryContent({ kind, path, data }: { kind: PreviewKind; path: string; data: Uint8Array }) {
   const name = path.split(/[\\/]/).pop() ?? path
-  if (kind === 'pdf') return <PdfPreview data={file.data} />
-  if (kind === 'docx' || kind === 'xlsx' || kind === 'pptx') return <OfficePreview kind={kind} data={file.data} name={name} />
-  return <MediaPreview kind={kind} data={file.data} path={path} />
+  return (
+    <PreviewBoundary key={path}>
+      <Suspense fallback={<div className="preview-status">正在加载预览组件…</div>}>
+        {kind === 'pdf' ? (
+          <PdfPreview data={data} />
+        ) : kind === 'docx' ? (
+          <DocxPreview data={data} name={name} />
+        ) : kind === 'xlsx' || kind === 'pptx' ? (
+          <OfficePreview kind={kind} data={data} name={name} />
+        ) : (
+          <MediaPreview kind={kind} data={data} path={path} />
+        )}
+      </Suspense>
+    </PreviewBoundary>
+  )
 }
 
 export function FilePreview({
@@ -90,13 +120,14 @@ export function FilePreview({
   draft: string
   onDraft: (value: string) => void
 }) {
+  const activeId = useAppStore((s) => s.activeId)
   const kind = previewKind(path)
 
   if (kind === 'archive') {
     return (
       <div className="preview-status">
         这个文件不能在文件栏中预览。
-        <button type="button" className="ghost" onClick={() => void window.api.revealFile(path)}>
+        <button type="button" className="ghost" onClick={() => void window.api.revealFile(activeId, path)}>
           在资源管理器中显示
         </button>
       </div>
@@ -107,7 +138,7 @@ export function FilePreview({
     return (
       <div className="preview-status">
         暂不支持预览这种文件。
-        <button type="button" className="ghost" onClick={() => void window.api.revealFile(path)}>
+        <button type="button" className="ghost" onClick={() => void window.api.revealFile(activeId, path)}>
           在资源管理器中显示
         </button>
       </div>
@@ -115,25 +146,25 @@ export function FilePreview({
   }
 
   if (isBinaryPreview(kind)) {
-    return (
-      <PreviewBoundary resetKey={path}>
-        <Suspense fallback={<div className="preview-status">正在加载预览组件…</div>}>
-          <BinaryPreview kind={kind} path={path} />
-        </Suspense>
-      </PreviewBoundary>
-    )
+    return <BinaryPreview key={JSON.stringify([activeId, path])} kind={kind} path={path} />
   }
 
   if (editing) return <SourceEditor value={draft} onChange={onDraft} />
 
   if (kind === 'markdown') {
-    return <MarkdownBody text={text.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n?/, '') || '_空文件_'} cite={false} />
+    return (
+      <MarkdownBody
+        text={text.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n?/, '') || '_空文件_'}
+        cite={false}
+      />
+    )
   }
   if (kind === 'html') {
     return <iframe className="html-preview" title={path} sandbox="" srcDoc={text} />
   }
   if (kind === 'code') return <CodePreview path={path} value={text} />
-  if (kind === 'text' || kind === 'unsupported') return <pre className="plain-preview">{text || '（空文件）'}</pre>
+  if (kind === 'text' || kind === 'unsupported')
+    return <pre className="plain-preview">{text || '（空文件）'}</pre>
   return null
 }
 

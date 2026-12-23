@@ -1,20 +1,19 @@
-import { useEffect, useRef, useState } from 'react'
-import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Panel, PanelGroup, PanelResizeHandle, type ImperativePanelHandle } from 'react-resizable-panels'
+import { isWordFile } from '../components/delivery/MarkdownFileIcon'
 import { ChatSidePane } from '../components/conversation/ChatSidePane'
-import { FileDeliveryPane } from '../components/delivery/FileDeliveryPane'
 import { useAppStore } from '../stores/app_store'
 
-function deliveryWidth(win: number, stored: number | null): number {
-  const sidebar = win < 640 ? 0 : 264
-  const handle = sidebar > 0 ? 6 : 0
-  const fallback = Math.min(394, Math.max(292, win * 0.24))
-  const maxDoc = Math.max(280, win - sidebar - 426 - handle)
-  return Math.min(maxDoc, Math.max(280, stored ?? fallback))
-}
+const loadDelivery = () =>
+  import('../components/delivery/FileDeliveryPane').then((m) => ({ default: m.FileDeliveryPane }))
+const Delivery = lazy(loadDelivery)
 
-function deliveryPct(win: number, stored: number | null): number {
-  const sidebar = win < 640 ? 0 : 264
-  return (deliveryWidth(win, stored) / Math.max(1, win - sidebar)) * 100
+function FileDeliveryPane() {
+  return (
+    <Suspense fallback={<div className="preview-status">正在加载文件栏…</div>}>
+      <Delivery />
+    </Suspense>
+  )
 }
 
 export function WorkspacePage() {
@@ -22,61 +21,92 @@ export function WorkspacePage() {
   const setDeliveryVisible = useAppStore((s) => s.setDeliveryVisible)
   const documentWidth = useAppStore((s) => s.documentWidth)
   const activeId = useAppStore((s) => s.activeId)
-  const [compact, setCompact] = useState(false)
-  const [docPct, setDocPct] = useState(() =>
-    deliveryPct(typeof window === 'undefined' ? 1280 : window.innerWidth, documentWidth),
-  )
-  const dragging = useRef(false)
+  const hasWord = useAppStore((s) => s.deliveredFiles.some((file) => isWordFile(file.path)))
+  useEffect(() => {
+    if (!hasWord || !window.requestIdleCallback) return
+    const handle = requestIdleCallback(() => {
+      // 只预热组件。工作区文档始终在用户点击后按权限读取。
+      void Promise.all([loadDelivery(), import('../components/delivery/DocxPreview')]).catch(() => {})
+    })
+    return () => cancelIdleCallback(handle)
+  }, [hasWord])
+  const host = useRef<HTMLDivElement>(null)
+  const documentPanel = useRef<ImperativePanelHandle>(null)
+  const [width, setWidth] = useState(0)
+  const minChat = 426
+  const minDocument = 340
+  const available = Math.max(1, width - 1)
+  const split = deliveryVisible && available >= minChat + minDocument
+  const docWidth = Math.min(available - minChat, Math.max(minDocument, documentWidth ?? available / 2))
+  const docPct = split ? (100 * docWidth) / available : 50
 
   useEffect(() => {
-    useAppStore.setState({ deliveryVisible: false })
+    if (!useAppStore.getState().libraryMode) setDeliveryVisible(false)
   }, [activeId])
 
-  useEffect(() => {
-    const sync = () => {
-      setCompact(window.innerWidth < 960)
-      setDocPct(deliveryPct(window.innerWidth, documentWidth))
-    }
+  useLayoutEffect(() => {
+    const el = host.current!
+    const sync = () => setWidth(el.clientWidth)
     sync()
-    window.addEventListener('resize', sync)
-    return () => window.removeEventListener('resize', sync)
-  }, [documentWidth])
+    const observer = new ResizeObserver(sync)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
 
-  if (!deliveryVisible) return <ChatSidePane />
-  if (compact) {
-    return (
-      <div className="workspace-main compact-workspace">
-        <ChatSidePane />
-        <div className="delivery-drawer-mask" onClick={() => setDeliveryVisible(false)} />
-        <div className="delivery-drawer">
-          <div className="delivery-wrap">
-            <FileDeliveryPane />
-          </div>
-        </div>
-      </div>
-    )
-  }
+  useLayoutEffect(() => {
+    if (split) documentPanel.current?.resize(docPct)
+  }, [split, docPct])
+
+  useEffect(() => {
+    if (!deliveryVisible) return
+    const close = (e: KeyboardEvent) => {
+      if (
+        e.key === 'Escape' &&
+        !document.querySelector('.dialog-mask,.file-menu,.chat-pop,.model-menu,.attach-menu,.prompt-panel')
+      )
+        setDeliveryVisible(false)
+    }
+    window.addEventListener('keydown', close)
+    return () => window.removeEventListener('keydown', close)
+  }, [deliveryVisible])
+
+  const delivery = <FileDeliveryPane key={activeId} />
   return (
-    <PanelGroup
-      key={Math.round(docPct * 10)}
-      direction="horizontal"
-      className="workspace-main"
-      onLayout={(sizes) => {
-        if (!dragging.current) return
-        const sidebar = window.innerWidth < 640 ? 0 : 264
-        const px = Math.round(((sizes[1] ?? 0) / 100) * Math.max(1, window.innerWidth - sidebar))
-        void window.api.saveSettings({ documentWidth: px }).then((s) => useAppStore.getState().hydrate(s as never))
-      }}
-    >
-      <Panel defaultSize={100 - docPct} minSize={(426 / Math.max(1, window.innerWidth - 264)) * 100}>
-        <ChatSidePane />
-      </Panel>
-      <PanelResizeHandle className="resize-handle" onDragging={(value) => { dragging.current = value }} />
-      <Panel defaultSize={docPct} minSize={22} maxSize={72}>
-        <div className="delivery-wrap">
-          <FileDeliveryPane />
-        </div>
-      </Panel>
-    </PanelGroup>
+    <div ref={host} className="workspace-main">
+      <PanelGroup direction="horizontal">
+        <Panel id="chat" order={1} minSize={split ? (minChat * 100) / available : 0}>
+          <ChatSidePane />
+        </Panel>
+        {split && (
+          <>
+            <PanelResizeHandle
+              className="resize-handle"
+              onDragging={(dragging) => {
+                if (dragging || !documentPanel.current) return
+                const px = Math.round((documentPanel.current.getSize() * available) / 100)
+                void window.api
+                  .saveSettings({ documentWidth: px })
+                  .then((s) => useAppStore.getState().hydrate(s as never))
+              }}
+            />
+            <Panel
+              id="delivery"
+              order={2}
+              ref={documentPanel}
+              defaultSize={docPct}
+              minSize={(minDocument * 100) / available}
+            >
+              {delivery}
+            </Panel>
+          </>
+        )}
+      </PanelGroup>
+      {deliveryVisible && !split && (
+        <>
+          <div className="delivery-drawer-mask" onClick={() => setDeliveryVisible(false)} />
+          <div className="delivery-drawer">{delivery}</div>
+        </>
+      )}
+    </div>
   )
 }

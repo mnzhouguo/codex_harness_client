@@ -1,25 +1,32 @@
+import { useId, type ReactNode } from 'react'
+
 export function PathField({
   label,
   value,
   onChange,
-  onBrowse,
+  file = false,
+  children,
 }: {
   label: string
   value: string
   onChange: (value: string) => void
-  onBrowse?: () => void
+  file?: boolean
+  children?: ReactNode
 }) {
+  const id = useId()
+  const browse = async () => {
+    const picked = await (file ? window.api.pickFile() : window.api.openDirectory())
+    if (picked) onChange(picked)
+  }
+
   return (
-    <label className="path-field">
-      {label}
+    <div className="path-field">
+      <label htmlFor={id}>{label}</label>
       <div className="path-row">
-        <input value={value} onChange={(e) => onChange(e.target.value)} />
-        {onBrowse && (
-          <button type="button" className="outline-btn" onClick={onBrowse}>
-            浏览
-          </button>
-        )}
+        <input id={id} value={value} onChange={(e) => onChange(e.target.value)} />
+        <button type="button" className="outline-btn" onClick={browse}>浏览</button>
+        {children}
       </div>
-    </label>
+    </div>
   )
 }

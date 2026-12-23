@@ -24,6 +24,10 @@ describe('llm_providers', () => {
     expect(resolved?.id === chatOnly.id && resolved.wireApi !== 'responses').toBe(false)
   })
 
+  it('does not send to another provider when the selected provider is missing', () => {
+    expect(resolveCodexProvider([builtinTalkweb('k')], 'removed')).toBeNull()
+  })
+
   it('merges builtin providers', () => {
     const merged = mergeProviders([])
     expect(merged.map((p) => p.id)).toEqual(['talkweb', 'deepseek'])

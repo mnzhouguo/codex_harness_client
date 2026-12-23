@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { LlmProvider } from '../shared/models/llm_provider'
-import { hasKey, supportsCodex } from '../shared/models/llm_provider'
+import { supportsCodex } from '../shared/models/llm_provider'
 
 export const talkwebProviderId = 'talkweb'
 export const deepseekProviderId = 'deepseek'
@@ -71,8 +71,7 @@ export function resolveCodexProvider(
   activeId?: string | null,
 ): LlmProvider | null {
   const active = findProvider(providers, activeId)
-  if (active && supportsCodex(active)) return active
-  return providers.find((p) => supportsCodex(p) && hasKey(p)) ?? providers.find(supportsCodex) ?? null
+  return active && supportsCodex(active) ? active : null
 }
 
 export function modelsForProvider(provider: LlmProvider | null, catalog: string[]): string[] {

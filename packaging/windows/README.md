@@ -1,6 +1,6 @@
 # Windows 安装包
 
-用 **electron-builder（NSIS）** 打出 `企业AI空间-Setup-x.y.z.exe`。`mvp_chat/` 本阶段保留作对照，不作为新安装包载体。
+用 **electron-builder（NSIS）** 打出 `企业AI空间-Setup-x.y.z.exe`。
 
 ## 前置
 

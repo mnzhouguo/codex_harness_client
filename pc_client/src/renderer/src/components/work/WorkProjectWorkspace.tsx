@@ -1,216 +1,341 @@
-import { useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
-import { ChatComposer } from '../conversation/ChatComposer'
+import { ProjectAssets } from './ProjectAssets'
+import type { Asset } from './AssetDocument'
+import {
+  ArrowLeft,
+  CheckCheck,
+  ChevronRight,
+  CircleCheck,
+  CircleDashed,
+  CirclePause,
+  CircleDot,
+  Folder,
+  ListChecks,
+  MessageSquarePlus,
+  MessagesSquare,
+  PanelRight,
+  Plug,
+  AlignLeft,
+  Users,
+  Bot,
+  Columns3,
+  X,
+} from 'lucide-react'
+import { TeamProject, type Project } from './TeamProject'
+import { useEffect, useState } from 'react'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useAppStore } from '../../stores/app_store'
-import { MaterialIcon } from '../ui/MaterialIcon'
+import { projectDate, ProjectFolder } from './ProjectDetails'
+import { Phase } from './Phase'
 
 const tabs = [
-  { id: 0, label: '动态', icon: 'forumOutlined' as const },
-  { id: 1, label: '计划', icon: 'viewKanbanOutlined' as const },
-  { id: 2, label: '任务', icon: 'checklistRtlOutlined' as const },
-  { id: 3, label: '资产', icon: 'folderOpenOutlined' as const },
+  ['动态', MessagesSquare],
+  ['计划', Columns3],
+  ['任务', ListChecks],
+  ['资产', Folder],
 ] as const
 
-const planCols = [
-  ['todo', '待开始'],
-  ['doing', '进行中'],
-  ['paused', '已暂停'],
-  ['done', '已完成'],
+const stages = [
+  ['todo', '待开始', CircleDashed],
+  ['doing', '进行中', CircleDot],
+  ['paused', '已暂停', CirclePause],
+  ['done', '已完成', CircleCheck],
 ] as const
 
-function listOf(value: unknown): Array<Record<string, unknown>> {
-  return Array.isArray(value) ? (value as Array<Record<string, unknown>>) : []
+type LocalProject = {
+  title: string
+  goal: string
+  owner: string
+  members: string[]
+  connectors: string[]
+  experts: { id: string; name: string }[]
+  feed: { id: string; name: string; text: string; at: number }[]
+  planItems: {
+    id: string
+    title: string
+    status: string
+    description?: string
+    dueAt?: string
+    priority?: string
+  }[]
+  tasks: { id: string; title: string; status: string; assignee: string; due?: string }[]
+  assets: Asset[]
 }
 
 export function WorkProjectWorkspace() {
   const { id } = useParams()
   const navigate = useNavigate()
   const work = useAppStore((s) => s.work)
-  const project = (work.projects ?? []).find((p) => String(p.id) === id)
-  const [tab, setTab] = useState(0)
-  const feed = listOf(project?.feed)
-  const plans = listOf(project?.planItems)
-  const tasks = listOf(project?.tasks)
-  const assets = listOf(project?.assets)
-  const members = listOf(project?.members)
-  const connectors = Array.isArray(project?.connectors) ? project!.connectors : []
-  const experts = listOf(project?.experts)
+  const project = work.projects?.find((p) => String(p.id) === id)
+  const [params] = useSearchParams()
+  const taskId = params.get('task')
+  const [tab, setTab] = useState(taskId ? 2 : 0)
+  const [config, setConfig] = useState<boolean | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    setTab(taskId ? 2 : 0)
+    setConfig(null)
+    setError('')
+  }, [id, taskId])
+  const startChat = async (taskId?: string) => {
+    if (!id || !project) return
+    try {
+      const snapshot = await window.api.createConversation(id, taskId)
+      useAppStore.getState().hydrate(snapshot as never)
+      navigate('/')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }
+  if (!project)
+    return (
+      <div className="work-page project-empty">
+        <Folder size={28} />
+        <h1>暂时无法查看项目</h1>
+        <p>{work.error || '请确认已登录正确的员工账号，且仍是项目成员。'}</p>
+        <button className="project-btn" onClick={() => navigate('/projects')}>
+          返回项目列表
+        </button>
+      </div>
+    )
+  if (project.phase)
+    return <TeamProject key={id} project={project as Project} startChat={startChat} chatError={error} />
+  const {
+    title,
+    goal,
+    owner,
+    feed = [],
+    planItems: plans = [],
+    tasks = [],
+    assets = [],
+    members = [],
+    connectors = [],
+    experts = [],
+  } = project as LocalProject
   const counts = [feed.length, plans.length, tasks.length, assets.length]
-  const title = String(project?.title ?? '未命名项目')
-  const doing = plans.find((item) => item.status === 'doing')
-  const contextLabel = String(doing?.title ?? title)
-
+  const showConfig = config ?? tab === 0
+  const board = stages.map(([status, label, Icon]) => ({
+    status,
+    label,
+    Icon,
+    items: plans.filter((item) => item.status === status),
+  }))
+  const done = board[3].items.length
+  const empty = [
+    ['还没有项目动态', '成员发布的消息会显示在这里。'],
+    ['暂无计划', ''],
+    ['还没有执行任务', '派发任务后，可在这里跟踪执行和验收进度。'],
+  ][tab]
+  const EmptyIcon = tabs[tab][1]
   return (
-    <div className="work-page project-workspace">
-      <header className="project-head">
-        <button type="button" className="ghost" title="返回全部项目" onClick={() => navigate('/projects')}>
-          <MaterialIcon name="arrowBack" size={18} />
+    <main className="work-page project-workspace">
+      <header className="projects-header">
+        <button
+          className="project-btn icon-only back"
+          title="返回全部项目"
+          aria-label="返回全部项目"
+          onClick={() => navigate('/projects')}
+        >
+          <ArrowLeft size={18} />
         </button>
-        <div>
-          <div className="project-title-row">
-            <h1>{title}</h1>
-            <span className="chip selected">我参与</span>
-          </div>
-          <p className="footnote">
-            {members.length} 位成员 · {connectors.length} 个连接器
-          </p>
-        </div>
-        <button type="button" className="outline-btn">
-          <MaterialIcon name="tune" size={16} /> 配置
-        </button>
-        <button type="button" className="accent-btn">
-          <MaterialIcon name="personAddAlt1Outlined" size={16} /> 邀请
+        <ProjectFolder />
+        <h1 title={title}>{title || '未命名项目'}</h1>
+        <span className="project-role">{owner && owner === work.me ? '我创建' : '我参与'}</span>
+        <span className="project-members">
+          <Users size={15} />
+          {members.length} 位成员
+        </span>
+        <button className="project-btn primary" onClick={() => void startChat()}>
+          <MessageSquarePlus size={16} />
+          发起项目对话
         </button>
       </header>
-      <div className="project-tabs">
-        {tabs.map((item) => (
-          <button key={item.id} type="button" className={tab === item.id ? 'selected' : ''} onClick={() => setTab(item.id)}>
-            <MaterialIcon name={item.icon} size={15} />
-            {item.label}
-            {counts[item.id] > 0 && <em>{counts[item.id]}</em>}
+      <nav className="project-tabs" aria-label="项目视图">
+        {tabs.map(([label, Icon], i) => (
+          <button key={label} aria-current={tab === i ? 'page' : undefined} onClick={() => setTab(i)}>
+            <Icon size={16} />
+            {label}
+            {counts[i] > 0 && <b>{counts[i]}</b>}
           </button>
         ))}
-      </div>
+        <button className="config-toggle" aria-pressed={showConfig} onClick={() => setConfig(!showConfig)}>
+          <PanelRight size={16} />
+          项目配置
+        </button>
+      </nav>
+      {error && (
+        <div role="alert" className="project-error">
+          {error}
+        </div>
+      )}
       <div className="project-body">
-        <div className="project-main">
+        <section
+          key={tab}
+          className={tab === 3 ? 'project-pane asset-pane' : 'project-pane'}
+          aria-label={tabs[tab][0]}
+        >
           {tab === 0 && (
-            <section className="project-pane">
-              <div className="project-toolbar">
-                <span>{feed.length === 0 ? '项目动态' : `${feed.length} 条动态`}</span>
-                <button type="button" className="ghost">
-                  发布留言
-                </button>
-              </div>
-              {feed.length === 0 ? (
-                <div className="project-empty">
-                  <div className="project-empty-icon">
-                    <MaterialIcon name="forumOutlined" size={22} />
+            <>
+              {plans.length > 0 && (
+                <section className="plan-summary">
+                  <header>
+                    <h2>计划进度</h2>
+                    <span>
+                      已完成 {done} / {plans.length}
+                    </span>
+                    <button onClick={() => setTab(1)}>
+                      查看计划
+                      <ChevronRight size={14} />
+                    </button>
+                  </header>
+                  <div className="plan-track" aria-hidden="true">
+                    {board.map(({ status, items }) => (
+                      <i key={status} data-stage={status} style={{ flex: items.length }} />
+                    ))}
                   </div>
-                  <strong>还没有项目动态</strong>
-                  <p>发布第一条留言，同步进展、风险与需要协同的事项。</p>
-                  <button type="button" className="outline-btn">
-                    发布留言
-                  </button>
-                </div>
-              ) : (
-                feed.map((item, i) => (
-                  <article key={i} className="project-card-block">
-                    <strong>{String(item.name ?? '成员')}</strong>
-                    <p>{String(item.text ?? '')}</p>
-                  </article>
-                ))
+                  <div className="plan-legend">
+                    {board.map(({ status, label, items }) => (
+                      <span key={status}>
+                        <i data-stage={status} />
+                        {label} <strong>{items.length}</strong>
+                      </span>
+                    ))}
+                  </div>
+                </section>
               )}
-            </section>
+              <h2>项目动态</h2>
+              {feed.map((item) => (
+                <article className="project-update" key={item.id}>
+                  <span>{(item.name || '成员').slice(0, 1)}</span>
+                  <div>
+                    <strong>{item.name || '成员'}</strong>
+                    <time>{projectDate(item.at)}</time>
+                    <p>{item.text}</p>
+                  </div>
+                </article>
+              ))}
+            </>
           )}
           {tab === 1 && (
-            <section className="project-pane">
-              <div className="project-toolbar">
-                <span>{plans.length === 0 ? '计划看板' : `${plans.length} 项计划`}</span>
-                <button type="button" className="ghost">
-                  <MaterialIcon name="add" size={14} /> 新建待办
-                </button>
-              </div>
-              <div className="kanban">
-                {planCols.map(([status, label]) => (
-                  <div key={status} className="kanban-col">
-                    <strong>{label}</strong>
-                    {plans.filter((item) => item.status === status).length === 0 ? (
-                      <p className="muted">暂无事项</p>
-                    ) : (
-                      plans
-                        .filter((item) => item.status === status)
-                        .map((item) => (
-                          <div key={String(item.id)} className="project-card-block">
-                            {String(item.title ?? '')}
-                          </div>
-                        ))
-                    )}
-                  </div>
-                ))}
-              </div>
-            </section>
+            <div className="project-board">
+              {board.map(({ status, label, Icon, items }) => (
+                <section className="plan-lane" data-stage={status} key={status}>
+                  <h2>
+                    <Icon size={16} />
+                    {label}
+                    <span>{items.length}</span>
+                  </h2>
+                  {items.length === 0 && <p>暂无事项</p>}
+                  {items.map((item) => (
+                    <article key={item.id}>
+                      <strong>{item.title}</strong>
+                      {item.description && <p>{item.description}</p>}
+                      {(item.priority || item.dueAt) && (
+                        <small>{[item.priority, item.dueAt].filter(Boolean).join(' · ')}</small>
+                      )}
+                    </article>
+                  ))}
+                </section>
+              ))}
+            </div>
           )}
-          {tab === 2 && (
-            <section className="project-pane">
-              <div className="project-toolbar">
-                <span>{tasks.length === 0 ? '执行任务' : `${tasks.length} 个任务`}</span>
+          {tab === 2 && tasks.length > 0 && (
+            <>
+              <div className="project-line project-task directory-columns">
+                <span>任务名称</span>
+                <span>状态</span>
+                <span>截止时间</span>
+                <span>操作</span>
               </div>
-              {tasks.length === 0 ? (
-                <div className="project-empty">
-                  <div className="project-empty-icon">
-                    <MaterialIcon name="checklistRtlOutlined" size={22} />
-                  </div>
-                  <strong>还没有执行任务</strong>
-                  <p>在云端或客户端派发任务后，可在此跟踪领取、执行与验收。</p>
-                </div>
-              ) : (
-                tasks.map((task) => (
-                  <article key={String(task.id)} className="project-card-block">
-                    {String(task.title ?? '')}
-                  </article>
-                ))
-              )}
-            </section>
+              {tasks.map((task) => (
+                <article
+                  key={task.id}
+                  className="project-line project-task"
+                  aria-current={task.id === taskId ? 'true' : undefined}
+                >
+                  <strong>
+                    {task.status === 'done' ? <CheckCheck size={17} /> : <ListChecks size={17} />}
+                    {task.title}
+                  </strong>
+                  <Phase value={task.status === 'pending' ? '待处理' : task.status} />
+                  <time>{projectDate(task.due) || '—'}</time>
+                  {task.assignee === work.me && (
+                    <button className="project-btn" onClick={() => void startChat(task.id)}>
+                      发起任务对话
+                    </button>
+                  )}
+                </article>
+              ))}
+            </>
           )}
           {tab === 3 && (
-            <section className="project-pane">
-              <div className="project-toolbar">
-                <span>{assets.length === 0 ? '项目资产' : `${assets.length} 项资产`}</span>
-                <>
-                  <button type="button" className="ghost">
-                    新建文件夹
-                  </button>
-                  <button type="button" className="accent-btn">
-                    登记文件
-                  </button>
-                </>
-              </div>
-              {assets.length === 0 ? (
-                <div className="project-empty">
-                  <div className="project-empty-icon">
-                    <MaterialIcon name="folderOpenOutlined" size={22} />
-                  </div>
-                  <strong>还没有项目资产</strong>
-                  <p>登记文件夹或文件元数据，团队资料统一沉淀在云端项目中。</p>
-                  <button type="button" className="outline-btn">
-                    登记文件
-                  </button>
-                </div>
+            <ProjectAssets
+              key={id}
+              assets={assets}
+              project={id!}
+              title={title}
+              owner={!!owner && owner === work.me}
+            />
+          )}
+          {tab !== 1 && tab !== 3 && counts[tab] === 0 && (
+            <div className="project-empty">
+              <span>
+                <EmptyIcon size={25} />
+              </span>
+              <strong>{empty[0]}</strong>
+              <p>{empty[1]}</p>
+            </div>
+          )}
+        </section>
+        {showConfig && (
+          <aside className="project-config">
+            <header>
+              <h2>项目配置</h2>
+              <button className="project-btn icon-only" title="收起配置" onClick={() => setConfig(false)}>
+                <X size={16} />
+              </button>
+            </header>
+            <section>
+              <h3>
+                <AlignLeft size={16} />
+                项目指令
+              </h3>
+              <p>{goal?.trim() || '未填写项目指令'}</p>
+            </section>
+            <section>
+              <h3>
+                <Plug size={16} />
+                连接器 <b>{connectors.length}</b>
+              </h3>
+              {connectors.length ? (
+                <ul>
+                  {connectors.map((key) => (
+                    <li key={key} title={key}>
+                      {work.catalog?.connectors?.[key]?.name || '未命名连接器'}
+                    </li>
+                  ))}
+                </ul>
               ) : (
-                assets.map((asset) => (
-                  <article key={String(asset.id)} className="project-card-block">
-                    {String(asset.name ?? '')}
-                  </article>
-                ))
+                <p>未绑定连接器</p>
               )}
             </section>
-          )}
-          <div className="composer-dock">
-            <ChatComposer hintText="输入消息，或描述需要协同处理的事项…" contextLabel={contextLabel} />
-          </div>
-        </div>
-        <aside className="project-config">
-          <div className="project-config-head">
-            <h2>项目配置</h2>
-            <button type="button" className="ghost" title="编辑配置">
-              <MaterialIcon name="tune" size={18} />
-            </button>
-          </div>
-          <p className="footnote">指令、连接器与能力在此统一维护，变更即时同步云端。</p>
-          <div className="config-section">
-            <strong>指令</strong>
-            <p className="muted">{String(project?.goal ?? '').trim() || '尚未填写项目指令。点击编辑补充角色、目标与输出约束。'}</p>
-          </div>
-          <div className="config-section">
-            <strong>连接器</strong>
-            <p className="muted">{connectors.length === 0 ? '未绑定连接器' : `${connectors.length} 个连接器`}</p>
-          </div>
-          <div className="config-section">
-            <strong>专家</strong>
-            <p className="muted">{experts.length === 0 ? '未绑定专家' : `${experts.length} 位专家`}</p>
-          </div>
-        </aside>
+            <section>
+              <h3>
+                <Bot size={16} />
+                专家 <b>{experts.length}</b>
+              </h3>
+              {experts.length ? (
+                <ul>
+                  {experts.map((item) => (
+                    <li key={item.id}>{item.name || '未命名专家'}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p>未绑定专家</p>
+              )}
+            </section>
+          </aside>
+        )}
       </div>
-    </div>
+    </main>
   )
 }

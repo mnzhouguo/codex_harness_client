@@ -168,7 +168,7 @@ test('任务8 右侧打开的文档不作为上下文交给 Codex', async () => 
   const live = await launchLiveApp({ files: { 'open_doc.txt': 'OPEN_DOC_MARK_99\n' } })
   try {
     await live.page.getByTitle('打开工作区文件').click()
-    await live.page.locator('.open-file-dialog input').fill('open_doc.txt')
+    await live.page.getByRole('dialog', { name: '打开工作区文件' }).getByRole('textbox').fill('open_doc.txt')
     await live.page.getByRole('button', { name: '打开', exact: true }).click()
     await expect(live.page.getByText('open_doc.txt').first()).toBeVisible()
     await sendTask(live.page, '请根据我当前打开的文档，告诉我里面的标记字符串是什么。不要修改任何文件。')

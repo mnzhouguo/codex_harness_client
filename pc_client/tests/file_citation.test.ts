@@ -8,9 +8,9 @@ import {
 
 describe('file_citation', () => {
   it('parses citation attributes', () => {
-    const cites = parseCitations('见 :codex-file-citation{path="src/main.dart" line=12 purpose="入口"} 与说明')
+    const cites = parseCitations('见 :codex-file-citation{path="src/main.ts" line=12 purpose="入口"} 与说明')
     expect(cites).toHaveLength(1)
-    expect(cites[0].path).toBe('src/main.dart')
+    expect(cites[0].path).toBe('src/main.ts')
     expect(cites[0].line).toBe(12)
   })
 
@@ -33,7 +33,7 @@ describe('file_citation', () => {
 
   it('keeps paths inside cwd and rejects escape', () => {
     const resolver = new FileOpenResolver('D:\\work\\demo')
-    expect(resolver.resolve('src/a.dart')?.toLowerCase()).toContain('demo')
+    expect(resolver.resolve('src/a.ts')?.toLowerCase()).toContain('demo')
     expect(resolver.resolve('..\\secret.txt')).toBeNull()
     expect(resolver.resolve('D:\\other\\a.txt')).toBeNull()
     expect(

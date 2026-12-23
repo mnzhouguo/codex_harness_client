@@ -1,5 +1,6 @@
+import { Paperclip, Folder, Bot, Hammer, Link2, X, ShieldCheck, ChevronDown } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { activeConversation, useAppStore } from '../../stores/app_store'
+import { activeConversation, blankDraft, useAppStore } from '../../stores/app_store'
 import { TurnPromptPanel } from './TurnPromptPanel'
 import { ModelPicker } from './ModelPicker'
 import { Mascot } from './Mascot'
@@ -14,43 +15,23 @@ function contextTokens(messages: { text: string }[], draft: string): number {
   return Math.ceil(bytes / 3)
 }
 
-export function ChatComposer({
-  expanded = false,
-  draft,
-  onDraft,
-  hintText,
-  contextLabel,
-}: {
-  expanded?: boolean
-  draft?: string
-  onDraft?: (text: string) => void
-  hintText?: string
-  contextLabel?: string
-}) {
-  const running = useAppStore((s) => s.turnRunning)
-  const prompt = useAppStore((s) => s.pendingPrompt)
+export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
   const state = useAppStore()
+  const { turnRunning: running, pendingPrompt: prompt, runTarget, composerDraft, editDraft } = state
   const conv = activeConversation(state)
-  const composerDraft = useAppStore((s) => s.composerDraft)
-  const [text, setText] = useState(draft ?? '')
+  const id = conv?.id ?? ''
+  const status = state.runStates?.[id]
+  const project = conv?.environment.project
+  const { text, files, error } = state.drafts[id] ?? blankDraft
   const [menu, setMenu] = useState(false)
   const [expertMenu, setExpertMenu] = useState(false)
-  const [files, setFiles] = useState<string[]>([])
-  const tokens = useMemo(
-    () => contextTokens(conv?.messages ?? [], text),
-    [conv?.messages, text],
-  )
+  const tokens = useMemo(() => contextTokens(conv?.messages ?? [], text), [conv?.messages, text])
 
   useEffect(() => {
-    if (draft != null) setText(draft)
-  }, [draft])
-
-  useEffect(() => {
-    if (!composerDraft) return
-    setText(composerDraft)
-    onDraft?.(composerDraft)
-    void window.api.saveSettings({ consumeComposerDraft: true }).then((s) => useAppStore.getState().hydrate(s as never))
-  }, [composerDraft, onDraft])
+    if (!id || !composerDraft) return
+    editDraft(id, { text: [composerDraft, text].filter(Boolean).join('\n') })
+    void window.api.saveSettings({ conversationId: id, consumeComposerDraft: true })
+  }, [id, composerDraft, editDraft])
 
   useEffect(() => {
     if (!menu && !expertMenu) return
@@ -58,25 +39,97 @@ export function ChatComposer({
       setMenu(false)
       setExpertMenu(false)
     }
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close()
+    }
     window.addEventListener('mousedown', close)
-    return () => window.removeEventListener('mousedown', close)
+    window.addEventListener('keydown', escape)
+    return () => {
+      window.removeEventListener('mousedown', close)
+      window.removeEventListener('keydown', escape)
+    }
   }, [menu, expertMenu])
 
-  if (prompt) return <TurnPromptPanel />
+  const [index, setIndex] = useState(0)
+  const [dismissed, setDismissed] = useState('')
+  const query = text.match(/(?:^|\s)([@/])([^\s]*)$/)
+  const current = state.work.projects?.find((p) => p.id === project?.projectId)
+  const experts = state.work.agents?.filter((a) => project?.expertIds.includes(a.id)) ?? []
+  const items =
+    !query || dismissed === text
+      ? []
+      : (query[1] === '/'
+          ? (project?.skillIds ?? []).flatMap((key) => {
+              const skill = state.work.catalog?.skills[key]
+              return skill ? [{ name: skill.name, value: skill.description }] : []
+            })
+          : [
+              ...state.deliveredFiles.map((file) => ({ name: file.basename, value: file.path })),
+              ...(current?.knowledge ? [{ name: '项目知识库', value: String(current.knowledge) }] : []),
+              ...((current?.tasks ?? []) as { title: string; criteria: string }[]).map((t) => ({
+                name: t.title,
+                value: t.criteria,
+              })),
+            ]
+        )
+          .filter((item) => item.name.toLowerCase().includes(query[2].toLowerCase()))
+          .slice(0, 6)
+  const pick = (item: { name: string; value: string }) => {
+    editDraft(id, {
+      text: text.slice(0, text.lastIndexOf(query![1])) + query![1] + item.name + '「' + item.value + '」 ',
+    })
+    setIndex(0)
+  }
+  const chooseExpert = (expert: string) => {
+    setExpertMenu(false)
+    void window.api
+      .saveSettings({ conversationId: id, chatEdit: { expert } })
+      .catch((e) => editDraft(id, { error: String(e) }))
+  }
+  const permissions = (
+    <button
+      type="button"
+      className="permission" aria-label="运行环境"
+      title="运行环境"
+      onClick={() => {
+        state.setDeliveryTab('运行环境')
+        state.setDeliveryVisible(true)
+      }}
+    >
+      <ShieldCheck size={15} />
+      按需审批
+      <ChevronDown size={12} />
+    </button>
+  )
+  if (prompt) return <TurnPromptPanel key={id + prompt.requestId} />
 
-  const submit = () => {
-    if (running && !text.trim() && files.length === 0) {
-      void window.api.stop().then((s) => useAppStore.getState().hydrate(s as never))
+  const submit = async () => {
+    if (!id) return
+    if (!conv?.environment.cwd) {
+      editDraft(id, { error: '请先选择工作目录' })
       return
     }
-    if (!text.trim() && files.length === 0) return
-    const payload = text
-    const attached = files
-    setText('')
-    setFiles([])
-    onDraft?.('')
-    const send = running ? window.api.steer : window.api.send
-    void send(payload, attached).then((s) => useAppStore.getState().hydrate(s as never))
+    if (runTarget && !text.trim() && !files.length) {
+      await window.api.stop(runTarget).catch((e) => editDraft(id, { error: String(e) }))
+      return
+    }
+    if (!text.trim() && !files.length) return
+    if (runTarget && files.length) {
+      editDraft(id, { error: '请等本轮结束后再发送附件' })
+      return
+    }
+    editDraft(id, blankDraft)
+    try {
+      if (runTarget) await window.api.steer(runTarget, text)
+      else await window.api.send(id, text, files)
+    } catch (e) {
+      const draft = useAppStore.getState().drafts[id] ?? blankDraft
+      editDraft(id, {
+        text: [text, draft.text].filter(Boolean).join('\n'),
+        files: [...files, ...draft.files],
+        error: e instanceof Error ? e.message : String(e),
+      })
+    }
   }
 
   const canSend = text.trim().length > 0 || files.length > 0
@@ -85,36 +138,86 @@ export function ChatComposer({
     setMenu(false)
     const pick = kind === 'file' ? window.api.pickFile() : window.api.openDirectory()
     void pick.then((picked) => {
-      if (typeof picked === 'string') setFiles((prev) => (prev.includes(picked) ? prev : [...prev, picked]))
+      if (typeof picked === 'string') editDraft(id, { files: [...new Set([...files, picked])] })
     })
   }
 
   return (
     <div className={`composer-wrap ${expanded ? 'expanded' : ''}`}>
-      <Mascot size={expanded ? 62 : 39} />
+      {expanded && <Mascot size={80} />}
       <div className={expanded ? 'composer-shell' : undefined}>
         <div className={`composer ${expanded ? 'expanded' : ''}`}>
-          {contextLabel && <div className="composer-context">{contextLabel}</div>}
+          {status && (
+            <div className="composer-context" role="status">
+              {status}
+            </div>
+          )}
+          {query && dismissed !== text && !items.length && (
+            <small className="suggest-empty" role="status">
+              {query[1] === '/'
+                ? project?.skillIds.length
+                  ? '没有匹配的技能'
+                  : '当前对话没有可用的项目技能'
+                : '没有匹配的文件或项目资料'}
+            </small>
+          )}
+          {items.length > 0 && (
+            <div className="suggest-list">
+              {items.map((item, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  aria-pressed={i === index}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => pick(item)}
+                >
+                  {item.name}
+                </button>
+              ))}
+            </div>
+          )}
+          {error && (
+            <div role="alert" className="asr-error">
+              {error}
+            </div>
+          )}
           {files.length > 0 && (
             <div className="attach-row">
               {files.map((path) => (
-                <button key={path} type="button" className="attach-chip" onClick={() => setFiles(files.filter((p) => p !== path))}>
+                <button
+                  key={path}
+                  type="button"
+                  className="attach-chip"
+                  onClick={() => editDraft(id, { files: files.filter((p) => p !== path) })}
+                >
                   {path.split(/[\\/]/).pop()}
                 </button>
               ))}
             </div>
           )}
           <textarea
+            aria-label="对话消息"
             value={text}
-            placeholder={
-              hintText ?? (expanded ? '今天帮你做些什么？@ 添加上下文，/ 调用技能与指令' : '输入消息…')
-            }
+            autoFocus
+            placeholder="今天帮你做些什么？ @ 添加上下文，/调用技能与指令"
             onChange={(e) => {
-              setText(e.target.value)
-              onDraft?.(e.target.value)
+              setIndex(0)
+              setDismissed('')
+              editDraft(id, { text: e.target.value, error: '' })
             }}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && e.shiftKey) return
+              if (e.nativeEvent.isComposing || e.keyCode === 229 || e.shiftKey) return
+              if (e.key === 'Escape' && query) {
+                setDismissed(text)
+                return
+              }
+              if (items.length && ['ArrowUp', 'ArrowDown', 'Enter'].includes(e.key)) {
+                e.preventDefault()
+                if (e.key === 'Enter') pick(items[index] ?? items[0])
+                else setIndex((index + (e.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length)
+                return
+              }
+              if (canStop) return
               if (e.key === 'Enter') {
                 e.preventDefault()
                 submit()
@@ -124,43 +227,100 @@ export function ChatComposer({
           <div className="composer-bar">
             <div className="composer-left">
               <div className="attach-wrap" onMouseDown={(e) => e.stopPropagation()}>
-                <button type="button" className="ghost" title="新增文件" onClick={() => setMenu((v) => !v)}>
-                  <WorkspaceIcon name="plusComposer" size={22} />
+                <button
+                  type="button"
+                  className="ghost"
+                  title="新增文件"
+                  aria-expanded={menu}
+                  onClick={() => {
+                    setExpertMenu(false)
+                    setMenu(!menu)
+                  }}
+                >
+                  {menu ? <X size={16} /> : <WorkspaceIcon name="plusComposer" size={20} />}
                 </button>
                 {menu && (
                   <div className="attach-menu">
                     <button type="button" onClick={() => attach('file')}>
-                      本地文件
+                      <Paperclip size={16} />
+                      添加文件
                     </button>
                     <button type="button" onClick={() => attach('folder')}>
+                      <Folder size={16} />
                       文件夹
+                    </button>
+                    <hr />
+                    <button
+                      onClick={() => {
+                        setMenu(false)
+                        setExpertMenu(true)
+                      }}
+                      disabled={running}
+                    >
+                      <Bot size={16} />
+                      专家
+                    </button>
+                    <button
+                      onClick={() => {
+                        setMenu(false)
+                        editDraft(id, { text: text + (text ? ' ' : '') + '/' })
+                        document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus()
+                      }}
+                    >
+                      <Hammer size={16} />
+                      技能
+                    </button>
+                    <button
+                      onClick={() => {
+                        setMenu(false)
+                        state.setDeliveryTab('运行环境')
+                        state.setDeliveryVisible(true)
+                      }}
+                    >
+                      <Link2 size={16} />
+                      连接器
                     </button>
                   </div>
                 )}
               </div>
               <div className="expert-wrap" onMouseDown={(e) => e.stopPropagation()}>
-                <button
-                  type="button"
-                  className="expert-chip"
-                  title="选择本对话专家（能力随专家隔离）"
-                  disabled={running}
-                  onClick={() => setExpertMenu((v) => !v)}
-                >
-                  <MaterialIcon name="badgeOutlined" size={16} />
-                  <span className="expert-label">{conv?.expertRole?.trim() ? conv.expertRole : '选择专家'}</span>
-                  <WorkspaceIcon name="chevronDown" size={16} />
-                </button>
+                {(project || conv?.environment.expertRole) && (
+                  <button
+                    type="button"
+                    className="expert-chip"
+                    title="选择本对话专家（能力随专家隔离）"
+                    disabled={running}
+                    onClick={() => {
+                      setMenu(false)
+                      setExpertMenu(!expertMenu)
+                    }}
+                  >
+                    <MaterialIcon name="badgeOutlined" size={16} />
+                    <span className="expert-label">
+                      {conv?.environment.expertRole?.trim() ? conv.environment.expertRole : '选择专家'}
+                    </span>
+                    <WorkspaceIcon name="chevronDown" size={16} />
+                  </button>
+                )}
                 {expertMenu && (
                   <div className="attach-menu expert-menu">
-                    <button type="button" onClick={() => setExpertMenu(false)}>
-                      <WorkspaceIcon name="check" size={16} /> 不指定专家
+                    <button type="button" onClick={() => chooseExpert('')}>
+                      {!conv?.environment.expertEmployeeId && <WorkspaceIcon name="check" size={16} />}{' '}
+                      不指定专家
                     </button>
-                    <button type="button" disabled>
-                      暂无专家（检查云端）
-                    </button>
+                    {experts.map((a) => (
+                      <button key={a.id} type="button" onClick={() => chooseExpert(a.id)}>
+                        {conv?.environment.expertEmployeeId === a.id && (
+                          <WorkspaceIcon name="check" size={16} />
+                        )}
+                        {a.role}
+                      </button>
+                    ))}
+                    {!experts.length && <small>项目尚未授权专家</small>}
                   </div>
                 )}
               </div>
+              {!expanded && permissions}
             </div>
             <div className="composer-right">
               {!expanded && (
@@ -180,14 +340,21 @@ export function ChatComposer({
                   </svg>
                 </span>
               )}
-              <span className={`engine-chip ${expanded ? 'pill' : ''}`}>
-                Codex CLI <WorkspaceIcon name="chevronDown" size={16} />
-              </span>
               <ModelPicker expanded={expanded} />
+              {running && canSend && (
+                <button
+                  className="ghost"
+                  type="button"
+                  onClick={() => runTarget && void window.api.stop(runTarget)}
+                >
+                  停止
+                </button>
+              )}
               <button
                 type="button"
                 className={`send ${expanded ? '' : 'compact'} ${canSend || canStop ? 'ready' : ''}`}
                 title={canStop ? '停止' : running ? '插话（Enter）' : '发送（Enter）'}
+                disabled={!id || (!canStop && !canSend)}
                 onClick={submit}
               >
                 <WorkspaceIcon name={canStop ? 'stopOutline' : 'arrowUp'} size={18} />
@@ -195,7 +362,12 @@ export function ChatComposer({
             </div>
           </div>
         </div>
-        {expanded && <GroupPicker />}
+        {expanded && (
+          <div className="composer-options">
+            <GroupPicker />
+            {permissions}
+          </div>
+        )}
       </div>
     </div>
   )

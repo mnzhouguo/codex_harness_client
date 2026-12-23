@@ -22,7 +22,50 @@ export function MarkdownFileIcon({ size = 16 }: { size?: number }) {
   )
 }
 
+export function isWordFile(path: string) {
+  return /\.(docx?|docm|dotx?)$/i.test(path)
+}
+
 export function FileTypeIcon({ path, size = 16 }: { path: string; size?: number }) {
+  const badge = /\.xlsx?$/i.test(path)
+    ? ['X', '#168554']
+    : /\.pptx?$/i.test(path)
+      ? ['P', '#df5b31']
+      : /\.pdf$/i.test(path)
+        ? ['PDF', '#d84040']
+        : null
+  if (badge)
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+        <path fill={badge[1]} d="M5 1h10l6 6v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2Z" />
+        <path fill="#ffffff80" d="M15 1v4a2 2 0 0 0 2 2h4Z" />
+        <text
+          x="12"
+          y="18"
+          textAnchor="middle"
+          fontFamily="Arial"
+          fontWeight="bold"
+          fontSize={badge[0] === 'PDF' ? 8 : 13}
+          fill="white"
+        >
+          {badge[0]}
+        </text>
+      </svg>
+    )
+  if (isWordFile(path))
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+        <path fill="#2866d6" d="M5 1h10l6 6v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2Z" />
+        <path fill="#a9d1ff" d="M15 1v4a2 2 0 0 0 2 2h4Z" />
+        <path
+          fill="none"
+          stroke="white"
+          strokeWidth="2.1"
+          strokeLinejoin="round"
+          d="m6 10 2.5 9 3.5-8 3.5 8 2.5-9"
+        />
+      </svg>
+    )
   if (/\.(md|markdown)$/i.test(path)) return <MarkdownFileIcon size={size} />
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden>

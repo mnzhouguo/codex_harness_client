@@ -21,6 +21,7 @@ type Pending = {
 export class JsonRpcClient {
   private nextId = 1
   private closed = false
+  private closeListeners = new Set<(error: Error) => void>()
   private buffer = ''
   private pending = new Map<unknown, Pending>()
   private listeners = new Set<(event: JsonRpcInbound) => void>()
@@ -29,8 +30,17 @@ export class JsonRpcClient {
     private readonly writeLine: JsonRpcWriteLine,
     stdout?: NodeJS.ReadableStream,
   ) {
-    stdout?.on('data', (chunk: Buffer | string) => this.push(chunk.toString()))
-    stdout?.on('end', () => this.failAll(new Error('JSON-RPC stdout closed')))
+    stdout?.setEncoding('utf8')
+    stdout?.on('data', (chunk: string) => this.push(chunk))
+    stdout?.on('end', () => this.close(new Error('JSON-RPC stdout closed')))
+  }
+
+  get isClosed() {
+    return this.closed
+  }
+
+  onClose(listener: (error: Error) => void): void {
+    this.closeListeners.add(listener)
   }
 
   onEvent(listener: (event: JsonRpcInbound) => void): () => void {
@@ -43,9 +53,14 @@ export class JsonRpcClient {
     const id = this.nextId++
     const payload: Record<string, unknown> = { id, method }
     if (params) payload.params = params
-    this.writeLine(JSON.stringify(payload))
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject })
+      try {
+        this.writeLine(JSON.stringify(payload))
+      } catch (error) {
+        this.pending.delete(id)
+        reject(error)
+      }
     })
   }
 
@@ -61,10 +76,13 @@ export class JsonRpcClient {
     this.writeLine(JSON.stringify({ id, result }))
   }
 
-  close(): void {
+  close(error = new Error('JSON-RPC client closed')): void {
     if (this.closed) return
     this.closed = true
-    this.failAll(new Error('JSON-RPC client closed'))
+    this.failAll(error)
+    for (const listener of this.closeListeners) listener(error)
+    this.closeListeners.clear()
+    this.listeners.clear()
   }
 
   push(chunk: string): void {

@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { appRootDir } from '../core/local_store'
@@ -13,7 +13,7 @@ export function assertWorkBase(base: string): void {
 }
 
 function workFile(base: string, space: number): string {
-  // Dart base64Url 保留末尾的 "="，身份文件名必须与旧客户端一致。
+  // Base64URL 保留末尾的 "="，身份文件名必须与旧客户端一致。
   const scope = Buffer.from(`${base}/${space}`, 'utf8')
     .toString('base64')
     .replaceAll('+', '-')
@@ -39,6 +39,10 @@ function loadWorkAuth(base: string, space: number): { key: string; device: strin
   return auth
 }
 
+export function workMemberId(base: string, space: number): string {
+  return createHash('sha256').update(loadWorkAuth(base, space).key).digest('hex')
+}
+
 export async function workRequest(
   base: string,
   body: Record<string, unknown>,
@@ -48,8 +52,9 @@ export async function workRequest(
   const auth = loadWorkAuth(base, space)
   const res = await fetch(`${base.replace(/\/+$/, '')}/api/work`, {
     method: 'POST',
+    signal: AbortSignal.timeout(15000),
     headers: { 'content-type': 'application/json', 'x-workspace-id': String(space) },
-    body: JSON.stringify({ ...auth, ...body }),
+    body: JSON.stringify({ ...body, ...auth }),
   })
   const data = (await res.json()) as WorkData
   if (!res.ok) {
