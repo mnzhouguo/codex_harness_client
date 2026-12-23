@@ -5,7 +5,7 @@ import { MarkdownBody } from '../src/renderer/src/components/conversation/Markdo
 
 describe('MarkdownBody', () => {
   it('labels completed and pending checklist items in model replies', () => {
-    render(<MarkdownBody text={'- [x] 横屏\n- [ ] 竖屏'} />)
+    render(<MarkdownBody text={'- [x] 起草\n- [ ] 复核'} />)
     expect(screen.getByRole('img', { name: '已勾选' })).toBeTruthy()
     expect(screen.getByRole('img', { name: '未勾选' })).toBeTruthy()
   })

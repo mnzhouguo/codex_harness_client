@@ -241,14 +241,14 @@ it('narrows project skills by task and rejects a withdrawn release', () => {
     capabilityVersion: 1,
     experts: [{ id: 'dev' }],
     connectors: ['project-query'],
-    skills: ['arkui-adapt', 'device-review'],
+    skills: ['write', 'review'],
     tasks: [
       {
         id: 't',
         title: 'test',
         assignee: 'u',
         criteria: 'C',
-        skills: ['device-review'],
+        skills: ['review'],
         experts: [],
         connectors: [],
       },
@@ -256,7 +256,7 @@ it('narrows project skills by task and rejects a withdrawn release', () => {
   }
   const resolve = () => resolveProject({ me: 'u', projects: [project] }, 'u', 'p', 't')
   expect(resolve().context).toMatchObject({
-    skillIds: ['device-review'],
+    skillIds: ['review'],
     expertIds: [],
     connectorIds: [],
     capabilityVersion: 1,

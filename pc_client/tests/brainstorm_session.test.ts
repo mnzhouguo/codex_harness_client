@@ -26,8 +26,8 @@ vi.mock('ws', () => ({
 
 let root: string
 let scope = 'employee'
-const input = { title: '真机测试', transcript: '周四测试', projectId: '' }
-const work = { projects: [{ id: 'p', title: '适配' }] }
+const input = { title: '测试安排', transcript: '周四测试', projectId: '' }
+const work = { projects: [{ id: 'p', title: '项目周报' }] }
 
 function fixture() {
   root = mkdtempSync(join(tmpdir(), 'meetings-'))
@@ -50,7 +50,7 @@ it('persists a local draft, validates projects, isolates accounts and protects a
   expect(() => meetings.save({ ...input, id, projectId: 'unknown' }, work)).toThrow('项目不可用')
   meetings.save({ ...input, id, projectId: 'p' }, work)
   meetings.load()
-  expect(meetings.list()[0]).toMatchObject({ id, projectTitle: '适配' })
+  expect(meetings.list()[0]).toMatchObject({ id, projectTitle: '项目周报' })
   scope = 'another'
   expect(meetings.list()).toEqual([])
   expect(() => meetings.save({ ...input, id }, work)).toThrow()

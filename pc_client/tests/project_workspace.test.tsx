@@ -10,7 +10,7 @@ import { useAppStore } from '../src/renderer/src/stores/app_store'
 
 const project = {
   id: 'pc',
-  title: '应用适配',
+  title: '项目周报',
   owner: 'b',
   developer: 'a',
   tester: 'b',
@@ -19,15 +19,15 @@ const project = {
   capabilityVersion: 1,
   events: [{ op: 'create', actor: 'b', rev: 0, created: 1760000000000, detail: {} }],
   files: [],
-  criteria: ['编译通过'],
+  criteria: ['周报可导出'],
   connectors: [],
   experts: [],
   plans: [
-    { id: '1', stage: 'doing', title: '横屏布局' },
-    { id: '2', stage: 'done', title: '竖屏布局' },
+    { id: '1', stage: 'doing', title: '导出周报' },
+    { id: '2', stage: 'done', title: '汇总任务' },
   ],
   tasks: [
-    { id: 'mine', status: 'ready', title: '调试布局', assignee: 'a' },
+    { id: 'mine', status: 'ready', title: '生成周报', assignee: 'a' },
     { id: 'other', status: 'waiting', title: '测试', assignee: 'b' },
   ],
   assets: [
@@ -82,8 +82,8 @@ it('keeps project access and plan progress consistent from directory to board', 
   expect(screen.getByText('创建项目')).toBeTruthy()
   expect(screen.getByText('已完成 1 / 2')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: '查看计划' }))
-  expect(screen.getByText('横屏布局').closest('section')?.dataset.stage).toBe('doing')
-  expect(screen.getByText('竖屏布局').closest('section')?.dataset.stage).toBe('done')
+  expect(screen.getByText('导出周报').closest('section')?.dataset.stage).toBe('doing')
+  expect(screen.getByText('汇总任务').closest('section')?.dataset.stage).toBe('done')
   expect(screen.queryByRole('complementary')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '项目配置' }))
   expect(screen.getByRole('complementary')).toBeTruthy()
@@ -93,21 +93,21 @@ it('uses stage tasks for progress when the project has no separate plans', () =>
   open('/projects/pc', [{ ...project, plans: [] }])
   expect(screen.getByText('已完成 0 / 2')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: '查看计划' }))
-  expect(screen.getByRole('region', { name: '计划' }).textContent).toContain('调试布局')
+  expect(screen.getByRole('region', { name: '计划' }).textContent).toContain('生成周报')
   fireEvent.click(screen.getByRole('button', { name: /^任务/ }))
   expect(screen.getByRole('button', { name: '选择工程并执行' })).toBeTruthy()
-  expect(screen.getByText('编译通过')).toBeTruthy()
+  expect(screen.getByText('周报可导出')).toBeTruthy()
 })
 
 it('does not expose a project via a direct link after membership ends', () => {
   open('/projects/pc?task=mine', [])
   expect(screen.getByText('暂时无法查看项目')).toBeTruthy()
-  expect(screen.queryByText('调试布局')).toBeNull()
+  expect(screen.queryByText('生成周报')).toBeNull()
 })
 
 it('opens a linked task and only offers a task conversation for its assignee', async () => {
   open('/projects/pc?task=mine')
-  expect(screen.getByText('调试布局').closest('article')?.getAttribute('aria-current')).toBe('true')
+  expect(screen.getByText('生成周报').closest('article')?.getAttribute('aria-current')).toBe('true')
   expect(screen.getByText('测试')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: '发起任务对话' }))
   expect(window.api.createConversation).toHaveBeenCalledWith('pc', 'mine')
@@ -126,12 +126,12 @@ it('distinguishes assets with the same name by their update time', async () => {
 
 it('renders editable Markdown in one pane without changing the original on load', async () => {
   const change = vi.fn()
-  const text = '# 验收清单\n\n| 场景 | 状态 |\n| --- | --- |\n| 横屏 | 通过 |'
+  const text = '# 验收清单\n\n| 场景 | 状态 |\n| --- | --- |\n| 导出 | 通过 |'
   render(<AssetMarkdown text={text} editable autoFocus={false} onChange={change} />)
   const body = await screen.findByRole('textbox', { name: 'Markdown 正文' })
   expect(body.getAttribute('contenteditable')).toBe('true')
   expect(body.querySelector('h1')?.textContent).toBe('验收清单')
-  expect(body.querySelector('td')?.textContent).toBe('横屏')
+  expect(body.querySelector('td')?.textContent).toBe('导出')
   expect(screen.getByRole('toolbar', { name: '文档格式' })).toBeTruthy()
   expect(change).not.toHaveBeenCalled()
 })
