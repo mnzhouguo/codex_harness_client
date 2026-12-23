@@ -27,8 +27,15 @@ export type DeliveredFile = {
 export type WorkSnapshot = {
   agents?: {id:string;role:string}[]
   catalog?: {skills: Record<string,{name:string;description:string}>;connectors:Record<string,{name:string}>}
-  account?: {name:string;canCreate:boolean;admin:boolean}
-  people?: {id:string;name:string}[]
+  account?: { name: string; avatarUrl?: string; workspaceName?: string; canCreate: boolean; admin: boolean }
+  people?: {
+    id: string
+    name: string
+    fullName?: string | null
+    position?: string | null
+    external?: boolean
+    disabled?: boolean
+  }[]
   me?: string
   projects?: Array<Record<string, unknown>>
   error?: string | null
@@ -56,7 +63,6 @@ export type AppSnapshot = {
   cloudBaseUrl: string
   cloudWorkspaceId: number
   brainstorms: BrainstormSession[]
-  activeBrainstormId: string | null
   doubaoAsrApiKey: string
   work: WorkSnapshot
   codexBinaryPath: string
@@ -77,14 +83,14 @@ type Store = AppSnapshot & {
   drafts: Record<string, Draft>
   editDraft: (id: string, patch: Partial<Draft>) => void
   settingsOpen: boolean
-  settingsTab: 'knowledge' | 'models'
+  settingsTab: 'knowledge' | 'models' | 'voice'
   deliveryTab: string
   setDeliveryTab: (tab:string)=>void
   libraryMode: boolean
   setLibraryMode: (open: boolean) => void
   deliveryVisible: boolean
   hydrate: (snap: AppSnapshot) => void
-  setSettingsOpen: (open: boolean, tab?: 'knowledge' | 'models') => void
+  setSettingsOpen: (open: boolean, tab?: 'knowledge' | 'models' | 'voice') => void
   setDeliveryVisible: (open: boolean) => void
 }
 
@@ -109,7 +115,6 @@ const empty: AppSnapshot = {
   cloudBaseUrl: 'http://127.0.0.1:3780',
   cloudWorkspaceId: 1,
   brainstorms: [],
-  activeBrainstormId: null,
   doubaoAsrApiKey: '',
   work: { projects: [], error: '连接任务平台…' },
   codexBinaryPath: '',

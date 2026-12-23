@@ -13,7 +13,6 @@ export function KbSettingsPanel() {
     setError(null)
     void window.api.workList().then((w) => {
       const snap = w as { error?: string | null }
-      useAppStore.setState({ work: w as never })
       setError(snap.error ? '无法连接云端服务，请检查服务是否已启动、地址或网络是否正确。' : null)
       setBusy(false)
     })

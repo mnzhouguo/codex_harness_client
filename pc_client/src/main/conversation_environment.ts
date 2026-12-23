@@ -1,5 +1,5 @@
 import type { Conversation, ConversationEnvironment, ProjectContext } from '../shared/models/conversation'
-import type { WorkData } from './work_node'
+import { isProjectMember, type WorkData } from './team_client'
 
 type Legacy = Omit<Conversation, 'environment'> &
   Partial<ConversationEnvironment> & {
@@ -9,7 +9,6 @@ type Legacy = Omit<Conversation, 'environment'> &
 export function restoreConversation(
   record: Legacy,
   defaults: ConversationEnvironment,
-  ownerId: string,
   workspaceId: number,
   origin: string,
 ): Conversation {
@@ -25,7 +24,7 @@ export function restoreConversation(
   } = record
   return {
     ...chat,
-    ownerId: chat.ownerId ?? ownerId,
+    ownerId: chat.ownerId ?? 'signed-out',
     workspaceId: chat.workspaceId ?? workspaceId,
     origin: chat.origin ?? origin,
     threadId: null,
@@ -65,7 +64,7 @@ type Project = {
 export function resolveProject(work: WorkData, owner: string, projectId: string, taskId?: string) {
   if (work.error || !owner || work.me !== owner) throw new Error('无法确认项目身份，请刷新项目后重试')
   const project = (work.projects as Project[]).find((p) => p.id === projectId)
-  if (!project?.members.includes(owner)) throw new Error('项目不存在或你已不在项目中')
+  if (!project || !isProjectMember(project, owner)) throw new Error('项目不存在或你已不在项目中')
   if (project.capabilityVersion !== undefined && project.capabilityVersion !== 1)
     throw Error('项目能力已停用或版本不兼容，请联系负责人')
   const task = taskId ? project.tasks.find((t) => t.id === taskId) : undefined

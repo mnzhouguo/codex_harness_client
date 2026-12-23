@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { WorkProjectWorkspace } from '../src/renderer/src/components/work/WorkProjectWorkspace'
 import { WorkProjectsHome } from '../src/renderer/src/components/work/WorkProjectsHome'
 import { DocumentOutline, pageList } from '../src/renderer/src/components/delivery/DocumentOutline'
@@ -11,13 +11,24 @@ import { useAppStore } from '../src/renderer/src/stores/app_store'
 const project = {
   id: 'pc',
   title: '应用适配',
-  planItems: [
-    { id: '1', status: 'doing', title: '横屏布局' },
-    { id: '2', status: 'done', title: '竖屏布局' },
+  owner: 'b',
+  developer: 'a',
+  tester: 'b',
+  members: ['a', 'b'],
+  phase: 'ready',
+  capabilityVersion: 1,
+  events: [{ op: 'create', actor: 'b', rev: 0, created: 1760000000000, detail: {} }],
+  files: [],
+  criteria: ['编译通过'],
+  connectors: [],
+  experts: [],
+  plans: [
+    { id: '1', stage: 'doing', title: '横屏布局' },
+    { id: '2', stage: 'done', title: '竖屏布局' },
   ],
   tasks: [
-    { id: 'mine', status: 'doing', title: '调试布局', assignee: 'a' },
-    { id: 'other', status: 'pending', title: '测试', assignee: 'b' },
+    { id: 'mine', status: 'ready', title: '调试布局', assignee: 'a' },
+    { id: 'other', status: 'waiting', title: '测试', assignee: 'b' },
   ],
   assets: [
     { id: 'v1', name: '纪要', kind: 'file', mime: 'text/markdown', updatedAt: 1760000000000 },
@@ -25,8 +36,8 @@ const project = {
   ],
 }
 
-function open(path: string) {
-  useAppStore.setState({ work: { me: 'a', projects: [project] } })
+function open(path: string, projects = [project]) {
+  useAppStore.setState({ work: { me: 'a', projects } })
   vi.stubGlobal('api', {
     workList: vi.fn(),
     workRequest: vi.fn().mockResolvedValue({ version: 1, data: '' }),
@@ -42,6 +53,16 @@ function open(path: string) {
   )
 }
 
+beforeEach(() => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  )
+})
+
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
@@ -52,6 +73,13 @@ it('keeps project access and plan progress consistent from directory to board', 
   open('/projects')
   expect(screen.getByRole('button', { name: '新建项目' }).hasAttribute('disabled')).toBe(true)
   fireEvent.click(screen.getByText('1 / 2'))
+  expect(Array.from(document.querySelectorAll('.project-tabs button span'), (el) => el.textContent)).toEqual([
+    '动态',
+    '计划',
+    '任务',
+    '资产',
+  ])
+  expect(screen.getByText('创建项目')).toBeTruthy()
   expect(screen.getByText('已完成 1 / 2')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: '查看计划' }))
   expect(screen.getByText('横屏布局').closest('section')?.dataset.stage).toBe('doing')
@@ -59,6 +87,22 @@ it('keeps project access and plan progress consistent from directory to board', 
   expect(screen.queryByRole('complementary')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '项目配置' }))
   expect(screen.getByRole('complementary')).toBeTruthy()
+})
+
+it('uses stage tasks for progress when the project has no separate plans', () => {
+  open('/projects/pc', [{ ...project, plans: [] }])
+  expect(screen.getByText('已完成 0 / 2')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '查看计划' }))
+  expect(screen.getByRole('region', { name: '计划' }).textContent).toContain('调试布局')
+  fireEvent.click(screen.getByRole('button', { name: /^任务/ }))
+  expect(screen.getByRole('button', { name: '选择工程并执行' })).toBeTruthy()
+  expect(screen.getByText('编译通过')).toBeTruthy()
+})
+
+it('does not expose a project via a direct link after membership ends', () => {
+  open('/projects/pc?task=mine', [])
+  expect(screen.getByText('暂时无法查看项目')).toBeTruthy()
+  expect(screen.queryByText('调试布局')).toBeNull()
 })
 
 it('opens a linked task and only offers a task conversation for its assignee', async () => {
@@ -92,14 +136,76 @@ it('renders editable Markdown in one pane without changing the original on load'
   expect(change).not.toHaveBeenCalled()
 })
 
+it('navigates nested Markdown headings and renders embedded images for read-only members', async () => {
+  const image = 'data:image/png;base64,AA=='
+  const text = '# 需求\n\n## 说明\n\n![图示](' + image + ')\n\n![外部](https://example.com/a.png)'
+  const change = vi.fn()
+  render(<AssetMarkdown text={text} editable={false} autoFocus={false} onChange={change} />)
+  const link = await screen.findByRole('button', { name: '说明' })
+  const heading = screen.getByRole('heading', { name: '说明' })
+  Object.defineProperty(link.closest('.outline-frame'), 'clientWidth', { value: 900 })
+  heading.scrollIntoView = vi.fn()
+  fireEvent.click(link)
+  expect(heading.scrollIntoView).toHaveBeenCalled()
+  expect(link.getAttribute('aria-current')).toBe('location')
+  expect(link.closest('.outline-frame')?.getAttribute('data-side')).toBe('left')
+  expect(screen.getByAltText('图示').getAttribute('src')).toBe(image)
+  expect(screen.queryByAltText('外部')).toBeNull()
+  expect(screen.queryByRole('button', { name: '插入图片' })).toBeNull()
+  expect(change).not.toHaveBeenCalled()
+})
+
+it.each(['picker', 'paste', 'drop'])(
+  'embeds an image from %s in Markdown and keeps front matter',
+  async (method) => {
+    vi.stubGlobal(
+      'Image',
+      class {
+        async decode() {}
+      },
+    )
+    const change = vi.fn()
+    const text = '---\ntitle: example\n---\n正文'
+    render(<AssetMarkdown text={text} editable autoFocus={false} onChange={change} />)
+    const body = await screen.findByRole('textbox', { name: 'Markdown 正文' })
+    const files = [new File(['test'], '流程.png', { type: 'image/png' })]
+    if (method === 'paste') fireEvent.paste(body, { clipboardData: { files } })
+    if (method === 'drop') {
+      Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => null })
+      try {
+        fireEvent.drop(body, { dataTransfer: { files }, clientX: 1, clientY: 1 })
+      } finally {
+        Reflect.deleteProperty(document, 'elementFromPoint')
+      }
+    }
+    if (method === 'picker') {
+      const picker = document.querySelector<HTMLInputElement>('input[type=file]')!
+      const click = vi.spyOn(picker, 'click')
+      fireEvent.click(screen.getByRole('button', { name: '插入图片' }))
+      expect(click).toHaveBeenCalled()
+      fireEvent.change(picker, { target: { files } })
+    }
+    const image = await screen.findByAltText('流程.png')
+    expect(image.getAttribute('src')).toBe('data:image/png;base64,dGVzdA==')
+    const saved = change.mock.calls.at(-1)?.[0]
+    expect(saved).toContain('![流程.png](data:image/png;base64,dGVzdA==)')
+    expect(saved).toMatch(/^---\ntitle: example\n---\n/)
+    expect(saved).toContain('正文')
+  },
+)
+
+it('rejects an image that would exceed the cloud Markdown size limit before changing the draft', async () => {
+  const change = vi.fn()
+  render(<AssetMarkdown text="正文" editable autoFocus={false} onChange={change} />)
+  const body = await screen.findByRole('textbox', { name: 'Markdown 正文' })
+  fireEvent.paste(body, {
+    clipboardData: { files: [{ name: 'large.png', size: 8 * 1024 * 1024, type: 'image/png' }] },
+  })
+  expect((await screen.findByRole('alert')).textContent).toContain('10 MB')
+  expect(change).not.toHaveBeenCalled()
+})
+
 it('keeps a page directory navigable after collapsing and reopening it', () => {
-  vi.stubGlobal(
-    'ResizeObserver',
-    class {
-      observe() {}
-      disconnect() {}
-    },
-  )
   const jump = vi.fn()
   render(
     <DocumentOutline title="页码目录" items={pageList(2)} current={0} onSelect={jump}>

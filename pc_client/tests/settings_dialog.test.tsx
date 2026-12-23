@@ -47,6 +47,17 @@ it('finds fields across groups, saves only the visible page and preserves other 
   expect(save.mock.calls[1][0]).not.toHaveProperty('doubaoAsrApiKey')
 })
 
+it('keeps the signed-in employee when a settings response contains stale workspace data', async () => {
+  const save = open()
+  const account = { name: 'employee', admin: false, canCreate: false }
+  useAppStore.setState({ work: { account } })
+  save.mockResolvedValueOnce({ work: {}, doubaoAsrApiKey: '' })
+  click('语音识别')
+  click('保存')
+  await screen.findByText('已保存')
+  expect(useAppStore.getState().work.account).toEqual(account)
+})
+
 it('keeps provider drafts separate from the active conversation and each other', () => {
   open()
   fireEvent.change(screen.getByPlaceholderText('NAR_API_KEY'), { target: { value: 'draft' } })

@@ -1,8 +1,8 @@
-import { AppDialog } from '../AppDialog'
+import { AppDialog, ask, notify } from '../AppDialog'
 import { Activity, useRef, useState } from 'react'
 import { SettingsField } from './SettingsField'
 import { useAppStore, type AppSnapshot } from '../../stores/app_store'
-import { Box, Cable, Database, Mic, Search, Settings, X } from 'lucide-react'
+import { Box, Cable, Database, LogOut, Mic, Search, Settings, X } from 'lucide-react'
 import { KbSettingsPanel } from './KbSettingsPanel'
 import { LlmProviderSettings } from './LlmProviderSettings'
 import { PathField } from './PathField'
@@ -68,6 +68,22 @@ function SettingsContent({ initialTab }: { initialTab: Page['id'] }) {
     },
   }
 
+  async function signOut() {
+    const confirmed = await ask({
+      title: '主动退出',
+      message: '退出后需重新登录，未保存的设置将丢失。',
+      action: '确认退出',
+      danger: true,
+    })
+    if (!confirmed) return
+    try {
+      await window.api.workRequest({ op: 'logout' })
+      setOpen(false)
+    } catch (error) {
+      notify(String(error))
+    }
+  }
+
   async function apply(action: 'save' | 'reload' | 'stop') {
     if (tab === 'models' || tab === 'knowledge') return
     setBusy(true)
@@ -75,7 +91,7 @@ function SettingsContent({ initialTab }: { initialTab: Page['id'] }) {
     try {
       const data = tab === 'runtime' ? { ...patch.runtime, reloadRuntime: action === 'reload' } : patch[tab]
       const snapshot = await (action === 'stop' ? window.api.stopRuntime() : window.api.saveSettings(data)) as AppSnapshot
-      useAppStore.getState().hydrate(snapshot)
+      if (tab === 'runtime') useAppStore.setState({ runtimeStatus: snapshot.runtimeStatus })
       if (tab === 'voice') setAsrKey(snapshot.doubaoAsrApiKey)
       if (action === 'reload' && snapshot.runtimeStatus !== 'ready') {
         setNotice({ tab, text: '配置已保存，运行时未就绪', error: true })
@@ -123,6 +139,11 @@ function SettingsContent({ initialTab }: { initialTab: Page['id'] }) {
           )
         })}
         {!matches.length && <p className="footnote">没有匹配的设置项</p>}
+        <div className="settings-group">
+          <button type="button" disabled={busy} onClick={signOut}>
+            <LogOut size={16} strokeWidth={1.6} /> 主动退出
+          </button>
+        </div>
       </aside>
       <button className="settings-close ghost" type="button" title="关闭" onClick={() => setOpen(false)}>
         <X size={16} />

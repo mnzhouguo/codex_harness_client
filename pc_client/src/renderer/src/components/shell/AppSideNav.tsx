@@ -1,17 +1,22 @@
 import {
+  Pin,
+  Pencil,
+  Trash2,
   ChevronRight,
   FolderOpen,
+  Orbit,
   MessageCirclePlus,
   Layers,
   ClipboardList,
   BookOpen,
   Lightbulb,
 } from 'lucide-react'
-import { useState } from 'react'
+import { ask, notify, requestText } from '../AppDialog'
+import { useRef, useState } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAppStore } from '../../stores/app_store'
 import { WorkspaceIcon } from '../ui/WorkspaceIcon'
-import { MaterialIcon } from '../ui/MaterialIcon'
+import defaultAvatar from '../../assets/default-avatar.svg'
 
 function relativeTime(iso?: string): string {
   if (!iso) return ''
@@ -32,6 +37,9 @@ export function AppSideNav({ filter }: { filter: string }) {
   const archive = filter === '已归档'
   const runs = useAppStore((s) => s.runStates)
   const account = useAppStore((s) => s.work.account)
+  const employee = useAppStore((s) => s.work.people?.find((person) => person.id === s.work.me))
+  const name = employee?.fullName?.trim() || account?.name
+  const position = employee?.position?.trim() || '岗位未填写'
   const chats = useAppStore((s) => s.conversations)
   const conversations = chats
     .filter(
@@ -50,8 +58,117 @@ export function AppSideNav({ filter }: { filter: string }) {
   const setLibraryMode = useAppStore((s) => s.setLibraryMode)
   const home = location.pathname === '/' && !libraryMode
 
+  const directories = useAppStore((s) => s.groups)
+  const pathKey = (path: string) => path.replaceAll('/', '\\').replace(/\\+$/, '').toLowerCase()
+  const groups = [
+    ...projects.map((project) => ({
+      key: 'project:' + project.id,
+      title: String(project.title ?? '未命名项目'),
+      Icon: Orbit,
+    })),
+    ...directories.map((dir) => ({
+      key: pathKey(dir.path),
+      title: dir.name,
+      Icon: FolderOpen,
+    })),
+  ]
+  const grouped = new Map<string, typeof conversations>()
+  for (const chat of conversations) {
+    const { project, cwd } = chat.environment
+    const key = project ? 'project:' + project.projectId : pathKey(cwd)
+    const rows = grouped.get(key)
+    if (!key) continue
+    if (rows) rows.push(chat)
+    else grouped.set(key, [chat])
+  }
+
+  const [target, setTarget] = useState('')
+  const menu = useRef<HTMLDivElement>(null)
+  const chatTarget = chats.find((chat) => chat.id === target)
+  async function manage(action: 'pin' | 'unpin' | 'rename' | 'delete') {
+    menu.current?.hidePopover()
+    if (!chatTarget) return
+    const { id, title } = chatTarget
+    let name: string | null = null
+    if (action === 'rename') {
+      name = await requestText({ title: '重命名对话', value: title })
+      if (!name || name === title) return
+    }
+    if (action === 'delete' && !(await ask({
+      title: '删除对话',
+      message: `确定删除“${title}”吗？删除后无法恢复。工作目录中的文件会保留。`,
+      action: '删除',
+      danger: true,
+    }))) return
+    try {
+      const snapshot = await window.api.manageConversation(id, action, name ?? undefined)
+      useAppStore.getState().hydrate(snapshot as never)
+      if (action === 'delete') {
+        const drafts = { ...useAppStore.getState().drafts }
+        delete drafts[id]
+        useAppStore.setState({ drafts })
+      }
+    } catch (error) {
+      notify(String(error))
+    }
+  }
+
+  const renderChat = (chat: (typeof conversations)[number]) => (
+    <button
+      onKeyDown={(event) => {
+        if (!menu.current?.matches(':popover-open')) return
+        if (event.ctrlKey || event.altKey || event.metaKey) return
+        if (event.key.toLowerCase() === 'p') void manage(chatTarget?.pinned ? 'unpin' : 'pin')
+        if (event.key.toLowerCase() === 'r') void manage('rename')
+      }}
+      onContextMenu={(event) => {
+        event.preventDefault()
+        const panel = menu.current!
+        setTarget(chat.id)
+        panel.showPopover()
+        panel.style.left = Math.max(4, Math.min(event.clientX, innerWidth - panel.offsetWidth - 4)) + 'px'
+        panel.style.top = Math.max(4, Math.min(event.clientY, innerHeight - panel.offsetHeight - 4)) + 'px'
+        event.currentTarget.focus()
+      }}
+      key={chat.id}
+      type="button"
+      className={`recent-row ${home && chat.messages.length > 0 && chat.id === activeId ? 'selected' : ''}`}
+      onClick={() => {
+        setLibraryMode(false)
+        navigate('/')
+        void window.api
+          .selectConversation(chat.id)
+          .then((s) => useAppStore.getState().hydrate(s as never))
+      }}
+    >
+      <span
+        className="recent-title"
+        title={[chat.environment.project?.projectTitle, chat.environment.project?.taskTitle, chat.title]
+          .filter(Boolean)
+          .join(' / ')}
+      >
+        {chat.pinned ? '★ ' : ''}
+        {chat.title}
+      </span>
+      <span className="recent-time">{runs?.[chat.id] ?? relativeTime(chat.updatedAt)}</span>
+    </button>
+  )
+
   return (
     <aside className="sidenav">
+      <div
+        ref={menu}
+        popover="auto"
+        className="chat-menu"
+        aria-label="对话操作"
+      >
+        <button onClick={() => void manage(chatTarget?.pinned ? 'unpin' : 'pin')}>
+          <Pin size={14} />{chatTarget?.pinned ? '取消置顶' : '置顶'}<small>P</small>
+        </button>
+        <button onClick={() => void manage('rename')}><Pencil size={14} />重命名<small>R</small></button>
+        <hr />
+        <button onClick={() => void manage('delete')}><Trash2 size={14} />删除</button>
+      </div>
       <div className="sidenav-brand">
         <div>
           <div className="brand-title">鸿蒙 AI 大脑</div>
@@ -100,89 +217,42 @@ export function AppSideNav({ filter }: { filter: string }) {
       </NavLink>
       <div className="nav-section">{filter}</div>
       <div className="recent-list">
-        {conversations.slice(0, all ? undefined : 5).map((chat) => (
-          <button
-            key={chat.id}
-            type="button"
-            className={`recent-row ${home && chat.messages.length > 0 && chat.id === activeId ? 'selected' : ''}`}
-            onClick={() => {
-              setLibraryMode(false)
-              navigate('/')
-              void window.api
-                .selectConversation(chat.id)
-                .then((s) => useAppStore.getState().hydrate(s as never))
-            }}
-          >
-            <span
-              className="recent-title"
-              title={[chat.environment.project?.projectTitle, chat.environment.project?.taskTitle, chat.title]
-                .filter(Boolean)
-                .join(' / ')}
-            >
-              {chat.pinned ? '★ ' : ''}
-              {chat.title}
-            </span>
-            <span className="recent-time">{runs?.[chat.id] ?? relativeTime(chat.updatedAt)}</span>
-          </button>
-        ))}
+        {conversations.slice(0, all ? undefined : 5).map(renderChat)}
         {!conversations.length && <p className="nav-empty">{archive ? '暂无归档对话' : '暂无对话'}</p>}
         {conversations.length > 5 && (
           <button className="more-row" onClick={() => expand(!all)}>
             {all ? '收起' : '查看更多 (' + (conversations.length - 5) + ')'}
           </button>
         )}
-        {projects.length > 0 && <div className="nav-section branch-label">项目与任务</div>}
-        {projects.map((project) => {
-          const title = String(project.title ?? '未命名项目')
-          const tasks = Array.isArray(project.tasks)
-            ? (project.tasks as Array<Record<string, unknown>>).slice(0, 4)
-            : []
+        {grouped.size > 0 && <div className="nav-section branch-label">分组</div>}
+        {groups.map(({ key, title, Icon }) => {
+          const rows = grouped.get(key)
+          if (!rows) return null
           return (
-            <details
-              key={String(project.id)}
-              className="branch-group"
-              open={
-                location.pathname === '/projects/' + project.id ||
-                (home && chats.find((c) => c.id === activeId)?.environment.project?.projectId === project.id)
-              }
-            >
+            <details key={key} className="branch-group" open>
               <summary title={title}>
                 <ChevronRight size={14} />
-                <FolderOpen size={15} />
+                <Icon size={15} />
                 <span>{title}</span>
               </summary>
-              <button
-                type="button"
-                className="branch-title"
-                onClick={() => {
-                  setLibraryMode(false)
-                  navigate(`/projects/${String(project.id)}`)
-                }}
-              >
-                项目概览
-              </button>
-              {tasks.map((task) => (
-                <button
-                  key={String(task.id ?? task.title)}
-                  type="button"
-                  className="branch-child"
-                  onClick={() => {
-                    setLibraryMode(false)
-                    navigate('/projects/' + project.id + '?task=' + encodeURIComponent(String(task.id)))
-                  }}
-                >
-                  {String(task.title ?? '任务')}
-                </button>
-              ))}
+              {rows.map(renderChat)}
             </details>
           )
         })}
       </div>
       <div className="sidenav-bottom">
-        <div className="avatar">
-          <MaterialIcon name="person" size={16} />
+        <img
+          className="avatar"
+          src={account?.avatarUrl?.trim() || defaultAvatar}
+          alt="账号头像"
+          onError={({ currentTarget }) => {
+            if (currentTarget.getAttribute('src') !== defaultAvatar) currentTarget.src = defaultAvatar
+          }}
+        />
+        <div className="user-profile">
+          <div className="user-name" title={name}>{name}</div>
+          <div className="user-position" title={position}>{position}</div>
         </div>
-        <div className="user-name">{account?.name || '本地工作区'}</div>
         <button
           type="button"
           className="chrome-btn"

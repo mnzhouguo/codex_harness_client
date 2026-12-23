@@ -17,7 +17,6 @@ const glyphs = {
   folderOutlined: 0xf091,
   taskAltOutlined: 0xf428,
   lightbulbOutline: 0xe37c,
-  person: 0xe491,
   search: 0xe567,
   refresh: 0xe514,
   add: 0xe047,

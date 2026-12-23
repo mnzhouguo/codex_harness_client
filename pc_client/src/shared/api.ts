@@ -1,4 +1,5 @@
 import type { RunTarget } from './models/conversation'
+import type { MeetingInput } from './models/brainstorm_session'
 import { IpcChannels, type IpcChannel } from './ipc'
 
 type Invoke = <T = unknown>(channel: IpcChannel, ...args: unknown[]) => Promise<T>
@@ -9,6 +10,8 @@ export function createApi(invoke: Invoke, onState: Subscribe) {
     getState: () => invoke(IpcChannels.stateGet),
     onState,
     createConversation: (projectId?: string, taskId?: string) => invoke(IpcChannels.conversationCreate, projectId, taskId),
+    manageConversation: (id: string, action: 'rename' | 'pin' | 'unpin' | 'delete', title?: string) =>
+      invoke(IpcChannels.conversationManage, id, action, title),
     selectConversation: (id: string) => invoke(IpcChannels.conversationSelect, id),
     send: (id: string, text: string, files: string[]) => invoke<void>(IpcChannels.conversationSend, id, text, files),
     stop: (target: RunTarget) => invoke<void>(IpcChannels.conversationStop, target),
@@ -27,13 +30,16 @@ export function createApi(invoke: Invoke, onState: Subscribe) {
     maximize: () => invoke<void>(IpcChannels.windowMaximize),
     close: () => invoke<void>(IpcChannels.windowClose),
     clipboardFiles: () => invoke<string[]>(IpcChannels.clipboardFiles),
-    asrStart: () => invoke<void>(IpcChannels.asrStart),
-    asrPcm: (pcm: Uint8Array) => invoke<void>(IpcChannels.asrPcm, pcm),
-    asrStop: () => invoke<void>(IpcChannels.asrStop),
+    asrStart: (id: string, token: string) => invoke<void>(IpcChannels.asrStart, id, token),
+    asrPcm: (pcm: Uint8Array, token: string) => invoke<void>(IpcChannels.asrPcm, pcm, token),
+    asrStop: (token: string) => invoke<void>(IpcChannels.asrStop, token),
     steer: (target: RunTarget, text: string) => invoke<void>(IpcChannels.conversationSteer, target, text),
     workList: () => invoke(IpcChannels.workList),
     workRequest: (body: unknown) => invoke(IpcChannels.workRequest, body),
-    brainstormSelect: (id: string | null) => invoke(IpcChannels.brainstormSelect, id),
+    brainstormSave: (data: MeetingInput) => invoke<string>(IpcChannels.brainstormSave, data),
+    brainstormSummarize: (id: string) => invoke<void>(IpcChannels.brainstormSummarize, id),
+    brainstormPick: (id: string, index: number, selected: boolean) =>
+      invoke<void>(IpcChannels.brainstormPick, id, index, selected),
     selectModel: (id: string, model: string) => invoke(IpcChannels.modelSelect, id, model),
     stopRuntime: () => invoke(IpcChannels.runtimeStop),
   }

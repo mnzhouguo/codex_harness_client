@@ -128,7 +128,7 @@ export function WorkHub() {
                 清除筛选
               </button>
             ) : (
-              <Link to="/projects">{work.account ? '前往项目' : '登录或查看项目'}</Link>
+              <Link to="/projects">前往项目</Link>
             )}
           </div>
         )}

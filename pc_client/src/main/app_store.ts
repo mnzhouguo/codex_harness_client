@@ -1,10 +1,15 @@
-import { readMinutes } from './asset_minutes'
+import { tmpdir } from 'node:os'
+import { Brainstorms } from './brainstorms'
+import { loadBrainstormSkill } from './brainstorm_skill'
+import { parseMinutesJson } from './brainstorm_codex_summarizer'
 import { rdTool, skillText } from './rd_tools'
-import { TeamClient } from './team_client'
+import { ProjectAssetsStore } from './project_assets'
+import type { Asset } from '../shared/models/project_asset'
+import { TeamClient, type WorkData } from './team_client'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmdirSync, statSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join } from 'node:path'
-import { LocalStore, clearResidualRunning } from '../core/local_store'
+import { LocalStore, appRootDir, clearResidualRunning } from '../core/local_store'
 import { detectDefaultCodexBinaryPath, resolveDefaultCodexHomePath } from '../core/path_defaults'
 import { findProvider, mergeProviders } from '../core/llm_providers'
 import { FileOpenResolver } from '../core/file_citation'
@@ -16,7 +21,6 @@ import type { Conversation, ConversationEnvironment, RunTarget } from '../shared
 import type { LlmProvider } from '../shared/models/llm_provider'
 import type { BrainstormSession } from '../shared/models/brainstorm_session'
 import { createTimelineItem } from '../shared/models/message'
-import { workMemberId, workList, workRequest, type WorkData } from './work_node'
 
 function resolveProtocolPath(): string {
   const candidates = [
@@ -56,7 +60,6 @@ export type AppState = {
   cloudBaseUrl: string
   cloudWorkspaceId: number
   brainstorms: BrainstormSession[]
-  activeBrainstormId: string | null
   doubaoAsrApiKey: string
   work: WorkData
   codexBinaryPath: string
@@ -69,6 +72,8 @@ export type AppState = {
   deviceCliPath: string
   ohRootPath: string
 }
+
+type SessionStorage = Pick<typeof import('electron').safeStorage, 'encryptString' | 'decryptString'>
 
 export class AppStore {
   conversations: Conversation[] = []
@@ -94,27 +99,55 @@ export class AppStore {
   ohRootPath = ''
   cloudBaseUrl = 'http://127.0.0.1:3780'
   cloudWorkspaceId = 1
-  brainstorms: BrainstormSession[] = []
-  activeBrainstormId: string | null = null
+  readonly meetings: Brainstorms
   doubaoAsrApiKey = ''
-  work: WorkData = { me: '', projects: [], agents: [], catalog: {}, error: '连接任务平台…' }
+  work: WorkData = { projects: [] }
   onChanged?: () => void
 
   private store: LocalStore
-  private brainstormStore: LocalStore
+  private protocolPath: string
   readonly runtime: RuntimeManager
-  private ownerId = ''
+  private ownerId = 'signed-out'
   private team?: TeamClient
+  private sessionFile?: LocalStore
+  private safeStorage?: SessionStorage
   private workRevision = 0
+  private createAssetWorker?: TeamClient['createAssetWorker']
+  private assetRoot: string
+  private assets = new Map<string, ProjectAssetsStore>()
+  private assetPoll?: NodeJS.Timeout
+  private refreshing = false
+  private cachedProjects = ''
   private rdRoot = join(dirname(resolveProtocolPath()), '../rd').replace('app.asar', 'app.asar.unpacked')
   private bindings = new Map<string, string>()
   private jobs = new Set<string>()
   private polling?: ReturnType<typeof setInterval>
 
-  constructor(opts: { storeRoot?: string; protocolPath?: string } = {}) {
+  constructor(
+    opts: {
+      storeRoot?: string
+      protocolPath?: string
+      safeStorage?: SessionStorage
+      createAssetWorker?: TeamClient['createAssetWorker']
+    } = {},
+  ) {
+    this.createAssetWorker = opts.createAssetWorker
+    this.assetRoot = opts.storeRoot ?? appRootDir()
+    if (opts.safeStorage) {
+      this.safeStorage = opts.safeStorage
+      this.sessionFile = LocalStore.open('employee-session.enc', opts.storeRoot)
+    }
     this.store = LocalStore.open('mvp_chat_state_v2.json', opts.storeRoot)
-    this.brainstormStore = LocalStore.open('brainstorms.json', opts.storeRoot)
-    this.runtime = new RuntimeManager(opts.protocolPath ?? resolveProtocolPath(), () => this.emit())
+    this.meetings = new Brainstorms(
+      LocalStore.open('brainstorms.json', opts.storeRoot),
+      () =>
+        this.work.account && this.ownerId
+          ? JSON.stringify([this.cloudBaseUrl, this.cloudWorkspaceId, this.ownerId])
+          : '',
+      () => this.emit(),
+    )
+    this.protocolPath = opts.protocolPath ?? resolveProtocolPath()
+    this.runtime = new RuntimeManager(this.protocolPath, () => this.emit())
   }
 
   snapshot(): AppState {
@@ -146,8 +179,7 @@ export class AppStore {
       ),
       cloudBaseUrl: this.cloudBaseUrl,
       cloudWorkspaceId: this.cloudWorkspaceId,
-      brainstorms: this.brainstorms,
-      activeBrainstormId: this.activeBrainstormId,
+      brainstorms: this.meetings.list(),
       doubaoAsrApiKey: this.doubaoAsrApiKey ? '••••••••' : '',
       work: this.work,
       codexBinaryPath: this.codexBinaryPath,
@@ -186,17 +218,11 @@ export class AppStore {
     this.chipExpertEmployeeId = String(data.chipExpertEmployeeId ?? '').trim()
     this.deviceCliPath = String(data.deviceCliPath ?? '').trim()
     this.ohRootPath = String(data.ohRootPath ?? '').trim()
-    this.ownerId = workMemberId(this.cloudBaseUrl, this.cloudWorkspaceId)
+    this.restoreSession()
     const saved = (data.conversations ?? []) as Parameters<typeof restoreConversation>[0][]
     this.conversations = clearResidualRunning(
       saved.map((chat) =>
-        restoreConversation(
-          chat,
-          this.defaultEnvironment(),
-          this.ownerId,
-          this.cloudWorkspaceId,
-          this.cloudBaseUrl,
-        ),
+        restoreConversation(chat, this.defaultEnvironment(), this.cloudWorkspaceId, this.cloudBaseUrl),
       ),
     )
     this.activeId =
@@ -204,19 +230,11 @@ export class AppStore {
       this.conversations.find((c) => this.owns(c))?.id ??
       null
     if (!this.active()) this.createConversation()
-    this.loadBrainstorms()
+    this.meetings.load()
     const openPath = typeof data.openFilePath === 'string' ? data.openFilePath.trim() : ''
     const active = this.active()
     if (active && (active.id === data.activeId || !saved.length) && openPath) active.openFilePath ??= openPath
     if (active?.openFilePath) this.loadDocument(active.openFilePath)
-  }
-
-  private loadBrainstorms(): void {
-    const raw = this.brainstormStore.read()
-    if (!raw) return
-    const data = JSON.parse(raw) as { items?: BrainstormSession[]; activeId?: string | null }
-    this.brainstorms = data.items ?? []
-    this.activeBrainstormId = data.activeId ?? null
   }
 
   persist(): void {
@@ -271,10 +289,9 @@ export class AppStore {
     if (project) {
       environment.project = project
       environment.expertPackageVersion = project.capabilityVersion
-      if (this.team)
-        environment.expertSkillRoots = project.skillIds
-          .filter((s) => ['arkui-adapt', 'device-review'].includes(s))
-          .map((s) => join(this.rdRoot, 'skills', s))
+      environment.expertSkillRoots = project.skillIds
+        .filter((s) => ['arkui-adapt', 'device-review'].includes(s))
+        .map((s) => join(this.rdRoot, 'skills', s))
       environment.knowledgeBaseLabel = ''
       environment.cwd =
         this.conversations.find(
@@ -299,6 +316,29 @@ export class AppStore {
     this.persist()
     this.emit()
     return conv
+  }
+
+  manageConversation(id: unknown, action: unknown, title?: unknown) {
+    const chat = this.conversations.find((c) => c.id === id && this.owns(c))
+    if (!chat) throw new Error('对话不可用')
+    if (action === 'rename') {
+      if (typeof title !== 'string' || !title.trim()) throw new Error('请输入对话名称')
+      chat.title = title.trim().slice(0, 100)
+    } else if (action === 'pin' || action === 'unpin') {
+      chat.pinned = action === 'pin'
+    } else if (action === 'delete') {
+      if (this.runtime.targetFor(chat.id)) throw new Error('请等待对话执行结束后再删除')
+      this.conversations = this.conversations.filter((c) => c !== chat)
+      this.drafts.delete(chat.id)
+      void this.runtime.releaseChat(chat.id)
+      if (chat.id === this.activeId) {
+        const next = this.conversations.find((c) => this.owns(c) && !c.archived)
+        if (!next) return this.createConversation()
+        this.activate(next)
+      }
+    } else throw new Error('无效的对话操作')
+    this.persist()
+    this.emit()
   }
 
   selectConversation(id: string): void {
@@ -327,9 +367,44 @@ export class AppStore {
     this.emit()
   }
 
-  selectBrainstorm(id: string | null): void {
-    this.activeBrainstormId = id
-    this.emit()
+  summarizeMeeting(id: unknown) {
+    return this.meetings.summarize(id, async (text) => {
+      const skill = loadBrainstormSkill(this.protocolPath)
+      const cwd = mkdtempSync(join(tmpdir(), 'brainstorm-'))
+      const chat: Conversation = {
+        id: randomUUID(),
+        ownerId: this.ownerId,
+        workspaceId: this.cloudWorkspaceId,
+        origin: this.cloudBaseUrl,
+        title: '整理会议纪要',
+        engine: 'codex',
+        updatedAt: new Date().toISOString(),
+        messages: [],
+        threadId: null,
+        environment: { ...this.defaultEnvironment(), cwd, knowledgeBaseLabel: '' },
+      }
+      const timeout = setTimeout(() => {
+        const target = this.runtime.targetFor(chat.id)
+        if (target) void this.runtime.stop(target).catch(() => {})
+      }, 120000)
+      try {
+        await this.runtime.execute(
+          chat,
+          { ...this.runtimeSettings(), meeting: true },
+          skill,
+          [],
+          async () => text,
+          () => {},
+        )
+        const last = chat.messages.at(-1)
+        if (last?.kind !== 'assistantText') throw Error('整理中断，请重试')
+        return parseMinutesJson(last.text, text)
+      } finally {
+        clearTimeout(timeout)
+        await this.runtime.releaseChat(chat.id)
+        rmdirSync(cwd)
+      }
+    })
   }
 
   selectModel(model: string): void {
@@ -340,20 +415,109 @@ export class AppStore {
     this.emit()
   }
 
+  private async bindAssets(client: TeamClient, projects: WorkData[], generations?: Map<string, number>) {
+    const ids = new Set(projects.map((p) => String(p.id)))
+    for (const [id, store] of this.assets) {
+      if (ids.has(id)) continue
+      store.close()
+      this.assets.delete(id)
+    }
+    const scope = JSON.stringify([this.cloudBaseUrl, this.cloudWorkspaceId, this.ownerId])
+    await Promise.all(
+      projects.map(async (p) => {
+        const id = String(p.id)
+        const remote = generations && Array.isArray(p.assets) ? (p.assets as Asset[]) : undefined
+        let store = this.assets.get(id)
+        if (!store) {
+          store = new ProjectAssetsStore(
+            this.assetRoot,
+            scope,
+            id,
+            (body, file) => client.transferAsset(body, file),
+            () => {
+              if (this.assets.get(id) !== store) return
+              const current = (this.work.projects as WorkData[]).find((item) => item.id === id)
+              if (current) {
+                Object.assign(current, store!.snapshot())
+                this.emit()
+              }
+            },
+          )
+          this.assets.set(id, store)
+        }
+        const writable = p.phase !== 'archived' && (p.canManage ?? p.owner === this.ownerId) === true
+        Object.assign(p, store.snapshot())
+        try {
+          await store.update(writable, remote, generations?.get(id))
+          Object.assign(p, store.snapshot())
+        } catch (e) {
+          p.assetStatus = '本机目录更新失败：' + String(e)
+        }
+      }),
+    )
+  }
+
+  private rememberProjects() {
+    if (!this.sessionFile || !this.safeStorage) return
+    const projects = (this.work.projects as WorkData[]).map(
+      ({ id, title, phase, owner, canManage, members }) => ({
+        id,
+        title,
+        phase,
+        owner,
+        canManage,
+        members,
+        tasks: [],
+        events: [],
+        files: [],
+        experts: [],
+        connectors: [],
+        criteria: [],
+      }),
+    )
+    const cached = JSON.stringify(projects)
+    if (cached === this.cachedProjects) return
+    const saved = this.sessionFile.read()
+    if (!saved) return
+    const session = JSON.parse(this.safeStorage.decryptString(Buffer.from(saved, 'base64')))
+    if (
+      session.me !== this.ownerId ||
+      session.space !== this.cloudWorkspaceId ||
+      session.base !== this.cloudBaseUrl
+    )
+      return
+    this.sessionFile.write(
+      this.safeStorage.encryptString(JSON.stringify({ ...session, projects })).toString('base64'),
+    )
+    this.cachedProjects = cached
+  }
+
   async refreshWork(): Promise<WorkData> {
+    if (!this.team) return this.work
     const rev = ++this.workRevision
-    const work = this.team
-      ? await this.team
-          .request({ op: 'list' })
-          .catch((e) => ({
-            account: this.work.account ?? { name: '登录已失效' },
-            error: String(e),
-            projects: [],
-          }))
-      : await workList(this.cloudBaseUrl, this.cloudWorkspaceId)
+    const client = this.team
+    const generations = new Map(Array.from(this.assets, ([id, store]) => [id, store.generation]))
+    let work: WorkData
+    try {
+      work = await client.request({ op: 'list' })
+      if (work.me !== this.ownerId) throw Error('员工身份已变化')
+    } catch (e) {
+      if (rev === this.workRevision) {
+        this.work = { ...this.work, error: String(e) }
+        this.emit()
+      }
+      return this.work
+    }
     if (rev !== this.workRevision) return this.work
     this.work = work
-    if (this.team && this.bindings.size) {
+    await this.bindAssets(client, work.projects as WorkData[], generations)
+    if (rev !== this.workRevision) return this.work
+    try {
+      this.rememberProjects()
+    } catch {
+      this.work.error = '无法更新本机项目清单'
+    }
+    if (this.bindings.size) {
       for (const p of (this.work.projects ?? []) as WorkData[]) {
         const path = this.bindings.get(String(p.id))
         if (path && p.phase === 'ready' && p.approved && !this.jobs.has(String(p.id))) {
@@ -468,43 +632,164 @@ export class AppStore {
     }
   }
 
-  async requestWork(body: Record<string, unknown>): Promise<unknown> {
-    if (body.op === 'execute') {
-      const project = (this.work.projects as WorkData[]).find(
-        (p) => p.id === body.project && p.rev === body.rev,
-      )
-      if (!project || typeof body.path !== 'string') throw Error('项目已变化，请刷新')
-      return this.startJob(project, body.path).then(() => ({ ok: true }))
+  private restoreSession() {
+    const saved = this.sessionFile?.read()
+    if (!saved || !this.safeStorage) return
+    try {
+      const json = this.safeStorage.decryptString(Buffer.from(saved, 'base64'))
+      const { base, space, token, me, account, people, projects = [] } = JSON.parse(json)
+      if (base !== this.cloudBaseUrl || !token || !me || !account || !Number.isSafeInteger(space)) return
+      this.cloudWorkspaceId = space
+      this.ownerId = me
+      this.work = { me, account, people, projects }
+      this.cachedProjects = JSON.stringify(projects)
+      const client = new TeamClient(base, space, token)
+      this.attachTeam(client)
+      void this.bindAssets(client, projects).then(() => {
+        if (this.team === client) this.emit()
+      })
+    } catch {
+      console.warn('无法读取本机登录信息，请重新登录')
     }
+  }
+
+  private attachTeam(client: TeamClient) {
+    this.team = client
+    client.createAssetWorker = this.createAssetWorker
+    this.assetPoll = setInterval(async () => {
+      if (this.refreshing) return
+      this.refreshing = true
+      try {
+        await this.refreshWork()
+      } finally {
+        this.refreshing = false
+      }
+    }, 15000)
+    this.assetPoll.unref()
+    client.onExpired = () => {
+      if (this.team !== client) return
+      this.clearTeam()
+      this.work = { projects: [], error: '登录已失效，请重新登录' }
+      this.sessionFile?.write('')
+      this.emit()
+    }
+  }
+
+  closeAssets() {
+    this.team?.stopAssetWorker()
+    clearInterval(this.assetPoll)
+    for (const store of this.assets.values()) store.close()
+    this.assets.clear()
+    this.workRevision++
+  }
+
+  private clearTeam() {
+    this.meetings.disconnect()
+    this.closeAssets()
+    this.cachedProjects = ''
+    this.team = undefined
+    this.ownerId = ''
+    this.activeId = null
+    this.openDocumentPath = null
+    this.openDocumentText = ''
+    this.deliveryError = null
+    clearInterval(this.polling)
+    this.polling = undefined
+    this.bindings.clear()
+  }
+
+  async requestWork(body: Record<string, unknown>): Promise<unknown> {
     if (body.op === 'login' || body.op === 'logout') {
       if (this.runtime.runningId) throw new Error('请先停止进行中的对话')
       if (this.jobs.size) throw Error('请等待执行完成')
-      clearInterval(this.polling)
-      this.polling = undefined
-      this.bindings.clear()
-      if (body.op === 'login' && this.team) throw new Error('请先退出当前账号')
-      const next = body.op === 'login' ? new TeamClient(this.cloudBaseUrl, this.cloudWorkspaceId) : undefined
-      const login = next ? await next.request(body) : undefined
-      if (!next && this.team) await this.team.request({ op: 'logout' }).catch(() => {})
+      if (body.op === 'login' && this.team && this.work.account) {
+        this.emit()
+        return this.work
+      }
+      let space = this.cloudWorkspaceId
+      const next = body.op === 'login' ? new TeamClient(this.cloudBaseUrl) : undefined
+      let work: WorkData = { projects: [] }
+      if (next) {
+        const { me, workspaceId, token } = await next.request({
+          op: 'login',
+          name: body.name,
+          password: body.password,
+          persistent: !!this.safeStorage,
+        })
+        space = Number(workspaceId)
+        work = await next.request({ op: 'list' })
+        if (!work.account || work.me !== me) throw Error('账号信息加载失败，请重新登录')
+        if (this.safeStorage && this.sessionFile) {
+          const people = (work.people as WorkData[] | undefined)?.filter((p) => p.id === me)
+          const json = JSON.stringify({
+            base: this.cloudBaseUrl,
+            space,
+            token,
+            me,
+            account: work.account,
+            people,
+          })
+          this.sessionFile.write(this.safeStorage.encryptString(json).toString('base64'))
+        }
+      } else {
+        this.sessionFile?.write('')
+        void this.team?.request({ op: 'logout' }).catch(() => {})
+      }
       await this.runtime.dispose()
-      this.team = next
-      this.ownerId = login ? String(login.me) : workMemberId(this.cloudBaseUrl, this.cloudWorkspaceId)
-      this.work = { projects: [] }
-      this.activeId = null
+      this.clearTeam()
+      this.cloudWorkspaceId = space
+      if (next) this.attachTeam(next)
+      this.ownerId = next ? String(work.me) : 'signed-out'
+      this.work = work
+      if (next) {
+        await this.bindAssets(next, work.projects as WorkData[], new Map())
+        try {
+          this.rememberProjects()
+        } catch {
+          this.work.error = '无法更新本机项目清单'
+        }
+      }
       const chat = this.conversations.find((c) => this.owns(c))
-      if (chat) this.activate(chat)
-      else this.createConversation()
-      return this.refreshWork()
+      if (chat) {
+        this.activate(chat)
+        this.emit()
+      } else this.createConversation()
+      if (next) this.persist()
+      return work
     }
-    if (this.team && body.op === 'inspect' && body.kind === 'build') {
-      const p = (this.work.projects as WorkData[]).find((p) => p.id === body.project && p.rev === body.rev)
-      if (!p || p.phase !== 'share' || p.developer !== this.ownerId) throw Error('当前不可分享安装包')
-      const finish = (p.events as { op: string; detail: { digest?: string } }[]).find(
+    if (!this.team) throw Error('请先登录员工账号')
+    const project = (this.work.projects as WorkData[]).find((p) => p.id === body.project)
+    if (body.project && !project) throw Error('项目不存在或你已不在项目中')
+    if (String(body.op).startsWith('asset_')) {
+      const store = this.assets.get(String(body.project))
+      if (!project || !store) throw Error('项目资产不可用')
+      if (body.op === 'asset_refresh') {
+        Object.assign(project, store.snapshot())
+        this.emit()
+        void this.refreshWork()
+        return { ok: true }
+      }
+      return store.run(body)
+    }
+    if (body.op === 'execute') {
+      if (!project || project.rev !== body.rev || typeof body.path !== 'string')
+        throw Error('项目已变化，请刷新')
+      return this.startJob(project, body.path).then(() => ({ ok: true }))
+    }
+    if (body.op === 'inspect' && body.kind === 'build') {
+      if (
+        !project ||
+        project.rev !== body.rev ||
+        project.phase !== 'share' ||
+        project.developer !== this.ownerId
+      )
+        throw Error('当前不可分享安装包')
+      const finish = (project.events as { op: string; detail: { digest?: string } }[]).find(
         (e) => e.op === 'finish',
       )
       return this.team.request({ ...body, expected: finish?.detail.digest })
     }
-    if (this.team && body.op === 'upload') {
+    if (body.op === 'upload') {
       const fresh = await this.team.request({ op: 'list' })
       const p = (fresh.projects as WorkData[]).find((p) => p.id === body.project && p.rev === body.rev)
       if (
@@ -515,20 +800,9 @@ export class AppStore {
       )
         throw Error('共享范围或版本已变更，请重新选择')
     }
-    if (this.team && ['discard', 'inspect', 'download', 'renew'].includes(String(body.op)))
+    if (['discard', 'inspect', 'download', 'renew', 'list'].includes(String(body.op)))
       return this.team.request(body)
-    const result = this.team
-      ? await this.team.request(body)
-      : await workRequest(this.cloudBaseUrl, body, this.cloudWorkspaceId)
-    if (body.op === 'asset_read') {
-      if (result.version === 0 && !this.team) {
-        const p = (this.work.projects as WorkData[]).find(p => p.id === body.project)
-        if (!p) throw Error('项目已变化，请刷新')
-        const text = await readMinutes(this.cloudBaseUrl, this.cloudWorkspaceId, p, body.id, this.brainstorms)
-        return { version: 0, data: Buffer.from(text).toString('base64') }
-      }
-      return result
-    }
+    const result = await this.team.request(body)
     await this.refreshWork()
     return result
   }
@@ -644,7 +918,8 @@ export class AppStore {
   private async projectContext(chat: Conversation) {
     const project = chat.environment.project
     if (!project) return
-    const work = this.team ? await this.team.request({ op: 'list' }) : await this.refreshWork()
+    if (!this.team) throw Error('请登录后再访问项目')
+    const work = await this.team.request({ op: 'list' })
     const current = resolveProject(work, chat.ownerId, project.projectId, project.taskId)
     if (JSON.stringify(current.context) !== JSON.stringify(project)) {
       throw new Error('项目配置已变更，请从项目中重新发起对话')
@@ -696,6 +971,7 @@ export class AppStore {
   }
 
   async stopRuntime(): Promise<void> {
+    this.meetings.disconnect()
     clearInterval(this.polling)
     this.polling = undefined
     this.bindings.clear()

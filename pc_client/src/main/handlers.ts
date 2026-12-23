@@ -1,12 +1,10 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { IpcChannels, type IpcChannel } from '../shared/ipc'
 import type { AppStore } from './app_store'
-import { DoubaoAsrClient } from './doubao_asr_client'
 
 export type Handler = (...args: unknown[]) => unknown
 
 export function registerHandlers(store: AppStore, handle: (channel: IpcChannel, fn: Handler) => void) {
-  const asr = new DoubaoAsrClient()
   handle(IpcChannels.stateGet, () => store.snapshot())
   handle(IpcChannels.conversationCreate, (projectId, taskId) => {
     if (
@@ -15,6 +13,10 @@ export function registerHandlers(store: AppStore, handle: (channel: IpcChannel, 
     )
       throw new Error('参数无效')
     store.createConversation(projectId ?? undefined, taskId ?? undefined)
+    return store.snapshot()
+  })
+  handle(IpcChannels.conversationManage, (id, action, title) => {
+    store.manageConversation(id, action, title)
     return store.snapshot()
   })
   handle(IpcChannels.conversationSelect, (id) => {
@@ -149,23 +151,17 @@ export function registerHandlers(store: AppStore, handle: (channel: IpcChannel, 
     else store.emit()
     return store.snapshot()
   })
-  handle(IpcChannels.asrStart, () => asr.start(store.doubaoAsrApiKey))
-  handle(IpcChannels.asrPcm, (pcm) => {
-    if (!(pcm instanceof Uint8Array) && !Buffer.isBuffer(pcm)) throw new Error('参数无效')
-    asr.sendPcm(Buffer.from(pcm as Uint8Array))
-  })
-  handle(IpcChannels.asrStop, () => asr.stop())
+  handle(IpcChannels.asrStart, (id, token) => store.meetings.start(id, token, store.doubaoAsrApiKey))
+  handle(IpcChannels.asrPcm, (pcm, token) => store.meetings.send(pcm, token))
+  handle(IpcChannels.asrStop, (token) => store.meetings.stop(token))
   handle(IpcChannels.workList, async () => store.refreshWork())
   handle(IpcChannels.workRequest, async (body) => {
     if (!body || typeof body !== 'object') throw new Error('参数无效')
     return store.requestWork(body as Record<string, unknown>)
   })
-  handle(IpcChannels.brainstormList, () => store.snapshot())
-  handle(IpcChannels.brainstormSelect, (id) => {
-    if (id != null && typeof id !== 'string') throw new Error('参数无效')
-    store.selectBrainstorm(typeof id === 'string' ? id : null)
-    return store.snapshot()
-  })
+  handle(IpcChannels.brainstormSave, (input) => store.meetings.save(input, store.work))
+  handle(IpcChannels.brainstormSummarize, (id) => store.summarizeMeeting(id))
+  handle(IpcChannels.brainstormPick, (id, index, selected) => store.meetings.pick(id, index, selected))
   handle(IpcChannels.modelSelect, (id, model) => {
     store.requireActive(id)
     if (typeof model !== 'string') throw new Error('参数无效')

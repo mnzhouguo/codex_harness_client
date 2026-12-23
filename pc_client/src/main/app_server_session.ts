@@ -20,7 +20,7 @@ export class AppServerSession {
   private early: JsonRpcInbound[] = []
   private turnDone?: { startedAt: number; resolve: (status: 'completed' | 'interrupted') => void; reject: (error: Error) => void }
 
-  constructor(private readonly rpc: JsonRpcClient, private readonly protocolPath: string) {
+  constructor(private readonly rpc: JsonRpcClient, private readonly protocolPath: string, private readonly meeting = false) {
     rpc.onEvent(event => this.onInbound(event))
     rpc.onClose(error => this.finishTurn(error))
   }
@@ -56,8 +56,8 @@ export class AppServerSession {
     })
     const params = {
       cwd: env.cwd, model: env.model, modelProvider: env.providerId,
-      approvalPolicy: 'on-request', sandbox: 'workspace-write',
-      config: { 'windows.sandbox': 'unelevated' },
+      approvalPolicy: this.meeting ? 'never' : 'on-request', sandbox: this.meeting ? 'read-only' : 'workspace-write',
+      config: { 'windows.sandbox': 'unelevated', ...(this.meeting && { web_search: 'disabled' }) },
       ...(instructions ? { developerInstructions: instructions } : {}),
     }
     if (threadId) {
@@ -90,9 +90,11 @@ export class AppServerSession {
       const pending = { resolve, reject, startedAt: Date.now() }
       this.turnDone = pending
       this.rpc.request('turn/start', {
-        threadId: opts.threadId, model: opts.model, approvalPolicy: 'on-request',
+        threadId: opts.threadId, model: opts.model, approvalPolicy: this.meeting ? 'never' : 'on-request',
         input: [{ type: 'text', text: opts.userText }],
-        sandboxPolicy: { type: 'workspaceWrite', writableRoots: [opts.cwd], networkAccess: true },
+        sandboxPolicy: this.meeting
+          ? { type: 'readOnly', networkAccess: false }
+          : { type: 'workspaceWrite', writableRoots: [opts.cwd], networkAccess: true },
         additionalContext: opts.additionalContext,
       }).then(result => {
         if (pending !== this.turnDone) return

@@ -10,7 +10,7 @@ import { createTimelineItem } from '../shared/models/message'
 import { AppServerSession } from './app_server_session'
 import { RuntimeSupervisor } from './runtime_supervisor'
 
-type RuntimeSettings = { binary: string; home: string; providers: LlmProvider[] }
+type RuntimeSettings = { binary: string; home: string; providers: LlmProvider[]; meeting?: boolean }
 type Run = RunTarget & { stopping: boolean; queued: string[] }
 
 let initializing = Promise.resolve()
@@ -235,7 +235,7 @@ class ConversationRuntime {
         codexHome: home,
         extraEnv: { [provider.envKey]: provider.apiKey, NAR_API_KEY: provider.apiKey },
       })
-      const session = new AppServerSession(rpc, this.protocolPath)
+      const session = new AppServerSession(rpc, this.protocolPath, settings.meeting)
       session.onChanged = this.changed
       rpc.onClose(() => {
         if (this.session !== session) return
@@ -301,7 +301,7 @@ class ConversationRuntime {
         const additionalContext = buildAdditionalContext({
           knowledgeBaseLabel: env.knowledgeBaseLabel,
           chatAttachments: archived.join('\n'),
-          untrustedSnippets: project ? [{ key: 'project_context', value: project }] : [],
+          untrustedSnippets: project ? [{ key: settings.meeting ? 'meeting_transcript' : 'project_context', value: project }] : [],
         })
         chat.messages.push(createTimelineItem({ id: randomUUID(), kind: 'userText', text: input }))
         if (chat.title === '新对话') chat.title = input.slice(0, 18) + (input.length > 18 ? '…' : '')

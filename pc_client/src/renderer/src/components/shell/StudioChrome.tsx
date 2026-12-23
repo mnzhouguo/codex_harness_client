@@ -135,19 +135,24 @@ export function StudioChrome({
           </div>
         ))}
       </div>
-      {!window.api?.browser && (
-        <div className="chrome-win">
-          <button type="button" onClick={() => window.api?.minimize()} aria-label="最小化">
-            <Minus size={14} />
-          </button>
-          <button type="button" onClick={() => window.api?.maximize()} aria-label="最大化">
-            <Square size={12} />
-          </button>
-          <button type="button" className="win-close" onClick={() => window.api?.close()} aria-label="关闭">
-            <X size={14} />
-          </button>
-        </div>
-      )}
+      <WindowControls />
     </header>
+  )
+}
+
+export function WindowControls() {
+  if (window.api?.browser) return null
+  return (
+    <div className="chrome-win">
+      <button type="button" onClick={() => window.api?.minimize()} aria-label="最小化">
+        <Minus size={14} />
+      </button>
+      <button type="button" onClick={() => window.api?.maximize()} aria-label="最大化">
+        <Square size={12} />
+      </button>
+      <button type="button" className="win-close" onClick={() => window.api?.close()} aria-label="关闭">
+        <X size={14} />
+      </button>
+    </div>
   )
 }

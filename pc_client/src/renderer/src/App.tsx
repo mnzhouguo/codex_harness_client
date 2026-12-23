@@ -1,7 +1,8 @@
 import { DialogHost } from './components/AppDialog'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { HashRouter, Route, Routes } from 'react-router-dom'
 import { AppShell } from './components/shell/AppShell'
+import { LoginPage } from './pages/LoginPage'
 import { SettingsDialog } from './components/settings/SettingsDialog'
 import { ConversationRoute } from './routes/ConversationRoute'
 import { ProjectsRoute } from './routes/ProjectsRoute'
@@ -9,15 +10,40 @@ import { ProjectWorkspaceRoute } from './routes/ProjectWorkspaceRoute'
 import { TasksRoute } from './routes/TasksRoute'
 import { BrainstormListRoute } from './routes/BrainstormListRoute'
 import { BrainstormSessionRoute } from './routes/BrainstormSessionRoute'
-import { useAppStore } from './stores/app_store'
+import { useAppStore, type AppSnapshot } from './stores/app_store'
 
 export default function App() {
-  const setSettingsOpen = useAppStore((s) => s.setSettingsOpen)
+  const [ready, setReady] = useState(false)
+  const signedIn = useAppStore((s) => !!s.work.account)
+  const hydrate = useAppStore((s) => s.hydrate)
   useEffect(() => {
     if (!window.api) throw new Error('工作台接口未就绪')
-    void window.api.getState().then((s) => useAppStore.getState().hydrate(s as never))
-    return window.api.onState((s) => useAppStore.getState().hydrate(s as never))
-  }, [])
+    let pending = true
+    const sync = (state: unknown) => {
+      pending = false
+      hydrate(state as AppSnapshot)
+      setReady(true)
+    }
+    const unsubscribe = window.api.onState(sync)
+    void window.api.getState().then(
+      (state) => {
+        if (pending) sync(state)
+      },
+      () => {
+        if (pending) setReady(true)
+      },
+    )
+    return () => {
+      pending = false
+      unsubscribe()
+    }
+  }, [hydrate])
+  if (!ready) return null
+  return signedIn ? <Workbench /> : <LoginPage />
+}
+
+function Workbench() {
+  const setSettingsOpen = useAppStore((s) => s.setSettingsOpen)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!document.querySelector('.dialog-mask') && e.ctrlKey && e.key === ',') {

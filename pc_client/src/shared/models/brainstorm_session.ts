@@ -1,12 +1,16 @@
 export type BrainstormTodo = {
   title: string
   description?: string
+  owner?: string
+  due?: string
+  source?: string
+  selected?: boolean
 }
-
-export type BrainstormStatus = 'draft' | 'live' | 'ended' | 'committed'
 
 export type BrainstormSession = {
   id: string
+  scope?: string
+  organizing?: boolean
   title: string
   transcript: string
   minutesMd: string
@@ -14,7 +18,13 @@ export type BrainstormSession = {
   updatedAt: string
   projectId?: string
   projectTitle?: string
-  status?: BrainstormStatus
+  status?: 'draft' | 'live' | 'ended' | 'committed'
   createdAt?: string
-  committedKbPath?: string | null
+}
+
+export type MeetingInput = {
+  id?: string
+  title: string
+  projectId: string
+  transcript: string
 }

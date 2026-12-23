@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
-export function loadBrainstormSkill(): string {
-  return readFileSync(join(__dirname, '../../src/assets/prompts/brainstorm-minutes/SKILL.md'), 'utf8')
+export function loadBrainstormSkill(protocolPath: string): string {
+  return readFileSync(join(dirname(protocolPath), 'brainstorm-minutes/SKILL.md'), 'utf8')
 }

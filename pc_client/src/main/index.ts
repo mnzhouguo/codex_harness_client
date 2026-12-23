@@ -1,10 +1,12 @@
-import { app, BrowserWindow } from 'electron'
+/// <reference types="electron-vite/node" />
+import createAssetWorker from './asset_worker?nodeWorker'
+import { app, BrowserWindow, safeStorage } from 'electron'
 import { AppStore } from './app_store'
 import { registerIpc } from './ipc'
 import { createMainWindow } from './window'
 import { IpcChannels } from '../shared/ipc'
 
-const store = new AppStore({ storeRoot: process.env.PC_CLIENT_STORE_ROOT })
+const store = new AppStore({ storeRoot: process.env.PC_CLIENT_STORE_ROOT, safeStorage, createAssetWorker })
 let mainWindow: BrowserWindow | null = null
 
 app.setAppUserModelId('com.enterprise.aispace')

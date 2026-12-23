@@ -15,11 +15,11 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
-it('only shares the exact draft after explicit confirmation', async () => {
+it('saves the exact draft against the cloud document version', async () => {
   const workRequest = vi
     .fn()
-    .mockResolvedValueOnce({ version: 0, data: btoa('original') })
-    .mockResolvedValueOnce({ version: 1 })
+    .mockResolvedValueOnce({ version: 1, data: btoa('original') })
+    .mockResolvedValueOnce({ version: 2 })
   vi.stubGlobal('api', { workRequest })
   render(
     <>
@@ -35,18 +35,8 @@ it('only shares the exact draft after explicit confirmation', async () => {
   )
   const editor = await screen.findByRole('textbox')
   fireEvent.change(editor, { target: { value: 'draft' } })
-  click('保存')
-  expect(screen.getByRole('dialog', { name: '将纪要共享到项目？' })).toBeTruthy()
-  expect(document.activeElement?.textContent).toBe('取消')
-  fireEvent.keyDown(document, { key: 'Escape' })
-  expect(screen.queryByRole('dialog')).toBeNull()
-  expect(screen.getByDisplayValue('draft')).toBeTruthy()
-  click('保存')
-  click('取消')
-  expect(workRequest).toHaveBeenCalledTimes(1)
-  click('保存')
   await act(async () => {
-    click('保存并共享')
+    click('保存')
   })
   expect(workRequest).toHaveBeenCalledTimes(2)
   expect(workRequest).toHaveBeenLastCalledWith({
@@ -55,7 +45,7 @@ it('only shares the exact draft after explicit confirmation', async () => {
     id: 'note',
     confirm: true,
     text: 'draft',
-    version: 0,
+    version: 1,
   })
 })
 

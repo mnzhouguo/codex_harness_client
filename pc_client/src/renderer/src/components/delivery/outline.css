@@ -21,6 +21,16 @@
   color: var(--ink);
   font-size: 13px;
 }
+.outline-frame[data-side='left'] .document-outline {
+  order: -1;
+  border-left: 0;
+  border-right: 1px solid var(--line);
+}
+.outline-items p {
+  padding: 8px 10px;
+  color: var(--ink-faint);
+  line-height: 1.6;
+}
 .document-outline[data-open='false'] {
   width: 38px;
 }
@@ -94,6 +104,13 @@
 @container (max-width:649px) {
   .outline-content:has(+ .document-outline) {
     margin-right: 38px;
+  }
+  .outline-frame[data-side='left'] .outline-content:has(+ .document-outline) {
+    margin: 0 0 0 38px;
+  }
+  .outline-frame[data-side='left'] .document-outline {
+    left: 0;
+    right: auto;
   }
   .document-outline {
     position: absolute;

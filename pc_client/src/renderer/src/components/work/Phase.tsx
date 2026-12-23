@@ -1,4 +1,6 @@
 const phases: Record<string, string> = {
+  draft: '草稿',
+  archived: '已归档',
   ready: '等待执行',
   running: '执行中',
   share: '待确认共享',

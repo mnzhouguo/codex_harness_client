@@ -151,25 +151,31 @@ it('limits project context to the current member and assigned task', () => {
 
 it('rechecks project membership before starting Codex and keeps project directories separate', async () => {
   const { store, root, calls } = setup()
-  const me = store.active()!.ownerId
-  store.work = {
-    me,
-    projects: [
-      {
-        id: 'p',
-        title: 'Project',
-        members: [me],
-        tasks: [{ id: 't', title: 'Task', assignee: me }],
-        connectors: ['mcp'],
-      },
-    ],
-  }
+  const me = 'employee'
+  const network = vi.spyOn(globalThis, 'fetch')
+  network.mockResolvedValueOnce(Response.json({ me, workspaceId: 1, token: 'test' }))
+  network.mockResolvedValueOnce(
+    Response.json({
+      account: { name: me },
+      me,
+      projects: [
+        {
+          id: 'p',
+          title: 'Project',
+          members: [me],
+          tasks: [{ id: 't', title: 'Task', assignee: me }],
+          connectors: ['mcp'],
+        },
+      ],
+    }),
+  )
+  await store.requestWork({ op: 'login' })
   const task = store.createConversation('p', 't')
   expect(task.environment.cwd).toBe('')
   store.selectGroup(root)
   expect(store.createConversation('p').environment.cwd).toBe(root)
   store.selectConversation(task.id)
-  vi.spyOn(store, 'refreshWork').mockResolvedValue({ me, projects: [] })
+  network.mockResolvedValueOnce(Response.json({ me, projects: [] }))
   await expect(store.sendUserMessage('private')).rejects.toThrow('项目')
   expect(calls).toEqual([])
   expect(task.messages).toEqual([])

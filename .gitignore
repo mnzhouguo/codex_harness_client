@@ -10,7 +10,6 @@ Desktop.ini
 
 # 安装包产物
 dist/
-!prototypes/md_wysiwyg/dist/
 
 # Local Codex / NAR runtime state (keep README + config.toml)
 runtime/_as_*.txt

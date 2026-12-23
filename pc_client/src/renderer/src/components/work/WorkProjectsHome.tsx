@@ -1,15 +1,14 @@
-import { AppDialog } from '../AppDialog'
-import { ChevronRight, FolderClosed, LogOut, Plus, RefreshCw, Search, UserRound, X } from 'lucide-react'
-import { useEffect, useState, type FormEvent } from 'react'
+import { ChevronRight, FolderClosed, LogOut, Plus, RefreshCw, Search, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAppStore } from '../../stores/app_store'
 import { NewProjectDialog } from './NewProjectDialog'
 import { Phase } from './Phase'
-import { projectDate, ProjectFolder } from './ProjectDetails'
+import { projectDate, ProjectFolder, projectPlans, type Project } from './ProjectDetails'
 
-function PlanProgress({ items }: { items: unknown }) {
-  if (!Array.isArray(items) || !items.length) return <span>—</span>
-  const completed = items.filter((item) => item.status === 'done').length
+function PlanProgress({ items }: { items: ReturnType<typeof projectPlans> }) {
+  if (!items.length) return <span>—</span>
+  const completed = items.filter((item) => item.stage === 'done').length
   return (
     <span className="project-progress" title={`已完成 ${completed} 项，共 ${items.length} 项`}>
       <span>
@@ -24,11 +23,8 @@ export function WorkProjectsHome() {
   const work = useAppStore((s) => s.work)
   const [query, setQuery] = useState('')
   const [issue, setIssue] = useState('')
-  const [loginIssue, setLoginIssue] = useState('')
-  const [busy, setBusy] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [creating, setCreating] = useState(false)
-  const [login, setLogin] = useState(false)
   const navigate = useNavigate()
   const { account, error } = work
 
@@ -47,20 +43,6 @@ export function WorkProjectsHome() {
     void refresh()
   }, [])
 
-  async function signIn(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const data = Object.fromEntries(new FormData(event.currentTarget))
-    setBusy(true)
-    setLoginIssue('')
-    try {
-      await window.api.workRequest({ op: 'login', ...data })
-      setLogin(false)
-    } catch (err) {
-      setLoginIssue(String(err))
-    } finally {
-      setBusy(false)
-    }
-  }
   const projects = (work.projects ?? []).filter((p) =>
     String(p.title ?? '')
       .toLowerCase()
@@ -72,29 +54,15 @@ export function WorkProjectsHome() {
       <header className="projects-header">
         <h1>我的项目</h1>
         <span className="workspace-name" data-offline={Boolean(error)}>
-          {account?.name || '本地工作区'}
+          {account?.workspaceName && account.workspaceName + ' · '}{account?.name}{error && ' · 离线'}
         </span>
-        {account ? (
-          <button
-            className="project-btn"
-            onClick={() => void window.api.workRequest({ op: 'logout' }).catch((e) => setIssue(String(e)))}
-          >
-            <LogOut size={15} />
-            退出账号
-          </button>
-        ) : (
-          <button
-            className="project-btn"
-            onClick={() => {
-              setIssue('')
-              setLoginIssue('')
-              setLogin(true)
-            }}
-          >
-            <UserRound size={15} />
-            员工登录
-          </button>
-        )}
+        <button
+          className="project-btn"
+          onClick={() => void window.api.workRequest({ op: 'logout' }).catch((e) => setIssue(String(e)))}
+        >
+          <LogOut size={15} />
+          退出账号
+        </button>
       </header>
       <div className="project-directory">
         <div className="directory-tools">
@@ -143,7 +111,7 @@ export function WorkProjectsHome() {
             <span>任务</span>
             <span>最近更新</span>
           </div>
-          {error || projects.length === 0 ? (
+          {projects.length === 0 ? (
             <div className="project-empty" role="status">
               <FolderClosed size={30} />
               <strong>
@@ -160,11 +128,9 @@ export function WorkProjectsHome() {
                   {error ||
                     (query.trim()
                       ? '请尝试其他项目名称。'
-                      : account
-                        ? account.canCreate
-                          ? '点击「新建项目」填写目标和验收标准。'
-                          : '请联系项目负责人加入项目。'
-                        : '员工登录后可查看团队项目和任务。')}
+                      : account?.canCreate
+                        ? '点击「新建项目」填写目标和验收标准。'
+                        : '请联系项目负责人加入项目。')}
                 </p>
               )}
             </div>
@@ -183,12 +149,12 @@ export function WorkProjectsHome() {
                   </span>
                   {Boolean(p.phase) && <Phase value={String(p.phase)} />}
                 </span>
-                <PlanProgress items={p.phase ? p.tasks : p.planItems} />
+                <PlanProgress items={projectPlans(p as Project)} />
                 <span>{count(p.members)} 人</span>
                 <span>{count(p.tasks)} 项</span>
                 <span>
                   {projectDate(
-                    p.updatedAt ?? ((Array.isArray(p.events) && p.events[0]?.created) || p.createdAt),
+                    p.updatedAt ?? ((Array.isArray(p.events) && p.events[0]?.created) || p.created),
                   ) || '—'}
                 </span>
                 <ChevronRight size={16} />
@@ -197,30 +163,6 @@ export function WorkProjectsHome() {
           )}
         </section>
       </div>
-      {login && (
-        <AppDialog title="员工登录" busy={busy} onClose={() => setLogin(false)}>
-          <form className="ui-form" onSubmit={signIn} aria-busy={busy}>
-            <label>
-              用户名
-              <input name="name" autoComplete="username" placeholder="请输入用户名" autoFocus required />
-            </label>
-            <label>
-              密码
-              <input
-                name="password"
-                type="password"
-                autoComplete="current-password"
-                placeholder="请输入密码"
-                required
-              />
-            </label>
-            {loginIssue && <p role="alert">{loginIssue}</p>}
-            <button className="ink-btn" disabled={busy}>
-              {busy ? '登录中…' : '登录'}
-            </button>
-          </form>
-        </AppDialog>
-      )}
       {creating && <NewProjectDialog onClose={() => setCreating(false)} />}
     </main>
   )

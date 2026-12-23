@@ -1,4 +1,4 @@
-import { ListTree, PanelRightClose } from 'lucide-react'
+import { ListTree, PanelLeftClose, PanelRightClose } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import './outline.css'
 
@@ -9,17 +9,22 @@ export function pageList(count: number) {
 }
 export function DocumentOutline({
   title,
+  side = 'right',
+  emptyLabel,
   items,
   current,
   onSelect,
   children,
 }: {
   title: string
+  side?: 'left' | 'right'
+  emptyLabel?: string
   items: OutlineItem[]
   current: number
   onSelect: (index: number) => void
   children: ReactNode
 }) {
+  const Close = side === 'left' ? PanelLeftClose : PanelRightClose
   const frame = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(true)
   useEffect(() => {
@@ -45,9 +50,9 @@ export function DocumentOutline({
       root.scrollTop = row.offsetTop - root.clientHeight / 2
   }, [current, open])
   return (
-    <div ref={frame} className="outline-frame">
+    <div ref={frame} className="outline-frame" data-side={side}>
       <div className="outline-content">{children}</div>
-      {items.length > 0 && (
+      {(items.length > 0 || emptyLabel) && (
         <nav aria-label="文档目录" className="document-outline" data-open={open}>
           <button
             className="outline-toggle"
@@ -61,12 +66,13 @@ export function DocumentOutline({
               <>
                 <strong>{title}</strong>
                 <span>{items.length}</span>
-                <PanelRightClose size={15} />
+                <Close size={15} />
               </>
             )}
           </button>
           {open && (
             <div className="outline-items" ref={list}>
+              {!items.length && <p>{emptyLabel}</p>}
               {items.map(({ label, depth = 0, number }, i) => (
                 <button
                   key={i}

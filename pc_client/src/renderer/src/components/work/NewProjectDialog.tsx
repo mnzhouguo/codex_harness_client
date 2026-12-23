@@ -49,7 +49,7 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
             <label key={key}>
               {i ? '真机测试' : '开发责任人'}
               <select name={key} defaultValue={me} required>
-                {people.map((p) => (
+                {people.filter((p) => !p.disabled && !p.external).map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
                   </option>

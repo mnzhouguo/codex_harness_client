@@ -1,8 +1,8 @@
 import { ProjectAssets } from './ProjectAssets'
-import type { Asset } from './AssetDocument'
+import { ask } from '../AppDialog'
 import {
-  ArrowLeft,
-  CheckCheck,
+  FolderClosed,
+  RefreshCw,
   ChevronRight,
   CircleCheck,
   CircleDashed,
@@ -17,22 +17,15 @@ import {
   AlignLeft,
   Users,
   Bot,
-  Columns3,
   X,
 } from 'lucide-react'
-import { TeamProject, type Project } from './TeamProject'
-import { useEffect, useState } from 'react'
+import { ProjectTasks, verdict } from './ProjectTasks'
+import { Activity, useEffect, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useAppStore } from '../../stores/app_store'
-import { projectDate, ProjectFolder } from './ProjectDetails'
-import { Phase } from './Phase'
+import { projectDate, projectPlans, type Project } from './ProjectDetails'
 
-const tabs = [
-  ['动态', MessagesSquare],
-  ['计划', Columns3],
-  ['任务', ListChecks],
-  ['资产', Folder],
-] as const
+const tabs = ['动态', '计划', '任务', '资产']
 
 const stages = [
   ['todo', '待开始', CircleDashed],
@@ -41,36 +34,37 @@ const stages = [
   ['done', '已完成', CircleCheck],
 ] as const
 
-type LocalProject = {
-  title: string
-  goal: string
-  owner: string
-  members: string[]
-  connectors: string[]
-  experts: { id: string; name: string }[]
-  feed: { id: string; name: string; text: string; at: number }[]
-  planItems: {
-    id: string
-    title: string
-    status: string
-    description?: string
-    dueAt?: string
-    priority?: string
-  }[]
-  tasks: { id: string; title: string; status: string; assignee: string; due?: string }[]
-  assets: Asset[]
+const events: Record<string, string> = {
+  capabilities: '更新能力授权',
+  archive: '归档项目',
+  restore: '恢复项目',
+  configure: '配置项目',
+  settings: '更新项目设置',
+  member_add: '添加成员',
+  member_remove: '移除成员',
+  create: '创建项目',
+  authorize: '授权开工',
+  claim: '开始执行',
+  finish: '执行结束',
+  upload: '确认共享',
+  verify: '提交真机记录',
+  accept: '验收通过',
+  return: '退回整改',
 }
-
 export function WorkProjectWorkspace() {
   const { id } = useParams()
   const navigate = useNavigate()
   const work = useAppStore((s) => s.work)
-  const project = work.projects?.find((p) => String(p.id) === id)
+  const project = work.projects?.find((p) => p.id === id) as Project | undefined
   const [params] = useSearchParams()
   const taskId = params.get('task')
   const [tab, setTab] = useState(taskId ? 2 : 0)
   const [config, setConfig] = useState<boolean | null>(null)
+  const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  useEffect(() => {
+    void window.api.workList()
+  }, [id])
   useEffect(() => {
     setTab(taskId ? 2 : 0)
     setConfig(null)
@@ -97,63 +91,90 @@ export function WorkProjectWorkspace() {
         </button>
       </div>
     )
-  if (project.phase)
-    return <TeamProject key={id} project={project as Project} startChat={startChat} chatError={error} />
-  const {
-    title,
-    goal,
-    owner,
-    feed = [],
-    planItems: plans = [],
-    tasks = [],
-    assets = [],
-    members = [],
-    connectors = [],
-    experts = [],
-  } = project as LocalProject
+  const { title, goal, owner, events: feed, tasks, assets = [], members, connectors, experts } = project
+  const plans = projectPlans(project)
+  const manage = project.phase !== 'archived' && (project.canManage ?? owner === work.me)
+  const canChat = !!project.capabilityVersion && !['archived', 'draft'].includes(project.phase)
+  const person = (id: string) => {
+    const member = work.people?.find((p) => p.id === id)
+    return member?.fullName || member?.name || '未识别成员'
+  }
+  const agent = (id: string) => work.agents?.find((a) => a.id === id)?.role || '当前不可用'
+  const toggleCapability = async () => {
+    if (
+      project.capabilityVersion &&
+      !(await ask({
+        title: '停用项目能力？',
+        message: '停用后将暂停自动执行，项目对话不能发起新回合。',
+        action: '确认停用',
+        danger: true,
+      }))
+    )
+      return
+    setBusy(true)
+    setError('')
+    try {
+      await window.api.workRequest({
+        op: 'capabilities',
+        project: project.id,
+        rev: project.rev,
+        enabled: !project.capabilityVersion,
+      })
+    } catch (e) {
+      setError(String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
   const counts = [feed.length, plans.length, tasks.length, assets.length]
   const showConfig = config ?? tab === 0
-  const board = stages.map(([status, label, Icon]) => ({
+  const columns = project.plans?.length
+    ? [stages[0], stages[1], ['review', '待验收', CircleDashed] as const, stages[3]]
+    : stages
+  const board = columns.map(([status, label, Icon]) => ({
     status,
     label,
     Icon,
-    items: plans.filter((item) => item.status === status),
+    items: plans.filter((item) => item.stage === status),
   }))
   const done = board[3].items.length
   const empty = [
-    ['还没有项目动态', '成员发布的消息会显示在这里。'],
+    ['还没有项目动态', '项目变更和执行记录会显示在这里。'],
     ['暂无计划', ''],
     ['还没有执行任务', '派发任务后，可在这里跟踪执行和验收进度。'],
   ][tab]
-  const EmptyIcon = tabs[tab][1]
+  const EmptyIcon = tab === 0 ? MessagesSquare : ListChecks
   return (
-    <main className="work-page project-workspace">
+    <main className="work-page project-workspace project-detail">
       <header className="projects-header">
         <button
-          className="project-btn icon-only back"
+          className="project-back"
           title="返回全部项目"
           aria-label="返回全部项目"
           onClick={() => navigate('/projects')}
         >
-          <ArrowLeft size={18} />
+          <FolderClosed size={15} />
+          项目
         </button>
-        <ProjectFolder />
+        <span aria-hidden="true">/</span>
         <h1 title={title}>{title || '未命名项目'}</h1>
-        <span className="project-role">{owner && owner === work.me ? '我创建' : '我参与'}</span>
         <span className="project-members">
+          <span className="project-role">{owner && owner === work.me ? '我创建' : '我参与'}</span>
           <Users size={15} />
           {members.length} 位成员
         </span>
-        <button className="project-btn primary" onClick={() => void startChat()}>
+        <button className="project-btn icon-only" title="刷新项目" onClick={() => void window.api.workList()}>
+          <RefreshCw size={15} />
+        </button>
+        <button className="project-btn primary" disabled={!canChat} onClick={() => void startChat()}>
           <MessageSquarePlus size={16} />
           发起项目对话
         </button>
       </header>
       <nav className="project-tabs" aria-label="项目视图">
-        {tabs.map(([label, Icon], i) => (
+        {tabs.map((label, i) => (
           <button key={label} aria-current={tab === i ? 'page' : undefined} onClick={() => setTab(i)}>
-            <Icon size={16} />
-            {label}
+            <span>{label}</span>
             {counts[i] > 0 && <b>{counts[i]}</b>}
           </button>
         ))}
@@ -169,9 +190,9 @@ export function WorkProjectWorkspace() {
       )}
       <div className="project-body">
         <section
-          key={tab}
+          key={id}
           className={tab === 3 ? 'project-pane asset-pane' : 'project-pane'}
-          aria-label={tabs[tab][0]}
+          aria-label={tabs[tab]}
         >
           {tab === 0 && (
             <>
@@ -204,12 +225,28 @@ export function WorkProjectWorkspace() {
               )}
               <h2>项目动态</h2>
               {feed.map((item) => (
-                <article className="project-update" key={item.id}>
-                  <span>{(item.name || '成员').slice(0, 1)}</span>
+                <article className="project-update" key={item.rev}>
+                  <span>{person(item.actor).slice(0, 1)}</span>
                   <div>
-                    <strong>{item.name || '成员'}</strong>
-                    <time>{projectDate(item.at)}</time>
-                    <p>{item.text}</p>
+                    <strong>{person(item.actor)}</strong>
+                    <time>{projectDate(item.created)}</time>
+                    <p>
+                      {events[item.op] || '更新项目'}
+                      {item.op === 'capabilities' && (item.detail.enabled ? ' · 启用 v1' : ' · 停用 v1')}
+                    </p>
+                    {item.detail.results?.map((r, i) => (
+                      <p key={i}>
+                        {project.criteria[i]} · {verdict[r]} {item.detail.assessment?.[i]?.reason}
+                      </p>
+                    ))}
+                    {item.detail.digest && <p>版本 {item.detail.digest.slice(0, 12)}</p>}
+                    {(item.detail.report || item.detail.reason) && (
+                      <p>
+                        {[item.detail.device, item.detail.system, item.detail.report || item.detail.reason]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                    )}
                   </div>
                 </article>
               ))}
@@ -229,8 +266,10 @@ export function WorkProjectWorkspace() {
                     <article key={item.id}>
                       <strong>{item.title}</strong>
                       {item.description && <p>{item.description}</p>}
-                      {(item.priority || item.dueAt) && (
-                        <small>{[item.priority, item.dueAt].filter(Boolean).join(' · ')}</small>
+                      {(item.assignee || item.due) && (
+                        <small>
+                          {[item.assignee && person(item.assignee), item.due].filter(Boolean).join(' · ')}
+                        </small>
                       )}
                     </article>
                   ))}
@@ -238,42 +277,20 @@ export function WorkProjectWorkspace() {
               ))}
             </div>
           )}
-          {tab === 2 && tasks.length > 0 && (
-            <>
-              <div className="project-line project-task directory-columns">
-                <span>任务名称</span>
-                <span>状态</span>
-                <span>截止时间</span>
-                <span>操作</span>
-              </div>
-              {tasks.map((task) => (
-                <article
-                  key={task.id}
-                  className="project-line project-task"
-                  aria-current={task.id === taskId ? 'true' : undefined}
-                >
-                  <strong>
-                    {task.status === 'done' ? <CheckCheck size={17} /> : <ListChecks size={17} />}
-                    {task.title}
-                  </strong>
-                  <Phase value={task.status === 'pending' ? '待处理' : task.status} />
-                  <time>{projectDate(task.due) || '—'}</time>
-                  {task.assignee === work.me && (
-                    <button className="project-btn" onClick={() => void startChat(task.id)}>
-                      发起任务对话
-                    </button>
-                  )}
-                </article>
-              ))}
-            </>
+          {tasks.length > 0 && (
+            <Activity mode={tab === 2 ? 'visible' : 'hidden'}>
+              <ProjectTasks project={project} startChat={startChat} person={person} />
+            </Activity>
           )}
           {tab === 3 && (
             <ProjectAssets
               key={id}
               assets={assets}
-              project={id!}
+              project={project.id}
               title={title}
-              owner={!!owner && owner === work.me}
+              owner={manage}
+              status={project.assetStatus}
+              conflict={project.assetConflict}
             />
           )}
           {tab !== 1 && tab !== 3 && counts[tab] === 0 && (
@@ -303,6 +320,36 @@ export function WorkProjectWorkspace() {
             </section>
             <section>
               <h3>
+                <Users size={16} />
+                项目成员
+              </h3>
+              <dl className="project-people">
+                <dt>负责人</dt>
+                <dd>{person(owner)}</dd>
+                {project.developer && (
+                  <>
+                    <dt>开发</dt>
+                    <dd>{person(project.developer)}</dd>
+                  </>
+                )}
+                {project.tester && (
+                  <>
+                    <dt>测试</dt>
+                    <dd>{person(project.tester)}</dd>
+                  </>
+                )}
+                {members
+                  .filter((id) => ![owner, project.developer, project.tester].includes(id))
+                  .map((id) => (
+                    <div key={id}>
+                      <dt>成员</dt>
+                      <dd>{person(id)}</dd>
+                    </div>
+                  ))}
+              </dl>
+            </section>
+            <section>
+              <h3>
                 <Plug size={16} />
                 连接器 <b>{connectors.length}</b>
               </h3>
@@ -326,13 +373,27 @@ export function WorkProjectWorkspace() {
               {experts.length ? (
                 <ul>
                   {experts.map((item) => (
-                    <li key={item.id}>{item.name || '未命名专家'}</li>
+                    <li key={item.id}>{agent(item.id)}</li>
                   ))}
                 </ul>
               ) : (
                 <p>未绑定专家</p>
               )}
             </section>
+            {project.agent && (
+              <section>
+                <h3>适配能力 {project.capabilityVersion ? 'v1' : '已停用'}</h3>
+                <p>Agent · {agent(project.agent)}</p>
+                <p>{feed.find((e) => e.detail.match)?.detail.match}</p>
+                <p>开发 · 布局适配、工程查询与构建</p>
+                <p>测试与验收 · 真机核验</p>
+                {manage && project.phase !== 'done' && (
+                  <button className="project-btn" disabled={busy} onClick={toggleCapability}>
+                    {project.capabilityVersion ? '停用项目能力' : '重新启用 v1'}
+                  </button>
+                )}
+              </section>
+            )}
           </aside>
         )}
       </div>

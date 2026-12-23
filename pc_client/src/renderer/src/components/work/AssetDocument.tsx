@@ -1,3 +1,4 @@
+import type { Asset } from '@shared/models/project_asset'
 import { ask } from '../AppDialog'
 import { useEffect, useState, lazy, Suspense } from 'react'
 import { Download, Save, FileQuestion, RefreshCw } from 'lucide-react'
@@ -8,16 +9,6 @@ import { projectDate } from './ProjectDetails'
 
 const AssetMarkdown = lazy(() => import('./AssetMarkdown'))
 
-export type Asset = {
-  id: string
-  name: string
-  kind: 'folder' | 'file'
-  updatedAt: number
-  parent?: string
-  size: number
-  mime?: string
-  version?: number
-}
 export function assetName(a: Asset) {
   return a.mime === 'text/markdown' && !/\.(md|markdown)$/i.test(a.name) ? a.name + '.md' : a.name
 }
@@ -56,6 +47,14 @@ function updateDraft(key: string, next?: Draft) {
   else window.removeEventListener('beforeunload', warnOnExit)
 }
 
+export function hasAssetDraft(scope: string, id: string) {
+  return drafts.has(scope + '/' + id)
+}
+
+export function discardAssetDrafts(scope: string, ids: string[]) {
+  for (const id of ids) updateDraft(scope + '/' + id)
+}
+
 export function AssetDocument({
   asset,
   project,
@@ -85,6 +84,7 @@ export function AssetDocument({
     let active = true
     fail('')
     setFile(undefined)
+    if (asset.available === false) return
     void (async () => {
       try {
         const result = (await window.api.workRequest({ op: 'asset_read', project, id: asset.id })) as {
@@ -92,7 +92,8 @@ export function AssetDocument({
           data: string
         }
         if (!active) return
-        if (typeof result.data !== 'string') throw Error('没有找到文件正文，请重启客户端后重试')
+        if (!result.version || typeof result.data !== 'string')
+          throw Error('没有找到文件正文，请重启客户端后重试')
         const bytes = base64ToBytes(result.data)
         setFile({ bytes, version: result.version, text: md ? new TextDecoder().decode(bytes) : '' })
       } catch (e) {
@@ -102,7 +103,7 @@ export function AssetDocument({
     return () => {
       active = false
     }
-  }, [project, asset.id, md, retry])
+  }, [project, asset.id, asset.available, md, retry])
   const newer = file && (asset.version ?? 0) > file.version
   function change(value: string) {
     if (!file) return
@@ -112,15 +113,6 @@ export function AssetDocument({
   }
   async function save() {
     if (!file || busy || !dirty || conflict || newer) return
-    if (
-      !file.version &&
-      !(await ask({
-        title: '将纪要共享到项目？',
-        message: '保存后，项目成员可以查看这份纪要的正文。知识库中的原件保持不变。',
-        action: '保存并共享',
-      }))
-    )
-      return
     setBusy(true)
     fail('')
     try {
@@ -189,13 +181,13 @@ export function AssetDocument({
           <small>
             {projectDate(asset.updatedAt)}
             {file && ' · ' + assetSize(file.bytes.length)}
-            {dirty ? ' · 未保存' : file?.version === 0 ? ' · 知识库原件' : !md || !owner ? ' · 只读' : ''}
+            {dirty ? ' · 未保存' : !md || !owner ? ' · 只读' : ''}
           </small>
         </div>
         {md && owner && file && (
           <button
             className="project-btn primary"
-            title="保存到项目 (Ctrl+S)"
+            title="保存到本机，后台同步 (Ctrl+S)"
             onClick={save}
             disabled={!dirty || busy || !!conflict || !!newer}
           >
@@ -223,7 +215,7 @@ export function AssetDocument({
         {!file ? (
           !issue && (
             <div className="preview-status" role="status">
-              正在读取文件…
+              {asset.available === false ? '文件尚未同步到本机，下载完成后会自动打开' : '正在读取文件…'}
             </div>
           )
         ) : md ? (
