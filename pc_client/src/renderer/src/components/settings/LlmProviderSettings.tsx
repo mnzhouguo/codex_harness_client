@@ -55,8 +55,8 @@ export function LlmProviderSettings() {
           <div>
             <h2>{selected.name}</h2>
             <p>{selected.wireApi === 'responses'
-              ? 'Responses 协议，适用于 Codex CLI 和 NAR。'
-              : 'Chat Completions 协议，仅适用于 NAR。'}</p>
+              ? 'Responses 协议，适用于 Codex CLI。'
+              : 'Chat Completions 协议，当前引擎不支持。'}</p>
           </div>
         </header>
         <SettingsField

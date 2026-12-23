@@ -51,7 +51,7 @@ export function GroupPicker() {
   const apply = async (patch: Record<string, unknown>) => {
     try {
       const state = await window.api.saveSettings({ ...patch, conversationId })
-      useAppStore.getState().hydrate(state as never)
+      useAppStore.getState().hydrate(state)
       setError('')
       return true
     } catch (err) {

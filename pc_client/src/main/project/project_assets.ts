@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { copyFile, mkdir, mkdtemp, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { assetLimit, validDestination, type Asset } from '../shared/models/project_asset'
+import { assetLimit, validDestination, type Asset } from '../../shared/models/project_asset'
 import type { WorkData } from './team_client'
 
 type Entry = Asset & { blob?: string; incoming?: Asset }

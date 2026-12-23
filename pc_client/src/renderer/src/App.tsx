@@ -1,3 +1,4 @@
+import type { AppSnapshot } from '@shared/app_snapshot'
 import { DialogHost } from './components/AppDialog'
 import { useEffect, useState } from 'react'
 import { HashRouter, Route, Routes } from 'react-router-dom'
@@ -10,7 +11,7 @@ import { ProjectWorkspaceRoute } from './routes/ProjectWorkspaceRoute'
 import { TasksRoute } from './routes/TasksRoute'
 import { BrainstormListRoute } from './routes/BrainstormListRoute'
 import { BrainstormSessionRoute } from './routes/BrainstormSessionRoute'
-import { useAppStore, type AppSnapshot } from './stores/app_store'
+import { useAppStore } from './stores/app_store'
 
 export default function App() {
   const [ready, setReady] = useState(false)
@@ -19,9 +20,9 @@ export default function App() {
   useEffect(() => {
     if (!window.api) throw new Error('工作台接口未就绪')
     let pending = true
-    const sync = (state: unknown) => {
+    const sync = (state: AppSnapshot) => {
       pending = false
-      hydrate(state as AppSnapshot)
+      hydrate(state)
       setReady(true)
     }
     const unsubscribe = window.api.onState(sync)

@@ -61,7 +61,7 @@ it('keeps the signed-in employee when a settings response contains stale workspa
 it('keeps provider drafts separate from the active conversation and each other', () => {
   open()
   fireEvent.change(screen.getByPlaceholderText('NAR_API_KEY'), { target: { value: 'draft' } })
-  click('驱动适配')
+  click('工程与运行时')
   click('模型配置')
   click('DeepSeek')
   expect(screen.getByDisplayValue('https://api.deepseek.com')).toBeTruthy()

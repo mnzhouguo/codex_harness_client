@@ -19,7 +19,7 @@ it('requires a verified employee session and allows re-login after expiry', asyn
     }
     let store = restart()
     expect(store.snapshot().work.account).toBeUndefined()
-    await store.refreshWork()
+    await store.projects.refresh()
     await expect(store.requestWork({ op:'asset_read', project:'p' })).rejects.toThrow('登录')
     expect(network).not.toHaveBeenCalled()
     const login = () => {
@@ -31,17 +31,17 @@ it('requires a verified employee session and allows re-login after expiry', asyn
     await expect(store.requestWork({ op: 'login' })).rejects.toThrow('账号或密码错误')
     expect(store.snapshot().work.account).toBeUndefined()
     await login()
-    expect(store.cloudWorkspaceId).toBe(7)
+    expect(store.settings.cloudWorkspaceId).toBe(7)
     await expect(store.requestWork({ op:'asset_read', project:'p' })).rejects.toThrow('项目不存在')
     expect(network.mock.calls[1][1]?.headers).not.toHaveProperty('x-workspace-id')
     expect(network.mock.calls[2][1]?.headers).toHaveProperty('x-workspace-id', '7')
     store = restart()
     network.mockRejectedValueOnce(Error('offline'))
-    await store.refreshWork()
+    await store.projects.refresh()
     expect(store.snapshot().work.account).toEqual({ name: 'test' })
     expect(JSON.stringify(store.snapshot())).not.toContain('test-token')
     network.mockResolvedValueOnce(Response.json({ error: '登录已失效' }, { status: 401 }))
-    await store.refreshWork()
+    await store.projects.refresh()
     expect(store.snapshot().work.account).toBeUndefined()
     expect(store.snapshot().conversations).toEqual([])
     expect(restart().snapshot().work.account).toBeUndefined()
@@ -68,7 +68,7 @@ it.each(['docx', 'pdf', 'mp4', 'md'])('restores a %s preview without copying bin
       openDocumentPath: file,
       openDocumentText: ext === 'md' ? 'preview contents' : '',
     })
-    expect(store.readWorkspaceFileBase64(file)).toBe(Buffer.from('preview contents').toString('base64'))
+    expect(store.workspace.readWorkspaceFileBase64(store.chats.active()!, file)).toBe(Buffer.from('preview contents').toString('base64'))
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

@@ -1,10 +1,10 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { createTimelineItem } from '@shared/models/message'
 import { projectConversationSurface, type ActivityBundle } from '@core/conversation_surface'
 import { MarkdownBody } from './MarkdownBody'
 import { WorkspaceIcon } from '../ui/WorkspaceIcon'
 import { Bot, ChevronRight, FilePenLine, Terminal } from 'lucide-react'
-import { openDeliveryFile, useAppStore, type TimelineItem } from '../../stores/app_store'
+import type { TimelineItem } from '@shared/models/message'
+import { openDeliveryFile, useAppStore } from '../../stores/app_store'
 
 function ReplyActions({ text, message }: { text: string; message?: string }) {
   const id = useAppStore((s) => s.activeId)
@@ -189,18 +189,7 @@ export function ConversationTurnList({
     return () => observer.disconnect()
   }, [running])
 
-  const items = messages.map((m) =>
-    createTimelineItem({
-      id: m.id,
-      kind: m.kind as never,
-      text: m.text,
-      title: m.title,
-      paths: m.paths ?? [],
-      running: m.running,
-      phase: m.phase,
-    }),
-  )
-  const blocks = projectConversationSurface(items)
+  const blocks = projectConversationSurface(messages)
   return (
     <div
       className="turn-list"
@@ -233,7 +222,7 @@ export function ConversationTurnList({
                   <span>
                     <Bot size={16} />
                   </span>
-                  鸿蒙 AI 大脑
+                  企业 AI 空间
                 </div>
                 <ActivityView
                   bundle={block.leadingActivity}

@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
-import { JsonRpcClient } from '../core/json_rpc_client'
+import { JsonRpcClient } from '../../core/json_rpc_client'
 
 function wireLog(direction: string, line: string): void {
   const path = process.env.CODEX_WIRE_LOG

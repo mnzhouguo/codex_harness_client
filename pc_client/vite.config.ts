@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
 import { renderer } from './renderer.config'
 import { AppStore } from './src/main/app_store'
-import { registerHandlers, type Handler } from './src/main/handlers'
+import { registerHandlers, type Handler } from './src/main/ipc/handlers'
 import { IpcChannels } from './src/shared/ipc'
 
 const mask = '••••••••'
@@ -34,7 +34,7 @@ function browserDev(): Plugin {
         const data = encode(store.snapshot())
         for (const client of clients) client.write('data: ' + data + '\n\n')
       }
-      void store.refreshWork()
+      void store.projects.refresh()
 
       server.middlewares.use('/__workbench', async (req, res) => {
         const { headers, socket, method, url } = req
@@ -71,8 +71,8 @@ function browserDev(): Plugin {
           if (!Array.isArray(args)) throw new Error('参数无效')
           if (channel === IpcChannels.settingsSave) {
             const patch = args[0]
-            for (const key of ['codexBinaryPath', 'codexHomePath', 'narLibraryPath', 'deviceCliPath', 'cloudBaseUrl'] as const) {
-              if (key in patch && patch[key] !== store[key]) throw new Error('浏览器模式不能修改引擎或服务地址')
+            for (const key of ['codexBinaryPath', 'codexHomePath', 'cloudBaseUrl'] as const) {
+              if (key in patch && patch[key] !== store.settings[key]) throw new Error('浏览器模式不能修改引擎或服务地址')
             }
           }
           if (channel === IpcChannels.asrPcm && Array.isArray(args[0])) args[0] = Uint8Array.from(args[0])
@@ -84,8 +84,7 @@ function browserDev(): Plugin {
     },
     async closeBundle() {
       for (const client of clients) client.end()
-      store?.closeAssets()
-      await store?.stopRuntime()
+      await store?.dispose()
     },
   }
 }

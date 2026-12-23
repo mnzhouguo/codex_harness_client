@@ -297,13 +297,7 @@ export function FileDeliveryPane() {
               执行权限: '工作区写入，按需审批',
               工作目录: cwd,
               专家: env?.expertRole,
-              能力版本: ctx?.capabilityVersion
-                ? work.projects?.find((p) => p.id === ctx.projectId)?.capabilityVersion ===
-                  ctx.capabilityVersion
-                  ? 'v' + ctx.capabilityVersion + ' · ' + (chat?.threadId ? '已加载' : '待回合校验')
-                  : '已停用或无权访问'
-                : undefined,
-              项目技能: ctx?.skillIds.map((k) => work.catalog?.skills?.[k]?.name || k).join('、'),
+              项目技能引用: ctx?.skillIds.map((k) => work.catalog?.skills?.[k]?.name || k).join('、'),
               连接器配置: ctx?.connectorIds.map((k) => work.catalog?.connectors?.[k]?.name || k).join('、'),
               知识引用: ctx?.projectTitle || env?.knowledgeBaseLabel,
             }).map(([label, value]) => (

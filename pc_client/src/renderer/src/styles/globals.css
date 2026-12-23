@@ -289,7 +289,7 @@ button { cursor: pointer; }
 
 /* Shared desktop actions */
 :is(.ink-btn, .accent-btn, .outline-btn, .danger-btn, .project-btn,
-    .settings-close, :where(.project-execution, .team-panel) :is(button, a)) {
+    .settings-close, .project-execution :is(button, a)) {
   display: inline-flex;
   align-items: center;
   justify-content: center;

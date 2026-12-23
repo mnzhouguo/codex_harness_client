@@ -1,7 +1,7 @@
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { JsonRpcClient } from '../src/core/json_rpc_client'
-import { AppServerSession } from '../src/main/app_server_session'
+import { AppServerSession } from '../src/main/runtime/app_server_session'
 import type { TimelineItem } from '../src/shared/models/message'
 
 function harness() {

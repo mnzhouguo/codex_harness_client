@@ -102,7 +102,7 @@ export function AppSideNav({ filter }: { filter: string }) {
     }))) return
     try {
       const snapshot = await window.api.manageConversation(id, action, name ?? undefined)
-      useAppStore.getState().hydrate(snapshot as never)
+      useAppStore.getState().hydrate(snapshot)
       if (action === 'delete') {
         const drafts = { ...useAppStore.getState().drafts }
         delete drafts[id]
@@ -138,7 +138,7 @@ export function AppSideNav({ filter }: { filter: string }) {
         navigate('/')
         void window.api
           .selectConversation(chat.id)
-          .then((s) => useAppStore.getState().hydrate(s as never))
+          .then((s) => useAppStore.getState().hydrate(s))
       }}
     >
       <span
@@ -171,7 +171,7 @@ export function AppSideNav({ filter }: { filter: string }) {
       </div>
       <div className="sidenav-brand">
         <div>
-          <div className="brand-title">鸿蒙 AI 大脑</div>
+          <div className="brand-title">企业 AI 空间</div>
           <div className="brand-sub">0.3.0</div>
         </div>
       </div>
@@ -184,7 +184,7 @@ export function AppSideNav({ filter }: { filter: string }) {
         onClick={async () => {
           setLibraryMode(false)
           const snap = await window.api.createConversation()
-          useAppStore.getState().hydrate(snap as never)
+          useAppStore.getState().hydrate(snap)
           navigate('/')
         }}
       >

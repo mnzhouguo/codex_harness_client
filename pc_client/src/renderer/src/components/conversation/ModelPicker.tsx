@@ -75,7 +75,7 @@ export function ModelPicker({
                 else if (chatId)
                   void window.api
                     .selectModel(chatId, id)
-                    .then((s) => useAppStore.getState().hydrate(s as never))
+                    .then((s) => useAppStore.getState().hydrate(s))
               }}
             >
               <span>{id}</span>

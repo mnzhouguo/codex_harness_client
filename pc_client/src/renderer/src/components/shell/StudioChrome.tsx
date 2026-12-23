@@ -37,7 +37,7 @@ export function StudioChrome({
   const inChat = useLocation().pathname === '/'
   const newChat = useCallback(async () => {
     const snapshot = await window.api.createConversation()
-    useAppStore.getState().hydrate(snapshot as never)
+    useAppStore.getState().hydrate(snapshot)
 
     useAppStore.getState().setLibraryMode(false)
     navigate('/')

@@ -3,8 +3,8 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, beforeEach, it, expect, vi } from 'vitest'
 import { AppStore } from '../src/main/app_store'
-import { ProjectAssetsStore } from '../src/main/project_assets'
-import type { WorkData } from '../src/main/team_client'
+import { ProjectAssetsStore } from '../src/main/project/project_assets'
+import type { WorkData } from '../src/main/project/team_client'
 
 let root: string
 const project = 'pc'
@@ -41,7 +41,7 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'asset-sync-'))
 })
 afterEach(async () => {
-  for (const app of apps.splice(0)) app.closeAssets()
+  for (const app of apps.splice(0)) app.projects.close()
   for (const store of stores.splice(0)) store.close()
   vi.unstubAllGlobals()
   await rm(root, { recursive: true, force: true, maxRetries: 4 })
@@ -120,30 +120,30 @@ it('restores an offline desktop session and retries the same mutation after a lo
   vi.stubGlobal('fetch', api)
   const first = start()
   await first.requestWork({ op: 'login' })
-  const status = (app: AppStore) => (app.work.projects as WorkData[])[0]?.assetStatus
+  const status = (app: AppStore) => (app.projects.work.projects ?? [])[0]?.assetStatus
   await vi.waitFor(() => expect(status(first)).toBe('已同步'))
   const before = api.mock.calls.length
   expect(await first.requestWork(read)).toEqual({ version: 1, data: encode('abc') })
   await first.requestWork(change)
   expect(api.mock.calls.length).toBe(before)
   await vi.waitFor(() => expect(status(first)).toContain('等待联网'))
-  first.closeAssets()
+  first.projects.close()
   offline = true
   const restarted = start()
-  await restarted.refreshWork()
+  await restarted.projects.refresh()
   expect(await restarted.requestWork(read)).toEqual({ version: 2, data: encode(change.text) })
   await restarted.requestWork({ ...change, text: '重启继续改', version: 2 })
   expect(uploads.length).toBe(1)
   offline = false
-  await restarted.refreshWork()
+  await restarted.projects.refresh()
   await vi.waitFor(() => expect(status(restarted)).toBe('已同步'))
   expect(uploads[0]).toEqual(uploads[1])
   expect(uploads[2].change).toMatchObject({ text: '重启继续改', version: 2 })
   member = false
-  await restarted.refreshWork()
+  await restarted.projects.refresh()
   await expect(restarted.requestWork(read)).rejects.toThrow('项目不存在')
-  restarted.closeAssets()
-  expect(start().work.projects).toEqual([])
+  restarted.projects.close()
+  expect(start().projects.work.projects).toEqual([])
 })
 
 it('preserves the last complete copy while downloading updates, and isolates employees and roles', async () => {

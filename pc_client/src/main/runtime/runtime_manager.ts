@@ -1,16 +1,16 @@
 import { randomUUID } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import { isAbsolute, relative, sep } from 'node:path'
-import { buildAdditionalContext } from '../core/additional_context_builder'
-import { archiveChatFiles } from '../core/chat_attachments'
-import { resolveCodexProvider, syncCodexHomeConfig } from '../core/llm_providers'
-import type { Conversation, RunTarget } from '../shared/models/conversation'
-import { hasKey, type LlmProvider } from '../shared/models/llm_provider'
-import { createTimelineItem } from '../shared/models/message'
+import { buildAdditionalContext } from '../../core/additional_context_builder'
+import { archiveChatFiles } from '../../core/chat_attachments'
+import { resolveCodexProvider, syncCodexHomeConfig } from '../../core/llm_providers'
+import type { Conversation, RunTarget } from '../../shared/models/conversation'
+import { hasKey, type LlmProvider } from '../../shared/models/llm_provider'
+import { createTimelineItem } from '../../shared/models/message'
 import { AppServerSession } from './app_server_session'
 import { RuntimeSupervisor } from './runtime_supervisor'
 
-type RuntimeSettings = { binary: string; home: string; providers: LlmProvider[]; meeting?: boolean }
+export type RuntimeSettings = { binary: string; home: string; providers: LlmProvider[]; meeting?: boolean }
 type Run = RunTarget & { stopping: boolean; queued: string[] }
 
 let initializing = Promise.resolve()
@@ -277,7 +277,6 @@ class ConversationRuntime {
     files: string[],
     projectContext: () => Promise<string | undefined>,
     restoreDraft: (text: string) => void,
-    afterTurn?: () => Promise<void>,
   ) {
     if (this.current || this.closing) throw new Error('其他回合正在执行，请等待结束')
     const env = chat.environment
@@ -316,7 +315,6 @@ class ConversationRuntime {
         })
         input = undefined
         if ((await response) !== 'completed' || run.stopping) break
-        if (afterTurn) await afterTurn()
         files = []
         input = run.queued.shift()
         if (input !== undefined) {

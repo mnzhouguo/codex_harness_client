@@ -1,8 +1,8 @@
 /// <reference types="electron-vite/node" />
-import createAssetWorker from './asset_worker?nodeWorker'
+import createAssetWorker from './project/asset_worker?nodeWorker'
 import { app, BrowserWindow, safeStorage } from 'electron'
 import { AppStore } from './app_store'
-import { registerIpc } from './ipc'
+import { registerIpc } from './ipc/index'
 import { createMainWindow } from './window'
 import { IpcChannels } from '../shared/ipc'
 
@@ -29,8 +29,8 @@ if (!gotLock) {
       mainWindow = createMainWindow(error instanceof Error ? error.message : String(error))
       return
     }
-    void store.refreshWork()
-    if (store.autoStartRuntime && store.workDirectory.trim()) void store.startRuntime()
+    void store.projects.refresh()
+    if (store.settings.autoStartRuntime && store.workspace.workDirectory.trim()) void store.startRuntime()
     mainWindow = createMainWindow()
     registerIpc(store, () => mainWindow)
     store.onChanged = () => {
@@ -43,5 +43,5 @@ if (!gotLock) {
 }
 
 app.on('window-all-closed', () => {
-  void store.stopRuntime().finally(() => app.quit())
+  void store.dispose().finally(() => app.quit())
 })

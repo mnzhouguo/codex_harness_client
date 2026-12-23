@@ -1,5 +1,6 @@
 import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
-import { mkdirSync } from 'node:fs'
+import { startTestTeam } from './team'
+import { mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { loadLiveEnv, prepareStore, tempCwd } from './codex_test_env'
 
@@ -26,8 +27,13 @@ export async function launchLiveApp(opts: {
       writeFileSync(path, contents, 'utf8')
     }
   }
-  const storeRoot = prepareStore(cwd, env)
+  const team = await startTestTeam()
+  const storeRoot = prepareStore(cwd, env, team.base)
   const wireLog = join(storeRoot, 'wire.log')
+  const cleanup = () => {
+    team.close()
+    rmSync(join(storeRoot, 'mvp_chat_state_v2.json'), { force: true })
+  }
   const app = await electron.launch({
     args: ['.'],
     cwd: join(__dirname, '../../..'),
@@ -36,11 +42,26 @@ export async function launchLiveApp(opts: {
       PC_CLIENT_STORE_ROOT: storeRoot,
       CODEX_WIRE_LOG: wireLog,
     },
+  }).catch(error => {
+    cleanup()
+    throw error
   })
+  app.once('close', cleanup)
+  try {
   const page = await app.firstWindow()
   await page.setViewportSize({ width: 1280, height: 720 })
-  await page.waitForSelector('textarea')
+  page.setDefaultTimeout(15000)
+  await page.getByRole('button', { name: '登录' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('用户名').fill('tester')
+  await dialog.getByLabel('密码', { exact: true }).fill('local-test')
+  await dialog.getByRole('button', { name: '登录' }).click()
+  await page.getByLabel('对话消息').waitFor()
   return { app, page, cwd, storeRoot, wireLog }
+  } catch (error) {
+    await app.close()
+    throw error
+  }
 }
 
 export async function sendTask(page: Page, text: string): Promise<void> {

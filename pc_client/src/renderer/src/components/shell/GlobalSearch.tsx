@@ -20,7 +20,7 @@ export function GlobalSearch({ close }: { close: () => void }) {
         name: c.title,
         run: async () => {
           setLibraryMode(false)
-          useAppStore.getState().hydrate((await window.api.selectConversation(c.id)) as never)
+          useAppStore.getState().hydrate((await window.api.selectConversation(c.id)))
           navigate('/')
         },
       })),

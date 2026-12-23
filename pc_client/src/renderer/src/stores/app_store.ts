@@ -1,80 +1,7 @@
 import { notify } from '../components/AppDialog'
-import type { Conversation, RunTarget } from '@shared/models/conversation'
-import type { TurnPrompt } from '@shared/models/turn_prompt'
 import { create } from 'zustand'
-import type { LlmProvider } from '@shared/models/llm_provider'
-import type { BrainstormSession } from '@shared/models/brainstorm_session'
-
-export type TimelineItem = {
-  id: string
-  kind: string
-  text: string
-  title?: string
-  paths: string[]
-  running: boolean
-  phase?: string
-  elapsedSeconds?: number
-}
-
-
-export type DeliveredFile = {
-  path: string
-  basename: string
-  source: string
-  line?: number
-}
-
-export type WorkSnapshot = {
-  agents?: {id:string;role:string}[]
-  catalog?: {skills: Record<string,{name:string;description:string}>;connectors:Record<string,{name:string}>}
-  account?: { name: string; avatarUrl?: string; workspaceName?: string; canCreate: boolean; admin: boolean }
-  people?: {
-    id: string
-    name: string
-    fullName?: string | null
-    position?: string | null
-    external?: boolean
-    disabled?: boolean
-  }[]
-  me?: string
-  projects?: Array<Record<string, unknown>>
-  error?: string | null
-}
-
-export type AppSnapshot = {
-  conversations: Conversation[]
-  activeId: string | null
-  workDirectory: string
-  groups: Array<{ name: string; path: string }>
-  llmProviders: LlmProvider[]
-  activeProviderId: string
-  selectedModel: string
-  modelCatalog: string[]
-  openDocumentPath: string | null
-  openDocumentText: string
-  deliveryError: string | null
-  composerDraft: string
-  turnRunning: boolean
-  runTarget: RunTarget | null
-  runStates?: Record<string, string>
-  runningId: string | null
-  pendingPrompt: (TurnPrompt & { requestId: string }) | null
-  deliveredFiles: DeliveredFile[]
-  cloudBaseUrl: string
-  cloudWorkspaceId: number
-  brainstorms: BrainstormSession[]
-  doubaoAsrApiKey: string
-  work: WorkSnapshot
-  codexBinaryPath: string
-  codexHomePath: string
-  narLibraryPath: string
-  autoStartRuntime: boolean
-  runtimeStatus: 'idle' | 'ready' | 'failed'
-  documentWidth: number | null
-  chipExpertEmployeeId: string
-  deviceCliPath: string
-  ohRootPath: string
-}
+import type { Conversation } from '@shared/models/conversation'
+import type { AppSnapshot } from '@shared/app_snapshot'
 
 type Draft = { answers?:Record<string,string>; text: string; files: string[]; error: string }
 export const blankDraft: Draft = { text: '', files: [], error: '' }
@@ -109,6 +36,7 @@ const empty: AppSnapshot = {
   composerDraft: '',
   turnRunning: false,
   runTarget: null,
+  runStates: {},
   runningId: null,
   pendingPrompt: null,
   deliveredFiles: [],
@@ -119,13 +47,9 @@ const empty: AppSnapshot = {
   work: { projects: [], error: '连接任务平台…' },
   codexBinaryPath: '',
   codexHomePath: '',
-  narLibraryPath: '',
   autoStartRuntime: true,
   runtimeStatus: 'idle',
   documentWidth: null,
-  chipExpertEmployeeId: '',
-  deviceCliPath: '',
-  ohRootPath: '',
 }
 
 export const useAppStore = create<Store>((set) => ({
@@ -153,7 +77,7 @@ export function activeConversation(state: AppSnapshot): Conversation | undefined
 export async function openDeliveryFile(id: string | null, path: string, line?: number, reveal = false) {
   if (!id || useAppStore.getState().activeId !== id) return
   try {
-    const snapshot = await window.api.openFile(id, path, line) as AppSnapshot
+    const snapshot = await window.api.openFile(id, path, line)
     if (useAppStore.getState().activeId !== id) return
     useAppStore.getState().hydrate(snapshot)
     if (reveal) {

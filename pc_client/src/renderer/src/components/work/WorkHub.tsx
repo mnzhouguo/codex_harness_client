@@ -13,7 +13,6 @@ const stages: Record<string, string> = {
   share: '待确认',
   waiting: '等待前置',
 }
-type Task = { id: string; title: string; assignee: string; status: string }
 export function WorkHub() {
   const work = useAppStore((s) => s.work)
   const [filter, setFilter] = useState('全部')
@@ -32,7 +31,7 @@ export function WorkHub() {
     void refresh()
   }, [])
   const tasks = (work.projects ?? []).flatMap((p) =>
-    ((p.tasks ?? []) as Task[])
+    (p.tasks ?? [])
       .filter((t) => t.assignee === work.me)
       .map((t) => ({
         ...t,

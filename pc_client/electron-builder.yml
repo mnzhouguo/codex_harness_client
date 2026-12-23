@@ -7,7 +7,6 @@ files:
   - out/**/*
   - src/assets/**/*
 asarUnpack:
-  - 'src/assets/rd/**/*'
   - '**/*.node'
   - '**/koffi/**'
 win:

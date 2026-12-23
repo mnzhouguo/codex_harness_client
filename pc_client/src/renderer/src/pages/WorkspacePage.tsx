@@ -86,7 +86,7 @@ export function WorkspacePage() {
                 const px = Math.round((documentPanel.current.getSize() * available) / 100)
                 void window.api
                   .saveSettings({ documentWidth: px })
-                  .then((s) => useAppStore.getState().hydrate(s as never))
+                  .then((s) => useAppStore.getState().hydrate(s))
               }}
             />
             <Panel

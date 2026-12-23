@@ -44,16 +44,13 @@
   text-align: left;
 }
 .project-execution,
-.team-panel,
 .chat-pop {
   color: #292929;
   overflow-wrap: anywhere;
   font-size: 14px;
 }
 .project-execution header,
-.project-execution article,
-.project-execution footer,
-.team-panel footer {
+.project-execution article {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -97,8 +94,7 @@
 .project-execution article > div {
   flex: 1;
 }
-.project-execution small,
-.team-panel small {
+.project-execution small {
   font-size: 12px;
   color: #747474;
   display: block;
@@ -113,32 +109,6 @@
   color: #646464;
   background: #f6f6f6;
 }
-.team-panel,
-.team-panel label {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.team-panel label {
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 550;
-}
-.team-panel label.inline-check {
-  flex-direction: row;
-  align-items: center;
-}
-.team-panel input[type='checkbox'] {
-  width: 16px;
-  accent-color: #191919;
-}
-.team-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  gap: 12px;
-}
-.team-panel :is(input:not([type='checkbox']), select, textarea),
-.project-execution select,
 .prompt-panel input,
 .chat-pop input {
   border: 1px solid #e1e1e1;
@@ -148,11 +118,6 @@
   font: inherit;
   min-width: 0;
   color: #383838;
-}
-.project-execution footer,
-.team-panel footer {
-  justify-content: flex-end;
-  margin-top: 12px;
 }
 .project-execution [role='alert'],
 .projects-home [role='alert'],
@@ -285,19 +250,6 @@ button:disabled {
   box-shadow: inset 3px 0 var(--accent);
   outline: none;
 }
-.project-execution .plan-next {
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 16px;
-}
-.plan-next span {
-  font-size: 13px;
-  color: #646464;
-  line-height: 1.6;
-}
-.plan-next button {
-  flex-shrink: 0;
-}
 .project-people {
   display: grid;
   grid-template-columns: 64px 1fr;
@@ -312,20 +264,6 @@ button:disabled {
 }
 .project-people > div {
   display: contents;
-}
-.project-execution section > p {
-  font-size: 13px;
-  margin-top: 8px;
-}
-.project-execution :is([role='alert'], [role='status']) {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  padding: 12px;
-  border: 1px solid #e7e7e7;
-  background: #fcfcfc;
-  color: #565656;
-  border-radius: 9px;
 }
 .project-execution [role='alert'] {
   background: #f4f4f4;

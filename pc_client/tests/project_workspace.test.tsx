@@ -8,7 +8,9 @@ import { DocumentOutline, pageList } from '../src/renderer/src/components/delive
 import AssetMarkdown from '../src/renderer/src/components/work/AssetMarkdown'
 import { useAppStore } from '../src/renderer/src/stores/app_store'
 
-const project = {
+import type { Project } from '../src/shared/models/project'
+
+const project: Project = {
   id: 'pc',
   title: '项目周报',
   owner: 'b',
@@ -16,9 +18,7 @@ const project = {
   tester: 'b',
   members: ['a', 'b'],
   phase: 'ready',
-  capabilityVersion: 1,
   events: [{ op: 'create', actor: 'b', rev: 0, created: 1760000000000, detail: {} }],
-  files: [],
   criteria: ['周报可导出'],
   connectors: [],
   experts: [],
@@ -31,8 +31,8 @@ const project = {
     { id: 'other', status: 'waiting', title: '测试', assignee: 'b' },
   ],
   assets: [
-    { id: 'v1', name: '纪要', kind: 'file', mime: 'text/markdown', updatedAt: 1760000000000 },
-    { id: 'v2', name: '纪要', kind: 'file', mime: 'text/markdown', updatedAt: 1760003600000 },
+    { id: 'v1', name: '纪要', kind: 'file', size: 0, mime: 'text/markdown', updatedAt: 1760000000000 },
+    { id: 'v2', name: '纪要', kind: 'file', size: 0, mime: 'text/markdown', updatedAt: 1760003600000 },
   ],
 }
 
@@ -95,7 +95,7 @@ it('uses stage tasks for progress when the project has no separate plans', () =>
   fireEvent.click(screen.getByRole('button', { name: '查看计划' }))
   expect(screen.getByRole('region', { name: '计划' }).textContent).toContain('生成周报')
   fireEvent.click(screen.getByRole('button', { name: /^任务/ }))
-  expect(screen.getByRole('button', { name: '选择工程并执行' })).toBeTruthy()
+  expect(screen.getByRole('heading', { name: '项目任务' })).toBeTruthy()
   expect(screen.getByText('周报可导出')).toBeTruthy()
 })
 

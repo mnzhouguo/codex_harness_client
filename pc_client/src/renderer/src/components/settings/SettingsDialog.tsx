@@ -1,8 +1,8 @@
 import { AppDialog, ask, notify } from '../AppDialog'
 import { Activity, useRef, useState } from 'react'
 import { SettingsField } from './SettingsField'
-import { useAppStore, type AppSnapshot } from '../../stores/app_store'
-import { Box, Cable, Database, LogOut, Mic, Search, Settings, X } from 'lucide-react'
+import { useAppStore } from '../../stores/app_store'
+import { Box, Database, LogOut, Mic, Search, Settings, X } from 'lucide-react'
 import { KbSettingsPanel } from './KbSettingsPanel'
 import { LlmProviderSettings } from './LlmProviderSettings'
 import { PathField } from './PathField'
@@ -11,8 +11,7 @@ const pages = [
   { id: 'models', group: '功能', label: '模型配置', icon: Box, keywords: '提供商 Talkweb DeepSeek Base URL API Key 默认模型' },
   { id: 'knowledge', group: '功能', label: '知识库设置', icon: Database, keywords: '云端服务地址 工作空间编号 团队知识库' },
   { id: 'voice', group: '功能', label: '语音识别', icon: Mic, keywords: '头脑风暴 豆包 ASR API Key DOUBAO_ASR_API_KEY' },
-  { id: 'runtime', group: '开发', label: '工程与运行时', icon: Settings, keywords: '工作目录 cwd 路径 Codex CLI codex_harness codex.exe CODEX_HOME NAR 共享库 agent_runtime.dll 自动加载' },
-  { id: 'driver', group: '开发', label: '驱动适配', icon: Cable, keywords: '专家包 专家档案 ID device-cli OH 源码根 OpenHarmony' },
+  { id: 'runtime', group: '开发', label: '工程与运行时', icon: Settings, keywords: '工作目录 cwd 路径 Codex CLI codex_harness codex.exe CODEX_HOME 自动加载' },
 ] as const
 
 type Page = (typeof pages)[number]
@@ -35,12 +34,8 @@ function SettingsContent({ initialTab }: { initialTab: Page['id'] }) {
   const [cwd, setCwd] = useState(initial.workDirectory)
   const [codexBinary, setCodexBinary] = useState(initial.codexBinaryPath)
   const [codexHome, setCodexHome] = useState(initial.codexHomePath)
-  const [libraryPath, setLibraryPath] = useState(initial.narLibraryPath)
   const [auto, setAuto] = useState(initial.autoStartRuntime)
   const [asrKey, setAsrKey] = useState(initial.doubaoAsrApiKey)
-  const [chip, setChip] = useState(initial.chipExpertEmployeeId)
-  const [cli, setCli] = useState(initial.deviceCliPath)
-  const [oh, setOh] = useState(initial.ohRootPath)
 
   const page = pages.find((item) => item.id === tab)!
   const keyword = query.trim().toLowerCase()
@@ -58,12 +53,10 @@ function SettingsContent({ initialTab }: { initialTab: Page['id'] }) {
 
   const patch = {
     voice: { doubaoAsrApiKey: asrKey },
-    driver: { chipExpertEmployeeId: chip, deviceCliPath: cli, ohRootPath: oh },
     runtime: {
       workDirectory: cwd,
       codexBinaryPath: codexBinary,
       codexHomePath: codexHome,
-      narLibraryPath: libraryPath,
       autoStartRuntime: auto,
     },
   }
@@ -90,7 +83,7 @@ function SettingsContent({ initialTab }: { initialTab: Page['id'] }) {
     setNotice(undefined)
     try {
       const data = tab === 'runtime' ? { ...patch.runtime, reloadRuntime: action === 'reload' } : patch[tab]
-      const snapshot = await (action === 'stop' ? window.api.stopRuntime() : window.api.saveSettings(data)) as AppSnapshot
+      const snapshot = await (action === 'stop' ? window.api.stopRuntime() : window.api.saveSettings(data))
       if (tab === 'runtime') useAppStore.setState({ runtimeStatus: snapshot.runtimeStatus })
       if (tab === 'voice') setAsrKey(snapshot.doubaoAsrApiKey)
       if (action === 'reload' && snapshot.runtimeStatus !== 'ready') {
@@ -195,11 +188,6 @@ function SettingsContent({ initialTab }: { initialTab: Page['id'] }) {
                   </button>
                 </PathField>
                 <PathField label="CODEX_HOME" value={codexHome} onChange={setCodexHome} />
-                <PathField label="自研 NAR · 共享库路径 (agent_runtime.dll)" file value={libraryPath} onChange={setLibraryPath}>
-                  <button type="button" className="outline-btn" onClick={() => setLibraryPath('D:\\code\\native-agent-runtime\\build\\tdd\\src\\Release\\agent_runtime.dll')}>
-                    自动探测 DLL
-                  </button>
-                </PathField>
               </>
             )}
             {tab === 'voice' && (
@@ -221,37 +209,6 @@ function SettingsContent({ initialTab }: { initialTab: Page['id'] }) {
                 />
               </>
             )}
-            {tab === 'driver' && (
-              <>
-                <header>
-                  <div>
-                    <h2>驱动适配专家包</h2>
-                    <p>为驱动适配专家指定本机工具和 OpenHarmony 源码目录。</p>
-                  </div>
-                </header>
-                <SettingsField
-                  label="专家档案 ID"
-                  description="用于同步驱动适配专家包。"
-                  value={chip}
-                  onChange={(e) => setChip(e.target.value)}
-                  placeholder="输入专家档案 ID"
-                />
-                <SettingsField
-                  label="device-cli 路径"
-                  description="可执行文件或其所在目录。"
-                  value={cli}
-                  onChange={(e) => setCli(e.target.value)}
-                  placeholder="输入本机路径"
-                />
-                <SettingsField
-                  label="OH 源码根目录"
-                  description="OpenHarmony 工程的根目录。"
-                  value={oh}
-                  onChange={(e) => setOh(e.target.value)}
-                  placeholder="输入工程路径"
-                />
-              </>
-            )}
             {notice?.tab === tab && notice.error && <p className="settings-error" role="alert">{notice.text}</p>}
             <footer className="settings-actions">
               {notice?.tab === tab && !notice.error && <span className="status-chip ready" role="status">{notice.text}</span>}
@@ -266,7 +223,7 @@ function SettingsContent({ initialTab }: { initialTab: Page['id'] }) {
                 </>
               )}
               <button type="button" className="accent-btn" disabled={busy} onClick={() => apply(tab === 'runtime' ? 'reload' : 'save')}>
-                {tab === 'runtime' ? '保存并加载' : tab === 'driver' ? '保存并同步专家包' : '保存'}
+                {tab === 'runtime' ? '保存并加载' : '保存'}
               </button>
             </footer>
           </div>

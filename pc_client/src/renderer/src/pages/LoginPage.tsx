@@ -3,7 +3,7 @@ import { AppDialog } from '../components/AppDialog'
 import { Mascot } from '../components/conversation/Mascot'
 import { WindowControls } from '../components/shell/StudioChrome'
 import { WorkspaceIcon } from '../components/ui/WorkspaceIcon'
-import { useAppStore, type AppSnapshot } from '../stores/app_store'
+import { useAppStore } from '../stores/app_store'
 import './login.css'
 
 export function LoginPage() {
@@ -25,7 +25,7 @@ export function LoginPage() {
       // 登录响应可能先于状态推送到达，必须核对主进程的完整会话。
       const { work, hydrate } = useAppStore.getState()
       if (!work.account) {
-        const snapshot = await window.api.getState() as AppSnapshot
+        const snapshot = await window.api.getState()
         if (useAppStore.getState().work !== work) return
         if (!snapshot.work.account) throw Error(snapshot.work.error || '登录状态未同步，请重新登录')
         hydrate(snapshot)
@@ -49,7 +49,7 @@ export function LoginPage() {
       </header>
       <main>
         <Mascot size={180} />
-        <h1>鸿蒙 AI 大脑</h1>
+        <h1>企业 AI 空间</h1>
         <button className="login-action" onClick={() => setOpen(true)}>
           登录
         </button>

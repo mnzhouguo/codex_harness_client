@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAppStore } from '../../stores/app_store'
 import { NewProjectDialog } from './NewProjectDialog'
 import { Phase } from './Phase'
-import { projectDate, ProjectFolder, projectPlans, type Project } from './ProjectDetails'
+import { projectDate, ProjectFolder, projectPlans } from './ProjectDetails'
 
 function PlanProgress({ items }: { items: ReturnType<typeof projectPlans> }) {
   if (!items.length) return <span>—</span>
@@ -149,7 +149,7 @@ export function WorkProjectsHome() {
                   </span>
                   {Boolean(p.phase) && <Phase value={String(p.phase)} />}
                 </span>
-                <PlanProgress items={projectPlans(p as Project)} />
+                <PlanProgress items={projectPlans(p)} />
                 <span>{count(p.members)} 人</span>
                 <span>{count(p.tasks)} 项</span>
                 <span>

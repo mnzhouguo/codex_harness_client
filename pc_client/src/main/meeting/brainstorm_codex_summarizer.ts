@@ -1,4 +1,4 @@
-import type { BrainstormTodo } from '../shared/models/brainstorm_session'
+import type { BrainstormTodo } from '../../shared/models/brainstorm_session'
 
 export function parseMinutesJson(text: string, transcript = '') {
   const invalid = new Error('纪要格式不完整，请重新整理')

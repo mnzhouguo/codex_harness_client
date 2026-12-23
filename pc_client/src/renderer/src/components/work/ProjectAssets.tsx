@@ -18,7 +18,8 @@ import {
 import { useAppStore } from '../../stores/app_store'
 import { FileTypeIcon } from '../delivery/MarkdownFileIcon'
 import { AssetDocument, assetName, assetSize, discardAssetDrafts, hasAssetDraft } from './AssetDocument'
-import { projectDate, type Project } from './ProjectDetails'
+import type { Project } from '@shared/models/project'
+import { projectDate } from './ProjectDetails'
 import { assetLimit, readDataUrl } from './assetFiles'
 import './assets.css'
 

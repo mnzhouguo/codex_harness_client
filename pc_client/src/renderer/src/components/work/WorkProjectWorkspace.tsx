@@ -1,5 +1,4 @@
 import { ProjectAssets } from './ProjectAssets'
-import { ask } from '../AppDialog'
 import {
   FolderClosed,
   RefreshCw,
@@ -19,11 +18,11 @@ import {
   Bot,
   X,
 } from 'lucide-react'
-import { ProjectTasks, verdict } from './ProjectTasks'
+import { ProjectTasks } from './ProjectTasks'
 import { Activity, useEffect, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useAppStore } from '../../stores/app_store'
-import { projectDate, projectPlans, type Project } from './ProjectDetails'
+import { projectDate, projectPlans } from './ProjectDetails'
 
 const tabs = ['动态', '计划', '任务', '资产']
 
@@ -35,7 +34,6 @@ const stages = [
 ] as const
 
 const events: Record<string, string> = {
-  capabilities: '更新能力授权',
   archive: '归档项目',
   restore: '恢复项目',
   configure: '配置项目',
@@ -43,11 +41,6 @@ const events: Record<string, string> = {
   member_add: '添加成员',
   member_remove: '移除成员',
   create: '创建项目',
-  authorize: '授权开工',
-  claim: '开始执行',
-  finish: '执行结束',
-  upload: '确认共享',
-  verify: '提交真机记录',
   accept: '验收通过',
   return: '退回整改',
 }
@@ -55,12 +48,11 @@ export function WorkProjectWorkspace() {
   const { id } = useParams()
   const navigate = useNavigate()
   const work = useAppStore((s) => s.work)
-  const project = work.projects?.find((p) => p.id === id) as Project | undefined
+  const project = work.projects?.find((p) => p.id === id)
   const [params] = useSearchParams()
   const taskId = params.get('task')
   const [tab, setTab] = useState(taskId ? 2 : 0)
   const [config, setConfig] = useState<boolean | null>(null)
-  const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => {
     void window.api.workList()
@@ -74,7 +66,7 @@ export function WorkProjectWorkspace() {
     if (!id || !project) return
     try {
       const snapshot = await window.api.createConversation(id, taskId)
-      useAppStore.getState().hydrate(snapshot as never)
+      useAppStore.getState().hydrate(snapshot)
       navigate('/')
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -91,41 +83,15 @@ export function WorkProjectWorkspace() {
         </button>
       </div>
     )
-  const { title, goal, owner, events: feed, tasks, assets = [], members, connectors, experts } = project
+  const { title, goal, owner, events: feed = [], tasks = [], assets = [], members = [], connectors = [], experts = [] } = project
   const plans = projectPlans(project)
   const manage = project.phase !== 'archived' && (project.canManage ?? owner === work.me)
-  const canChat = !!project.capabilityVersion && !['archived', 'draft'].includes(project.phase)
-  const person = (id: string) => {
+  const canChat = project.phase !== 'archived'
+  const person = (id?: string) => {
     const member = work.people?.find((p) => p.id === id)
     return member?.fullName || member?.name || '未识别成员'
   }
   const agent = (id: string) => work.agents?.find((a) => a.id === id)?.role || '当前不可用'
-  const toggleCapability = async () => {
-    if (
-      project.capabilityVersion &&
-      !(await ask({
-        title: '停用项目能力？',
-        message: '停用后将暂停自动执行，项目对话不能发起新回合。',
-        action: '确认停用',
-        danger: true,
-      }))
-    )
-      return
-    setBusy(true)
-    setError('')
-    try {
-      await window.api.workRequest({
-        op: 'capabilities',
-        project: project.id,
-        rev: project.rev,
-        enabled: !project.capabilityVersion,
-      })
-    } catch (e) {
-      setError(String(e))
-    } finally {
-      setBusy(false)
-    }
-  }
   const counts = [feed.length, plans.length, tasks.length, assets.length]
   const showConfig = config ?? tab === 0
   const columns = project.plans?.length
@@ -232,20 +198,9 @@ export function WorkProjectWorkspace() {
                     <time>{projectDate(item.created)}</time>
                     <p>
                       {events[item.op] || '更新项目'}
-                      {item.op === 'capabilities' && (item.detail.enabled ? ' · 启用 v1' : ' · 停用 v1')}
                     </p>
-                    {item.detail.results?.map((r, i) => (
-                      <p key={i}>
-                        {project.criteria[i]} · {verdict[r]} {item.detail.assessment?.[i]?.reason}
-                      </p>
-                    ))}
-                    {item.detail.digest && <p>版本 {item.detail.digest.slice(0, 12)}</p>}
-                    {(item.detail.report || item.detail.reason) && (
-                      <p>
-                        {[item.detail.device, item.detail.system, item.detail.report || item.detail.reason]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </p>
+                    {(item.detail?.report || item.detail?.reason) && (
+                      <p>{item.detail.report || item.detail.reason}</p>
                     )}
                   </div>
                 </article>
@@ -314,9 +269,9 @@ export function WorkProjectWorkspace() {
             <section>
               <h3>
                 <AlignLeft size={16} />
-                项目指令
+                项目目标
               </h3>
-              <p>{goal?.trim() || '未填写项目指令'}</p>
+              <p>{goal?.trim() || '未填写项目目标'}</p>
             </section>
             <section>
               <h3>
@@ -380,20 +335,6 @@ export function WorkProjectWorkspace() {
                 <p>未绑定专家</p>
               )}
             </section>
-            {project.agent && (
-              <section>
-                <h3>适配能力 {project.capabilityVersion ? 'v1' : '已停用'}</h3>
-                <p>Agent · {agent(project.agent)}</p>
-                <p>{feed.find((e) => e.detail.match)?.detail.match}</p>
-                <p>开发 · 布局适配、工程查询与构建</p>
-                <p>测试与验收 · 真机核验</p>
-                {manage && project.phase !== 'done' && (
-                  <button className="project-btn" disabled={busy} onClick={toggleCapability}>
-                    {project.capabilityVersion ? '停用项目能力' : '重新启用 v1'}
-                  </button>
-                )}
-              </section>
-            )}
           </aside>
         )}
       </div>

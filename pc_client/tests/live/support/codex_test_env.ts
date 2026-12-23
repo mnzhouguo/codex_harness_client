@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -33,11 +33,16 @@ export function loadLiveEnv(): LiveEnv {
   return { binary, home, state }
 }
 
-export function prepareStore(cwd: string, env: LiveEnv): string {
+export function prepareStore(cwd: string, env: LiveEnv, cloudBaseUrl: string): string {
   const root = mkdtempSync(join(tmpdir(), 'pc_live_store_'))
-  mkdirSync(root, { recursive: true })
   const state = {
-    ...env.state,
+    llmProviders: env.state.llmProviders,
+    activeProviderId: env.state.activeProviderId ?? env.state.codexModelProvider,
+    codexModel: env.state.codexModel,
+    codexBinaryPath: env.binary,
+    codexHomePath: env.home,
+    autoStartRuntime: false,
+    cloudBaseUrl,
     conversations: [],
     activeId: null,
     workDirectory: cwd,

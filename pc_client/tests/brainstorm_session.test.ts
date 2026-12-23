@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { LocalStore } from '../src/core/local_store'
-import { Brainstorms } from '../src/main/brainstorms'
-import { parseMinutesJson } from '../src/main/brainstorm_codex_summarizer'
+import { Brainstorms } from '../src/main/meeting/brainstorms'
+import { parseMinutesJson } from '../src/main/meeting/brainstorm_codex_summarizer'
 
 let socket: EventEmitter & { readyState: number; send: ReturnType<typeof vi.fn> }
 vi.mock('ws', () => ({

@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { isAbsolute, relative, sep } from 'node:path'
-import { JsonRpcClient, type JsonRpcInbound } from '../core/json_rpc_client'
-import { buildDeveloperInstructions } from '../core/developer_instructions'
-import type { ConversationEnvironment } from '../shared/models/conversation'
-import { createTimelineItem, type TimelineItem } from '../shared/models/message'
-import type { TurnPrompt, TurnQuestion } from '../shared/models/turn_prompt'
+import { JsonRpcClient, type JsonRpcInbound } from '../../core/json_rpc_client'
+import { buildDeveloperInstructions } from '../../core/developer_instructions'
+import type { ConversationEnvironment } from '../../shared/models/conversation'
+import { createTimelineItem, type TimelineItem } from '../../shared/models/message'
+import type { TurnPrompt, TurnQuestion } from '../../shared/models/turn_prompt'
 
 type Approval = { id: unknown; prompt: TurnPrompt & { requestId: string } }
 

@@ -20,7 +20,7 @@ export function createMainWindow(startupError?: string): BrowserWindow {
   const win = new BrowserWindow({
     width: 1280,
     height: 720,
-    title: '企业轻办公',
+    title: '企业 AI 空间',
     ...(icon ? { icon } : {}),
     frame: false,
     autoHideMenuBar: true,

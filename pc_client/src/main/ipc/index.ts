@@ -1,6 +1,6 @@
 import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
-import { IpcChannels } from '../shared/ipc'
-import type { AppStore } from './app_store'
+import { IpcChannels } from '../../shared/ipc'
+import type { AppStore } from '../app_store'
 import { readClipboardFiles } from './clipboard_files'
 import { registerHandlers, type Handler } from './handlers'
 
@@ -21,9 +21,9 @@ export function registerIpc(store: AppStore, getWindow: () => BrowserWindow | nu
 
   registerHandlers(store, handle)
   handle(IpcChannels.fileReveal, (id, path) => {
-    store.requireActive(id)
+    const chat = store.chats.requireActive(id)
     if (typeof path !== 'string') throw new Error('参数无效')
-    shell.showItemInFolder(store.resolveWorkspaceFile(path))
+    shell.showItemInFolder(store.workspace.resolveWorkspaceFile(chat, path))
   })
   handle(IpcChannels.dialogOpenDirectory, async () => {
     const win = getWindow()

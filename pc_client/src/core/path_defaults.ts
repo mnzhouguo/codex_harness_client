@@ -40,13 +40,3 @@ export function resolveDefaultCodexHomePath(opts: {
   ]
   return candidates.find((path) => existsDir(path)) ?? candidates[candidates.length - 1]
 }
-
-export function detectDefaultNarLibraryPath(exists: (path: string) => boolean = existsSync): string | null {
-  const candidates = [
-    'D:\\code\\native-agent-runtime\\build\\tdd\\src\\Release\\agent_runtime.dll',
-    'D:\\code\\native-agent-runtime\\build-v02\\src\\Debug\\agent_runtime.dll',
-    'D:\\code\\native-agent-runtime\\build-core\\src\\Debug\\agent_runtime.dll',
-    'D:\\code\\native-agent-runtime\\build-core\\src\\Release\\agent_runtime.dll',
-  ]
-  return candidates.find((path) => exists(path)) ?? null
-}

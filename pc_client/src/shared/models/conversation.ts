@@ -1,8 +1,6 @@
-import type { ChatEngine } from './chat_engine'
 import type { TimelineItem } from './message'
 
 export type ProjectContext = {
-  capabilityVersion?:number
   projectId: string
   projectTitle: string
   taskId?: string
@@ -20,7 +18,6 @@ export type ConversationEnvironment = {
   expertEmployeeId?: string
   expertRole?: string
   expertNickname?: string
-  expertPackageVersion?: number
   expertSkillRoots: string[]
   expertSystemPrompt?: string
   project?: ProjectContext
@@ -38,8 +35,7 @@ export type Conversation = {
   updatedAt: string
   messages: TimelineItem[]
   threadId: string | null
-  engine: ChatEngine
-  chipAdaptPhase?: string
+  engine: 'codex'
   openFilePath?: string
 }
 

@@ -1,8 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import { LocalStore } from '../core/local_store'
-import type { BrainstormSession, MeetingInput } from '../shared/models/brainstorm_session'
+import { LocalStore } from '../../core/local_store'
+import type { BrainstormSession, MeetingInput } from '../../shared/models/brainstorm_session'
 import { DoubaoAsrClient } from './doubao_asr_client'
-import type { WorkData } from './team_client'
 
 export class Brainstorms {
   private items: BrainstormSession[] = []
@@ -45,7 +44,7 @@ export class Brainstorms {
     this.changed()
   }
 
-  save(value: unknown, work: WorkData) {
+  save(value: unknown, work: { projects?: { id: string; title: string }[] }) {
     const input = value as MeetingInput
     const scope = this.scope()
     if (
@@ -59,7 +58,7 @@ export class Brainstorms {
       throw Error('请检查会议主题和原文')
     const old = input.id === undefined ? undefined : this.editable(input.id)
     const projectId = input.projectId || undefined
-    const project = (work.projects as WorkData[] | undefined)?.find((p) => p.id === projectId)
+    const project = work.projects?.find((p) => p.id === projectId)
     if (projectId && !project && projectId !== old?.projectId) throw Error('项目不可用，请重新选择')
     const transcript = input.transcript.trim()
     const item: BrainstormSession = {

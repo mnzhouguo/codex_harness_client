@@ -1,15 +1,9 @@
 import type { TimelineItem } from '../shared/models/message'
 import { FileOpenResolver, parseCitations } from './file_citation'
 
-export type DeliverySource = 'fileChange' | 'citation' | 'documentEdit' | 'userOpen'
+import type { DeliveredFile } from '../shared/app_snapshot'
 
-export type DeliveredFile = {
-  path: string
-  source: DeliverySource
-  line?: number
-  purpose?: string
-  basename: string
-}
+type DeliverySource = DeliveredFile['source']
 
 function basenameOf(path: string): string {
   const n = path.replaceAll('\\', '/')
