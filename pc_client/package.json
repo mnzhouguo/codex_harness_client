@@ -18,7 +18,7 @@
     "build": "electron-vite build",
     "test": "vitest run",
     "test:live": "playwright test",
-    "dist": "npm run build && node scripts/pack-engine.mjs && electron-builder --win"
+    "dist": "npm run build && node --experimental-strip-types scripts/pack-engine.mjs && electron-builder --win"
   },
   "dependencies": {
     "@codemirror/language-data": "6.5.1",

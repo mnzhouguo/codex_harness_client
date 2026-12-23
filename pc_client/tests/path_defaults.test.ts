@@ -1,14 +1,47 @@
-import { describe, expect, it } from 'vitest'
-import { detectDefaultCodexBinaryPath } from '../src/core/path_defaults'
+import { join, resolve } from 'node:path'
+import { expect, it } from 'vitest'
+import { resolveCodexPaths } from '../src/core/path_defaults'
+import { SettingsService } from '../src/main/settings/settings_service'
 
-describe('path_defaults', () => {
-  it('does not use where/which and prefers existing candidate', () => {
-    const found = detectDefaultCodexBinaryPath({
-      exists: (path) => path.includes('codex_harness') && path.endsWith('debug\\codex.exe'),
-      cwd: 'D:\\code\\codex_harness_client\\pc_client',
-      installRoot: 'C:\\app',
-    })
-    expect(found).toContain('codex.exe')
-    expect(detectDefaultCodexBinaryPath.toString()).not.toMatch(/where|which/)
+const root = resolve('workspace', 'client')
+const cwd = join(root, 'pc_client')
+const target = join(root, '..', 'codex_harness', 'codex-rs', 'target')
+const debug = join(target, 'debug', 'codex.exe')
+const release = join(target, 'release', 'codex.exe')
+
+it('uses the sibling build and repository home even when the home does not exist yet', () => {
+  const exists = (path: string) => [debug, release].includes(path)
+  expect(resolveCodexPaths({ cwd, exists })).toEqual({
+    binary: debug,
+    home: join(root, 'runtime', 'codex-home'),
   })
+  expect(resolveCodexPaths({ cwd, exists: p => p === release }).binary).toBe(release)
+  expect(resolveCodexPaths({ cwd, exists: () => false }).binary).toBe('')
+})
+
+it('packages release first and falls back to the sibling debug build', () => {
+  const options = { cwd: root, releaseFirst: true }
+  expect(resolveCodexPaths({ ...options, exists: () => true }).binary).toBe(release)
+  expect(resolveCodexPaths({ ...options, exists: p => p === debug }).binary).toBe(debug)
+})
+
+it('persists custom paths without pinning automatic defaults to one machine', () => {
+  const settings = new SettingsService()
+  const saved = JSON.parse(JSON.stringify(settings.serialize()))
+  expect(saved).not.toHaveProperty('codexBinaryPath')
+  expect(saved).not.toHaveProperty('codexHomePath')
+  const paths = { codexBinaryPath: release, codexHomePath: join(root, 'custom-home') }
+  settings.update(paths)
+  const restored = new SettingsService()
+  restored.load(settings.serialize())
+  expect(restored.runtimeSettings()).toMatchObject({ binary: release, home: paths.codexHomePath })
+})
+
+it('uses only bundled resources in the installed app regardless of cwd', () => {
+  const resourcesPath = resolve('installed', 'resources')
+  expect(resolveCodexPaths({ cwd, resourcesPath, exists: () => true })).toEqual({
+    binary: join(resourcesPath, 'engine', 'codex.exe'),
+    home: join(resourcesPath, 'runtime', 'codex-home'),
+  })
+  expect(resolveCodexPaths({ cwd, resourcesPath, exists: p => p === debug }).binary).toBe('')
 })

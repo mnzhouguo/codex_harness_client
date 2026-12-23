@@ -1,5 +1,5 @@
 import { findProvider, mergeProviders } from '../../core/llm_providers'
-import { detectDefaultCodexBinaryPath, resolveDefaultCodexHomePath } from '../../core/path_defaults'
+import { resolveCodexPaths } from '../../core/path_defaults'
 import type { LlmProvider } from '../../shared/models/llm_provider'
 
 export class SettingsService {
@@ -7,13 +7,18 @@ export class SettingsService {
   activeProviderId = 'talkweb'
   selectedModel = 'gpt-6.3-astra'
   modelCatalog: string[] = []
-  codexBinaryPath = detectDefaultCodexBinaryPath() ?? ''
-  codexHomePath = resolveDefaultCodexHomePath()
+  private readonly defaults = this.detectCodexPaths()
+  codexBinaryPath = this.defaults.binary
+  codexHomePath = this.defaults.home
   autoStartRuntime = true
   documentWidth: number | null = null
   cloudBaseUrl = 'http://127.0.0.1:3780'
   cloudWorkspaceId = 1
   doubaoAsrApiKey = ''
+
+  detectCodexPaths() {
+    return resolveCodexPaths({ resourcesPath: process.defaultApp ? undefined : process.resourcesPath })
+  }
 
   load(data: Record<string, unknown>) {
     this.llmProviders = mergeProviders((data.llmProviders as LlmProvider[]) ?? [])
@@ -46,8 +51,8 @@ export class SettingsService {
       cloudBaseUrl: this.cloudBaseUrl,
       cloudWorkspaceId: this.cloudWorkspaceId,
       doubaoAsrApiKey: this.doubaoAsrApiKey,
-      codexBinaryPath: this.codexBinaryPath,
-      codexHomePath: this.codexHomePath,
+      codexBinaryPath: this.codexBinaryPath === this.defaults.binary ? undefined : this.codexBinaryPath,
+      codexHomePath: this.codexHomePath === this.defaults.home ? undefined : this.codexHomePath,
       autoStartRuntime: this.autoStartRuntime,
       documentWidth: this.documentWidth,
     }
@@ -55,8 +60,8 @@ export class SettingsService {
 
   runtimeSettings() {
     return {
-      binary: this.codexBinaryPath.trim() || detectDefaultCodexBinaryPath() || '',
-      home: this.codexHomePath.trim() || resolveDefaultCodexHomePath(),
+      binary: this.codexBinaryPath.trim() || this.detectCodexPaths().binary,
+      home: this.codexHomePath.trim() || this.defaults.home,
       providers: this.llmProviders,
     }
   }

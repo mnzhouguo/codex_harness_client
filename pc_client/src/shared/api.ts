@@ -43,6 +43,7 @@ export function createApi(invoke: Invoke, onState: Subscribe) {
     brainstormPick: (id: string, index: number, selected: boolean) =>
       invoke<void>(IpcChannels.brainstormPick, id, index, selected),
     selectModel: (id: string, model: string) => invoke<AppSnapshot>(IpcChannels.modelSelect, id, model),
+    detectCodexBinary: () => invoke<string>(IpcChannels.runtimeDetect),
     stopRuntime: () => invoke<AppSnapshot>(IpcChannels.runtimeStop),
   }
 }

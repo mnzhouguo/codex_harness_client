@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
+import { join, relative, resolve } from 'node:path'
 import type { LlmProvider } from '../shared/models/llm_provider'
 import { supportsCodex } from '../shared/models/llm_provider'
 
@@ -94,8 +95,13 @@ export function syncCodexHomeConfig(opts: {
 }): void {
   const home = opts.homePath.trim()
   if (!home) return
+  const personal = join(os.homedir(), '.codex')
+  const canonical = (path: string) => existsSync(path) ? realpathSync(path) : resolve(path)
+  if (relative(canonical(home), canonical(personal)) === '') {
+    throw new Error('CODEX_HOME 不能使用个人 .codex 目录')
+  }
   const file = join(home, 'config.toml')
-  mkdirSync(dirname(file), { recursive: true })
+  mkdirSync(home, { recursive: true })
   const projects: string[] = []
   if (existsSync(file)) {
     const lines = readFileSync(file, 'utf8').split(/\r?\n/)
@@ -117,10 +123,6 @@ export function syncCodexHomeConfig(opts: {
       }
     }
     if (collecting && buf.length) projects.push(buf.join('\n'))
-  }
-  if (projects.length === 0) {
-    projects.push("[projects.'d:\\\\code\\\\codex_harness']\ntrust_level = \"trusted\"")
-    projects.push("[projects.'d:\\\\code\\\\codex_harness_client']\ntrust_level = \"trusted\"")
   }
   const responses = opts.providers.filter(supportsCodex)
   const active = opts.codexProvider ?? responses[0] ?? null

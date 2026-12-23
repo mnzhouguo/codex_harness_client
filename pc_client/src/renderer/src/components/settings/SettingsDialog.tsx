@@ -77,11 +77,18 @@ function SettingsContent({ initialTab }: { initialTab: Page['id'] }) {
     }
   }
 
-  async function apply(action: 'save' | 'reload' | 'stop') {
+  async function apply(action: 'save' | 'reload' | 'stop' | 'detect') {
     if (tab === 'models' || tab === 'knowledge') return
     setBusy(true)
     setNotice(undefined)
     try {
+      if (action === 'detect') {
+        const binary = await window.api.detectCodexBinary()
+        if (!binary) throw new Error('未找到自编译的 Codex，请先构建或手动选择')
+        setCodexBinary(binary)
+        setNotice({ tab, text: '已找到构建产物' })
+        return
+      }
       const data = tab === 'runtime' ? { ...patch.runtime, reloadRuntime: action === 'reload' } : patch[tab]
       const snapshot = await (action === 'stop' ? window.api.stopRuntime() : window.api.saveSettings(data))
       if (tab === 'runtime') useAppStore.setState({ runtimeStatus: snapshot.runtimeStatus })
@@ -183,7 +190,7 @@ function SettingsContent({ initialTab }: { initialTab: Page['id'] }) {
                 </header>
                 <PathField label="工作目录 (cwd)" value={cwd} onChange={setCwd} />
                 <PathField label="Codex CLI · codex_harness 构建产物 (codex.exe)" file value={codexBinary} onChange={setCodexBinary}>
-                  <button type="button" className="outline-btn" onClick={() => setCodexBinary('D:\\code\\codex_harness\\codex-rs\\target\\debug\\codex.exe')}>
+                  <button type="button" className="outline-btn" disabled={busy} onClick={() => apply('detect')}>
                     探测构建产物
                   </button>
                 </PathField>

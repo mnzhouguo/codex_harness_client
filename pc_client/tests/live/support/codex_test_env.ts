@@ -1,8 +1,7 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { mkdtempSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { detectDefaultCodexBinaryPath, resolveDefaultCodexHomePath } from '../../../src/core/path_defaults'
+import { resolveCodexPaths } from '../../../src/core/path_defaults'
 import { appRootDir } from '../../../src/core/local_store'
 
 export type LiveEnv = {
@@ -12,12 +11,11 @@ export type LiveEnv = {
 }
 
 export function loadLiveEnv(): LiveEnv {
-  const binary = detectDefaultCodexBinaryPath()
-  if (!binary || !existsSync(binary)) {
+  const { binary, home } = resolveCodexPaths()
+  if (!binary) {
     throw new Error('缺少自编译 codex.exe，直播任务失败')
   }
-  const home = resolveDefaultCodexHomePath()
-  if (!home || !existsSync(home)) {
+  if (!existsSync(home)) {
     throw new Error('缺少本仓 CODEX_HOME，直播任务失败')
   }
   const stateFile = join(appRootDir(), 'mvp_chat_state_v2.json')

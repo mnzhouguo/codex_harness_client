@@ -40,7 +40,7 @@ const empty: AppSnapshot = {
   runningId: null,
   pendingPrompt: null,
   deliveredFiles: [],
-  cloudBaseUrl: 'http://127.0.0.1:3780',
+  cloudBaseUrl: '',
   cloudWorkspaceId: 1,
   brainstorms: [],
   doubaoAsrApiKey: '',

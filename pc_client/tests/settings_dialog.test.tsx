@@ -7,7 +7,7 @@ import { useAppStore } from '../src/renderer/src/stores/app_store'
 
 function open() {
   const saveSettings = vi.fn().mockResolvedValue({ doubaoAsrApiKey: '••••••••' })
-  vi.stubGlobal('api', { saveSettings, workList: vi.fn().mockResolvedValue({}) })
+  vi.stubGlobal('api', { saveSettings, detectCodexBinary: vi.fn(), workList: vi.fn().mockResolvedValue({}) })
   useAppStore.setState({
     settingsOpen: true,
     activeProviderId: 'talkweb',
@@ -25,6 +25,19 @@ afterEach(() => {
 })
 
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+
+it('detects the host build without saving or clearing a draft on failure', async () => {
+  const save = open()
+  const path = 'E:/workspace/codex_harness/codex-rs/target/release/codex.exe'
+  vi.mocked(window.api.detectCodexBinary).mockResolvedValueOnce(path).mockResolvedValueOnce('')
+  click('工程与运行时')
+  click('探测构建产物')
+  await screen.findByDisplayValue(path)
+  click('探测构建产物')
+  await screen.findByText(/未找到自编译/)
+  expect(screen.getByDisplayValue(path)).toBeTruthy()
+  expect(save).not.toHaveBeenCalled()
+})
 
 it('finds fields across groups, saves only the visible page and preserves other drafts', async () => {
   const save = open()

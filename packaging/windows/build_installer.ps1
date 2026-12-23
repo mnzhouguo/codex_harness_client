@@ -9,25 +9,6 @@ $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..\..')
 $pc = Join-Path $root 'pc_client'
 $distDir = Join-Path $root 'dist\windows'
-$codexHarness = Join-Path $root '..\codex_harness\codex-rs'
-if (-not (Test-Path $codexHarness)) {
-  $codexHarness = 'D:\code\codex_harness\codex-rs'
-}
-
-function Resolve-CodexExe {
-  $release = Join-Path $codexHarness 'target\release\codex.exe'
-  $debug = Join-Path $codexHarness 'target\debug\codex.exe'
-  if (Test-Path $release) { return (Resolve-Path $release).Path }
-  if (Test-Path $debug) { return (Resolve-Path $debug).Path }
-  return $null
-}
-
-Write-Host "==> 仓库根: $root"
-$codexSrc = Resolve-CodexExe
-if (-not $codexSrc) {
-  throw "找不到自编译 codex.exe（请先在 $codexHarness 执行 cargo build）"
-}
-Write-Host "==> 使用 Codex: $codexSrc"
 
 Push-Location $pc
 try {

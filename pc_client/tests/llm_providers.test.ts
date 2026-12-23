@@ -1,7 +1,8 @@
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import os from 'node:os'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   builtinDeepseek,
   builtinTalkweb,
@@ -33,8 +34,21 @@ describe('llm_providers', () => {
     expect(merged.map((p) => p.id)).toEqual(['talkweb', 'deepseek'])
   })
 
-  it('syncs live standalone web search into Codex home', () => {
+  it('rejects personal Codex home before writing config', () => {
+    const user = mkdtempSync(join(tmpdir(), 'pc_user_'))
+    const home = vi.spyOn(os, 'homedir').mockReturnValue(user)
+    try {
+      const homePath = join(user, '.codex')
+      expect(() => syncCodexHomeConfig({ homePath, providers: [], codexProvider: null })).toThrow('个人 .codex')
+    } finally {
+      home.mockRestore()
+      rmSync(user, { recursive: true })
+    }
+  })
+
+  it('syncs live standalone web search into Codex home', ({ onTestFinished }) => {
     const home = mkdtempSync(join(tmpdir(), 'pc_codex_home_'))
+    onTestFinished(() => rmSync(home, { recursive: true }))
     const deepseek = builtinDeepseek('k')
     syncCodexHomeConfig({
       homePath: home,
@@ -46,5 +60,6 @@ describe('llm_providers', () => {
     expect(toml).toContain('standalone_web_search = true')
     expect(toml).toContain('supports_standalone_web_search = true')
     expect(toml).not.toContain('api_key')
+    expect(toml).not.toContain('[projects.')
   })
 })

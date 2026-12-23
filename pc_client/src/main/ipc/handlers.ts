@@ -78,6 +78,7 @@ export function registerHandlers(store: AppStore, handle: (channel: IpcChannel, 
     return workspace.saveFile(chat, path, contents)
   })
   handle(IpcChannels.settingsGet, () => store.snapshot())
+  handle(IpcChannels.runtimeDetect, () => settings.detectCodexPaths().binary)
   handle(IpcChannels.runtimeStop, async () => {
     await store.stopRuntime()
     return store.snapshot()
