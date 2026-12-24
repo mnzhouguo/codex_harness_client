@@ -1,0 +1,10 @@
+﻿    - assets/md_wysiwyg/
+    - assets/md_wysiwyg/dist/
+    - assets/md_wysiwyg/dist/css/
+    - assets/md_wysiwyg/dist/css/content-theme/
+    - assets/md_wysiwyg/dist/images/
+    - assets/md_wysiwyg/dist/images/emoji/
+    - assets/md_wysiwyg/dist/js/
+    - assets/md_wysiwyg/dist/js/i18n/
+    - assets/md_wysiwyg/dist/js/icons/
+    - assets/md_wysiwyg/dist/js/lute/
