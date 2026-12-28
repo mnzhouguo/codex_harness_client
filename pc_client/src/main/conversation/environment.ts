@@ -74,6 +74,7 @@ export function resolveProject(work: WorkSnapshot, owner: string, projectId: str
   if (project.phase === 'archived') throw Error('项目已归档')
   const task = taskId ? project.tasks?.find((t) => t.id === taskId) : undefined
   if (taskId && task?.assignee !== owner) throw new Error('任务不存在或已转派给其他成员')
+  if (task?.status === 'cancelled') throw Error('任务已取消，请恢复任务后再发起对话')
   const context: ProjectContext = {
     projectId,
     projectTitle: project.title,
@@ -87,6 +88,10 @@ export function resolveProject(work: WorkSnapshot, owner: string, projectId: str
     project: project.title,
     goal: project.goal,
     task: task?.title,
+    plan: task?.plan ? project.plans?.find(p => p.id === task.plan)?.title : undefined,
+    description: task?.description,
+    due: task?.due,
+    priority: task?.priority,
     criteria: task?.criteria ?? project.criteria,
   })
   return { context, description }

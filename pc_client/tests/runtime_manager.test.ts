@@ -147,9 +147,11 @@ it('limits project context to the current member and assigned task', () => {
         skills: ['s'],
         connectors: ['c'],
         tasks: [
-          { id: 't', title: '我的任务', status: 'todo', assignee: 'me' },
+          { id: 't', title: '我的任务', status: 'todo', assignee: 'me', plan: 'plan', criteria: '字段完整' },
+          { id: 'c', title: '已撤销', status: 'cancelled', assignee: 'me' },
           { id: 'other', title: '其他任务', status: 'todo', assignee: 'someone' },
         ],
+        plans: [{ id: 'plan', title: '交付计划', stage: 'doing' as const }],
       },
     ],
   }
@@ -159,6 +161,8 @@ it('limits project context to the current member and assigned task', () => {
     skillIds: ['s'],
     connectorIds: ['c'],
   })
+  expect(JSON.parse(resolveProject(work, 'me', 'p', 't').description)).toMatchObject({ plan: '交付计划', criteria: '字段完整' })
+  expect(() => resolveProject(work, 'me', 'p', 'c')).toThrow('任务已取消')
   expect(() => resolveProject(work, 'me', 'p', 'other')).toThrow()
   expect(() => resolveProject(work, 'wrong', 'p')).toThrow()
   expect(() => resolveProject({ ...work, projects: [] }, 'me', 'p')).toThrow()

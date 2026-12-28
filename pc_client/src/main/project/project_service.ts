@@ -9,6 +9,7 @@ import type { Project, WorkSnapshot } from '../../shared/models/project'
 import type { SessionService } from '../account/session_service'
 import type { SettingsService } from '../settings/settings_service'
 import { ProjectAssetsStore } from './project_assets'
+import { saveProjectTask } from './project_task'
 import type { TeamClient, WorkData } from './team_client'
 
 function planCommand(work: WorkSnapshot, body: WorkData) {
@@ -207,11 +208,12 @@ export class ProjectService {
 
   async request(body: WorkData) {
     if (!this.team) throw Error('请先登录员工账号')
-    if (body.op === 'save_plan' || body.op === 'delete_plan') {
+    if (body.op === 'save_task' || body.op === 'save_plan' || body.op === 'delete_plan') {
       const client = this.team
-      const command = planCommand(this.work, body)
+      const command = body.op === 'save_task' ? null : planCommand(this.work, body)
       try {
-        return await client.request(command)
+        return command ? await client.request(command)
+          : await saveProjectTask(client, this.work, body, () => client === this.team)
       } finally {
         // 写入成功或版本冲突后均回读云端，保留服务端分配的 ID 和版本。
         if (client === this.team) await this.refresh()

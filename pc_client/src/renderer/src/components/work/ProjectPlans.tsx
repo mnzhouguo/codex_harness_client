@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { CalendarDays, CircleCheck, CircleDashed, CircleDot, CirclePause, Clock3, Plus, Trash2, UserRound } from 'lucide-react'
+import { CalendarDays, ChevronRight, ListChecks, CircleCheck, CircleDashed, CircleDot, CirclePause, Clock3, Plus, Trash2, UserRound } from 'lucide-react'
 import { planStages, type Plan, type PlanStage, type Project } from '@shared/models/project'
 import { useAppStore } from '../../stores/app_store'
 import { AppDialog, ask } from '../AppDialog'
@@ -21,10 +21,11 @@ type Props = {
   board: ReturnType<typeof groupPlans>
   person: (id: string) => string
   manage: boolean
+  onTasks: (id: string) => void
 }
 type Editor = { stage: PlanStage; plan?: Plan }
 
-export function ProjectPlans({ project, board, person, manage }: Props) {
+export function ProjectPlans({ project, board, person, manage, onTasks }: Props) {
   const { people, error: offline } = useAppStore(s => s.work)
   const [editor, edit] = useState<Editor>()
   const [dirty, mark] = useState(false)
@@ -137,23 +138,30 @@ export function ProjectPlans({ project, board, person, manage }: Props) {
               const late = item.due && status !== 'done' && item.due < today
               const movable = writable && !busy && !tasksOnly && item.rev != null
               return (
-                <button className="plan-card" key={item.id} disabled={busy || tasksOnly} draggable={movable}
-                  onClick={() => status !== 'paused' && open({ plan: item, stage: status })}
-                  onDragStart={e => {
-                    e.dataTransfer.effectAllowed = 'move'
-                    setDrag(item)
-                  }}
-                  onDragEnd={endDrag}
-                >
-                  <strong>{item.title}</strong>
-                  {item.description && <span className="plan-description">{item.description}</span>}
-                  <small>
-                    <span><UserRound size={13} />{item.assignee ? person(item.assignee) : '未指派'}</span>
-                    {item.due && <time dateTime={item.due} data-late={!!late}>
-                      <CalendarDays size={13} />{late && '逾期 '}{item.due}
-                    </time>}
-                  </small>
-                </button>
+                <div className="plan-item" key={item.id}>
+                  <button className="plan-card" disabled={busy || tasksOnly} draggable={movable}
+                    onClick={() => status !== 'paused' && open({ plan: item, stage: status })}
+                    onDragStart={e => {
+                      e.dataTransfer.effectAllowed = 'move'
+                      setDrag(item)
+                    }}
+                    onDragEnd={endDrag}
+                  >
+                    <strong>{item.title}</strong>
+                    {item.description && <span className="plan-description">{item.description}</span>}
+                    <small>
+                      <span><UserRound size={13} />{item.assignee ? person(item.assignee) : '未指派'}</span>
+                      {item.due && <time dateTime={item.due} data-late={!!late}>
+                        <CalendarDays size={13} />{late && '逾期 '}{item.due}
+                      </time>}
+                    </small>
+                  </button>
+                  {!tasksOnly && <button className="plan-tasks" aria-label={'查看「' + item.title + '」的任务'}
+                    disabled={busy} onClick={() => onTasks(item.id)}>
+                    <ListChecks size={14} />关联任务 {project.tasks?.filter(t => t.plan === item.id).length ?? 0}
+                    <ChevronRight size={14} />
+                  </button>}
+                </div>
               )
             })}
           </section>

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { launchLiveApp, sendTask, waitTurnDone } from './support/launch'
@@ -24,6 +25,39 @@ test('首次发起项目对话可直接发送，产物保存在项目独立目�
     await waitTurnDone(page)
     expect(readFileSync(file, 'utf8').trim()).toBe('PROJECT_OK')
     expect(existsSync(join(live.cwd, 'project.txt'))).toBe(false)
+  } finally {
+    await live.close()
+  }
+})
+
+test('手工建立计划和任务，真实模型从任务对话获取关联计划与验收标准', async () => {
+  const live = await launchLiveApp({ space: 76 })
+  const { page, team } = live
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const plan = 'PLAN-' + randomUUID().slice(0, 8)
+  const criteria = 'CHECK-' + randomUUID().slice(0, 8)
+  try {
+    await page.getByRole('link', { name: '项目', exact: true }).click()
+    await button('新建项目').click()
+    await page.getByLabel('项目名称').fill('交付平台')
+    await page.getByLabel('项目目标').fill('验收新接口')
+    await button('创建项目').click()
+    await button('计划').click()
+    await button('新建计划').click()
+    await page.getByLabel('计划名称').fill(plan)
+    await button('创建计划').click()
+    await button('查看「' + plan + '」的任务').click()
+    await button('新建任务').click()
+    await page.getByLabel('任务名称').fill('复核交付')
+    await page.getByLabel('负责人').selectOption({ label: '林晨' })
+    await page.getByLabel('验收标准').fill(criteria)
+    await button('创建任务').click()
+    await button('复核交付').click()
+    await button('发起任务对话').click()
+    expect(team.calls).toEqual(['preview_action', 'execute_action'])
+    await sendTask(page, '请根据当前任务上下文，逐字告诉我关联计划的名称和验收标准。')
+    await waitTurnDone(page)
+    for (const code of [plan, criteria]) await expect(page.getByText(code, { exact: false }).last()).toBeVisible()
   } finally {
     await live.close()
   }

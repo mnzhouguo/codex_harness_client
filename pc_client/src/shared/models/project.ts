@@ -1,10 +1,35 @@
 import type { Asset } from './project_asset'
 
+export const taskPriority = { low: '低', normal: '普通', high: '高', urgent: '紧急' }
+export const taskStatus = { todo: '待处理', doing: '执行中', review: '待验收', done: '已完成', cancelled: '已取消' }
+export type TaskStatus = keyof typeof taskStatus
+const transitions: Record<TaskStatus, TaskStatus[]> = {
+  todo: ['doing', 'cancelled'],
+  doing: ['review', 'todo', 'cancelled'],
+  review: ['done', 'doing', 'cancelled'],
+  done: ['doing'],
+  cancelled: ['todo'],
+}
+
+export function taskStatuses(task?: Task): TaskStatus[] {
+  if (!task) return ['todo']
+  if (!Number.isSafeInteger(task.rev) || !Object.hasOwn(transitions, task.status)) return []
+  const status = task.status as TaskStatus
+  return [status, ...transitions[status]]
+}
+
 export type Task = {
   id: string
+  rev?: number
+  plan?: string
   title: string
-  assignee: string
+  assignee: string | null
   status: string
+  description?: string
+  days?: number
+  due?: string | null
+  priority?: keyof typeof taskPriority
+  dependencies?: string[]
   criteria?: string
   skills?: string[]
   connectors?: string[]
@@ -45,8 +70,19 @@ export type Project = {
     actor: string
     rev: number
     created: number
-    detail?: { report?: string; reason?: string }
+    detail?: {
+      phase?: string
+      member?: string
+      members?: string[]
+      enabled?: boolean
+      kind?: string
+      id?: string
+      report?: string
+      reason?: string
+      results?: string[]
+    }
   }[]
+  files?: { id: string; filename: string }[]
   created?: number
   updatedAt?: number
   assets?: Asset[]
@@ -64,6 +100,7 @@ export function canManageProject(project: Project, me?: string) {
 export type Plan = {
   id: string
   rev?: number
+  updated?: number
   title: string
   stage: PlanStage | 'paused'
   assignee?: string | null

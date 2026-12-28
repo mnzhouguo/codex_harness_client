@@ -117,8 +117,71 @@ it('keeps project access and plan progress consistent from directory to board', 
   expect(screen.getByRole('complementary')).toBeTruthy()
 })
 
+it('summarizes project events by day and operator and filters progress independently of team changes', () => {
+  const created = new Date(2026, 11, 25, 9).getTime()
+  const base = { created, actor: 'a' }
+  open('/projects/pc', [{ ...project, plans: [{ ...project.plans![0], updated: created + 1000, rev: 1 }],
+    events: [
+      { ...base, rev: 1, op: 'member_add', detail: { member: 'b' } },
+      { ...base, rev: 2, op: 'member_add', detail: { member: 'c' } },
+      { ...base, rev: 3, op: 'settings' },
+      { ...base, rev: 4, op: 'capabilities', detail: { enabled: true } },
+      { ...base, rev: 5, op: 'capabilities', detail: { enabled: true } },
+      { ...base, rev: 6, op: 'renew' },
+      { ...base, rev: 7, op: 'unknown' },
+    ],
+  }])
+  const { work } = useAppStore.getState()
+  act(() => useAppStore.setState({ work: { ...work, people: [
+    { id: 'a', name: '林晨' }, { id: 'b', name: '张明远' }, { id: 'c', name: '周然' },
+  ] } }))
+  expect(screen.getAllByText('添加了成员')).toHaveLength(1)
+  expect(screen.getByText('周然、张明远')).toBeTruthy()
+  expect(screen.getByText('2 次')).toBeTruthy()
+  expect(screen.queryByText('更新项目')).toBeNull()
+  expect(screen.queryByText('更新项目设置')).toBeNull()
+  expect(document.querySelector('.activity-row')?.textContent).toContain('导出周报')
+  fireEvent.click(screen.getByText('团队变更'))
+  expect(screen.queryByText('更新计划')).toBeNull()
+  fireEvent.click(screen.getByText('项目进展'))
+  expect(screen.queryByText('添加了成员')).toBeNull()
+  expect(screen.getByText('更新计划')).toBeTruthy()
+})
+
+it('shows verifiable delivery details and keeps long reports expandable', () => {
+  const base = { actor: 'b', created: Date.now() }
+  open('/projects/pc', [{ ...project, files: [{ id: 'f', filename: '部署说明.pdf' }], events: [
+    { ...base, rev: 0, op: 'upload', detail: { id: 'f', kind: 'build' } },
+    { ...base, rev: 1, op: 'verify', detail: { results: ['pass', 'fail', 'missing'], report: '回归检查'.repeat(40) } },
+    { ...base, rev: 2, op: 'return', detail: { reason: '缺少离线验证' } },
+  ] }])
+  expect(screen.getByText('部署说明.pdf')).toBeTruthy()
+  expect(screen.getByText('缺少离线验证')).toBeTruthy()
+  expect(screen.getByText(/通过 1 项 · 未通过 1 项 · 待补充 1 项/)).toBeTruthy()
+  fireEvent.click(screen.getByText('展开全文'))
+  expect(screen.getByText('收起').getAttribute('aria-expanded')).toBe('true')
+})
+
+it('links near-term work to the exact task, then clears the selection for overall task progress', () => {
+  const task = { ...project.tasks![0], status: 'todo', due: '2027-01-08', plan: '1', rev: 0 }
+  const tasks = [task, { ...task, id: 'x', title: '已撤销', status: 'cancelled' },
+    { ...task, id: 'y', title: '已发布', status: 'done' }]
+  open('/projects/pc', [{ ...project, tasks }])
+  expect(screen.getByRole('button', { name: '查看任务' }).textContent).toContain('已完成 1 / 2')
+  expect(screen.queryByText('已撤销')).toBeNull()
+  expect(screen.queryByText('已发布')).toBeNull()
+  fireEvent.click(screen.getByTitle('生成周报'))
+  expect(screen.getByText('生成周报').closest('tr')?.getAttribute('aria-current')).toBe('true')
+  fireEvent.click(screen.getByText('动态'))
+  fireEvent.click(screen.getByRole('button', { name: '查看任务' }))
+  expect(screen.getByRole('table', { name: '任务列表' })).toBeTruthy()
+  expect(document.querySelector('tr[aria-current]')).toBeNull()
+})
+
 it('shows only the project grants even when the employee has other catalog entries', () => {
   open('/projects/pc', [{ ...project, skills: ['s'], connectors: ['c'], experts: [{ id: 'e' }] }])
+  expect(screen.queryByRole('complementary')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '项目配置' }))
   const { work } = useAppStore.getState()
   act(() => useAppStore.setState({ work: {
     ...work, agents: [{ id: 'e', role: '项目管理专家' }],
@@ -135,13 +198,16 @@ it('shows only the project grants even when the employee has other catalog entri
 it('uses stage tasks for progress when the project has no separate plans', () => {
   open('/projects/pc', [{ ...project, canManage: true, plans: [] }])
   expect(screen.getByText('已完成 0 / 2')).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: '查看计划' }))
+  expect(screen.queryByText('计划进度')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '计划' }))
   expect(screen.getByRole('region', { name: '计划' }).textContent).toContain('生成周报')
   expect(screen.getByRole('button', { name: /生成周报/ }).hasAttribute('disabled')).toBe(true)
   expect(screen.getByRole('button', { name: '新建计划' })).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: /^任务/ }))
   expect(screen.getByRole('heading', { name: '项目任务' })).toBeTruthy()
-  expect(screen.getByText('周报可导出')).toBeTruthy()
+  expect(screen.queryByText('周报可导出')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '项目配置' }))
+  expect(screen.getByRole('complementary').textContent).toContain('周报可导出')
 })
 
 it('creates in the selected lane and preserves the form if the server rejects the change', async () => {
@@ -166,7 +232,7 @@ it('keeps unsaved text when the version changes and stops further updates', () =
   const plan = { ...project.plans![0], rev: 0 }
   const editable = { ...project, canManage: true, plans: [plan] }
   open('/projects/pc', [editable])
-  fireEvent.click(screen.getByText('查看计划'))
+  fireEvent.click(screen.getByRole('button', { name: '查看计划' }))
   fireEvent.click(screen.getByText(plan.title))
   fireEvent.change(screen.getByLabelText('计划名称'), { target: { value: '本地编辑' } })
   const { work } = useAppStore.getState()
@@ -180,7 +246,7 @@ it('keeps unsaved text when the version changes and stops further updates', () =
 
 it('requires explicit confirmation to delete a cloud plan', async () => {
   open('/projects/pc', [{ ...project, canManage: true, plans: [{ ...project.plans![0], rev: 0 }] }])
-  fireEvent.click(screen.getByText('查看计划'))
+  fireEvent.click(screen.getByRole('button', { name: '查看计划' }))
   fireEvent.click(screen.getByText('导出周报'))
   fireEvent.click(screen.getByText('删除计划'))
   expect(window.api.workRequest).not.toHaveBeenCalled()
@@ -191,11 +257,130 @@ it('requires explicit confirmation to delete a cloud plan', async () => {
 
 it.each([{ canManage: false }, { canManage: true, phase: 'archived' }])('provides read-only plan details for %o', patch => {
   open('/projects/pc', [{ ...project, ...patch, plans: [{ ...project.plans![0], rev: 1 }] }])
-  fireEvent.click(screen.getByText('查看计划'))
+  fireEvent.click(screen.getByRole('button', { name: '查看计划' }))
   expect(screen.queryByText('新建计划')).toBeNull()
   fireEvent.click(screen.getByText('导出周报'))
   expect(screen.getByRole('dialog', { name: '计划详情' })).toBeTruthy()
   expect(screen.queryByText('删除计划')).toBeNull()
+  expect(screen.queryByText('保存更改')).toBeNull()
+})
+
+const cloudTask = { ...project.tasks![0], status: 'todo', plan: '1', rev: 0, criteria: '文件可下载' }
+
+it('keeps chats and project acceptance criteria out of the table and opens the selected task by row', () => {
+  open('/projects/pc?task=mine', [{ ...project, canManage: true, tasks: [cloudTask] }])
+  const state = useAppStore.getState()
+  act(() => useAppStore.setState({ conversations: [
+    { id: 'chat', title: '之前的项目对话', environment: { project: { projectId: 'pc' } } },
+  ] as typeof state.conversations }))
+  expect(screen.queryByText('之前的项目对话')).toBeNull()
+  expect(screen.queryByText('周报可导出')).toBeNull()
+  expect(screen.queryByRole('button', { name: /发起.*对话/ })).toBeNull()
+  fireEvent.click(screen.getByText('项目配置'))
+  expect(screen.getByRole('complementary').textContent).toContain('周报可导出')
+  fireEvent.click(screen.getByRole('row', { name: /生成周报/ }))
+  expect(screen.getByRole('dialog', { name: '编辑任务' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: '发起任务对话' })).toBeTruthy()
+  act(() => useAppStore.setState({ conversations: state.conversations }))
+})
+
+it('filters overdue work, combines owner, plan, status and search, and restores the list', () => {
+  const tasks = [
+    { ...cloudTask, due: '2001-12-31' },
+    { ...cloudTask, id: 'done', title: '已签字', due: '2001-01-01', status: 'done' },
+    { ...cloudTask, id: 'cancel', title: '取消发布', due: '2001-01-02', status: 'cancelled' },
+    { ...cloudTask, id: 'other', title: '样式核对', assignee: 'b', plan: '2' },
+  ]
+  open('/projects/pc?task=mine', [{ ...project, tasks }])
+  const rows = () => screen.getAllByRole('row').slice(1).map(row => within(row).getByRole('button').textContent)
+  fireEvent.click(screen.getByRole('button', { name: '已逾期 1' }))
+  expect(rows()).toEqual(['生成周报'])
+  fireEvent.click(screen.getByRole('button', { name: '我负责的 3' }))
+  fireEvent.change(screen.getByLabelText('按计划筛选'), { target: { value: '1' } })
+  fireEvent.change(screen.getByLabelText('按状态筛选'), { target: { value: '已完成' } })
+  expect(rows()).toEqual(['已签字'])
+  fireEvent.change(screen.getByLabelText('搜索项目任务'), { target: { value: '周报以外' } })
+  fireEvent.click(screen.getByText('清除筛选'))
+  expect(rows()).toEqual(tasks.map(t => t.title))
+  fireEvent.click(screen.getByText('截止日期'))
+  expect(rows()).toEqual(['已签字', '取消发布', '生成周报', '样式核对'])
+  fireEvent.click(screen.getByText('截止日期'))
+  expect(rows()).toEqual(['生成周报', '取消发布', '已签字', '样式核对'])
+})
+
+it('guides managers to create a plan before adding tasks and keeps workflow steps read only', () => {
+  open('/projects/pc?task=mine', [{ ...project, canManage: true, plans: [] }])
+  expect(screen.queryByText('新建任务')).toBeNull()
+  expect(screen.queryByText('编辑任务')).toBeNull()
+  fireEvent.click(screen.getByText('前往计划'))
+  expect(screen.getByText('新建计划')).toBeTruthy()
+})
+
+it('filters tasks from a plan and preselects that plan when creating a dependent task', async () => {
+  open('/projects/pc', [{ ...project, canManage: true, tasks: [cloudTask] }])
+  fireEvent.click(screen.getByRole('button', { name: '查看计划' }))
+  const link = screen.getByRole('button', { name: '查看「汇总任务」的任务' })
+  expect(link.textContent).toContain('关联任务 0')
+  fireEvent.click(link)
+  expect(screen.getByText('此计划还没有任务')).toBeTruthy()
+  fireEvent.click(screen.getByText('新建任务'))
+  expect((screen.getByRole('combobox', { name: '关联计划' }) as HTMLSelectElement).value).toBe('2')
+  fireEvent.change(screen.getByLabelText('任务名称'), { target: { value: '验收' } })
+  fireEvent.change(screen.getByLabelText('验收标准'), { target: { value: '签字' } })
+  fireEvent.click(screen.getByText('前置任务'))
+  fireEvent.click(screen.getByRole('checkbox'))
+  await act(async () => { fireEvent.click(screen.getByText('创建任务')) })
+  expect(window.api.workRequest).toHaveBeenCalledWith(expect.objectContaining({
+    op: 'save_task', project: 'pc', plan: '2', title: '验收', status: 'todo', criteria: '签字', dependencies: ['mine'],
+  }))
+})
+
+it('reads the saved task once when the state event has not arrived', async () => {
+  const managed = { ...project, canManage: true, tasks: [cloudTask] }
+  open('/projects/pc?task=mine', [managed])
+  const state = useAppStore.getState()
+  const updated = { ...managed, tasks: [{ ...cloudTask, rev: 1, title: '发布周报' }] }
+  vi.mocked(window.api.workRequest).mockResolvedValueOnce({ id: 'mine' })
+  window.api.getState = vi.fn().mockResolvedValue({ ...state, work: { ...state.work, projects: [updated] } })
+  fireEvent.click(screen.getByText('生成周报'))
+  fireEvent.change(screen.getByLabelText('任务名称'), { target: { value: '发布周报' } })
+  fireEvent.click(screen.getByText('保存更改'))
+  expect(await screen.findByRole('button', { name: '发布周报' })).toBeTruthy()
+  expect(window.api.workRequest).toHaveBeenCalledTimes(1)
+  expect(window.api.getState).toHaveBeenCalledTimes(1)
+})
+
+it('keeps the original revision on reassignment and requires confirmation before cancelling', async () => {
+  open('/projects/pc?task=mine', [{ ...project, canManage: true, tasks: [cloudTask] }])
+  fireEvent.click(screen.getByRole('button', { name: '生成周报' }))
+  fireEvent.change(screen.getByRole('combobox', { name: '关联计划' }), { target: { value: '2' } })
+  fireEvent.change(screen.getByRole('combobox', { name: '任务状态' }), { target: { value: 'cancelled' } })
+  fireEvent.click(screen.getByText('取消任务'))
+  expect(window.api.workRequest).not.toHaveBeenCalled()
+  await act(async () => { fireEvent.click(screen.getByText('确认取消任务')) })
+  expect(window.api.workRequest).toHaveBeenCalledWith(expect.objectContaining({
+    op: 'save_task', project: 'pc', plan: '2', id: 'mine', rev: 0, status: 'cancelled',
+  }))
+})
+
+it('keeps rejected edits visible and blocks submission when a newer task arrives', async () => {
+  const managed = { ...project, canManage: true, tasks: [cloudTask] }
+  open('/projects/pc?task=mine', [managed])
+  fireEvent.click(screen.getByRole('button', { name: '生成周报' }))
+  fireEvent.change(screen.getByLabelText('任务名称'), { target: { value: '本地名称' } })
+  vi.mocked(window.api.workRequest).mockRejectedValueOnce(Error('任务名称重复'))
+  fireEvent.click(screen.getByText('保存更改'))
+  expect(await screen.findByText('任务名称重复')).toBeTruthy()
+  act(() => useAppStore.setState({ work: { me: 'a', projects: [{ ...managed, tasks: [{ ...cloudTask, rev: 1 }] }] } }))
+  expect(screen.getByDisplayValue('本地名称').hasAttribute('readonly')).toBe(true)
+  expect(screen.queryByText('保存更改')).toBeNull()
+})
+
+it.each([{ canManage: false }, { canManage: true, phase: 'archived' }])('makes task details read only for %o', patch => {
+  open('/projects/pc?task=mine', [{ ...project, ...patch, tasks: [cloudTask] }])
+  expect(screen.queryByText('新建任务')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '生成周报' }))
+  expect(screen.getByDisplayValue('文件可下载').hasAttribute('readonly')).toBe(true)
   expect(screen.queryByText('保存更改')).toBeNull()
 })
 
@@ -207,8 +392,12 @@ it('does not expose a project via a direct link after membership ends', () => {
 
 it('opens a linked task and only offers a task conversation for its assignee', async () => {
   open('/projects/pc?task=mine')
-  expect(screen.getByText('生成周报').closest('article')?.getAttribute('aria-current')).toBe('true')
+  expect(screen.getByText('生成周报').closest('tr')?.getAttribute('aria-current')).toBe('true')
   expect(screen.getByText('测试')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '测试' }))
+  expect(screen.queryByText('发起任务对话')).toBeNull()
+  fireEvent.click(screen.getByText('关闭'))
+  fireEvent.click(screen.getByRole('button', { name: '生成周报' }))
   fireEvent.click(screen.getByRole('button', { name: '发起任务对话' }))
   expect(window.api.createConversation).toHaveBeenCalledWith('pc', 'mine')
   expect((await screen.findByRole('alert')).textContent).toBe('离线')

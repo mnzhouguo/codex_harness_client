@@ -4,9 +4,10 @@ import { CheckCheck, ChevronRight, ListChecks, RefreshCw, Search } from 'lucide-
 import { useAppStore } from '../../stores/app_store'
 import { Phase } from './Phase'
 
-const filters = ['全部', '待处理', '执行中', '待确认', '等待前置', '已完成']
+const filters = ['全部', '待处理', '执行中', '待确认', '等待前置', '已完成', '已取消']
 const stages: Record<string, string> = {
   done: '已完成',
+  cancelled: '已取消',
   running: '执行中',
   doing: '执行中',
   review: '待确认',
@@ -37,11 +38,12 @@ export function WorkHub() {
         ...t,
         project: String(p.id),
         projectTitle: String(p.title),
+        planTitle: p.plans?.find(plan => plan.id === t.plan)?.title,
         stage: stages[t.status] ?? '待处理',
       })),
   )
   const matched = tasks.filter((t) =>
-    (t.title + ' ' + t.projectTitle).toLowerCase().includes(query.trim().toLowerCase()),
+    [t.title, t.projectTitle, t.planTitle].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
   )
   const visible = matched.filter((t) => filter === '全部' || t.stage === filter)
   const count = tasks.filter((t) => t.stage === '待处理' || t.stage === '待确认').length
@@ -77,7 +79,7 @@ export function WorkHub() {
             <input
               type="search"
               aria-label="搜索任务"
-              placeholder="搜索任务或项目"
+              placeholder="搜索任务、项目或计划"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
@@ -100,7 +102,7 @@ export function WorkHub() {
                     {t.status === 'done' ? <CheckCheck size={17} /> : <ListChecks size={17} />}
                     {t.title}
                   </strong>
-                  <span className="task-project">{t.projectTitle}</span>
+                  <span className="task-project">{t.projectTitle}{t.planTitle && ' · ' + t.planTitle}</span>
                   <Phase value={t.status} />
                   <ChevronRight size={16} />
                 </button>

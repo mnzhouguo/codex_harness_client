@@ -14,10 +14,7 @@
 .project-tabs button,
 .project-config header,
 .project-config h3,
-.plan-summary header,
-.plan-lane h2,
-.plan-legend,
-.plan-legend span {
+.plan-lane h2 {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -42,8 +39,7 @@
   line-height: 1.45;
 }
 .project-tabs button,
-.project-search button,
-.plan-summary button {
+.project-search button {
   background: none;
   border: 0;
   border-radius: 8px;
@@ -395,30 +391,8 @@
   font-size: 12px;
   border-radius: 6px;
 }
-.plan-summary {
-  padding: 21px 23px;
-  border: 1px solid #e8e8e8;
-  border-radius: 14px;
-  margin-bottom: 30px;
-}
-.plan-summary header {
-  gap: 12px;
-  font-size: 13px;
-  color: #777;
-}
-.plan-summary h2 {
-  color: var(--ink);
-}
-.plan-summary button {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  color: #666;
-}
-.plan-summary button:hover {
-  color: #000;
-}
+.project-config ol { list-style: decimal; padding-left: 18px; }
+.project-config ol li { background: none; line-height: 1.7; padding: 2px 0; }
 [data-stage='todo'] {
   --stage: #959ba6;
 }
@@ -431,38 +405,6 @@
 }
 [data-stage='done'] {
   --stage: #38a17c;
-}
-.plan-track {
-  display: flex;
-  height: 7px;
-  border-radius: 5px;
-  overflow: hidden;
-  margin: 20px 0 15px;
-}
-.plan-track i,
-.plan-legend i {
-  background: var(--stage);
-}
-.plan-track i[data-stage='todo'] {
-  background: #e3e6ec;
-}
-.plan-legend {
-  gap: clamp(16px, 5cqw, 54px);
-  font-size: 13px;
-  color: #6c6c6c;
-  flex-wrap: wrap;
-}
-.plan-legend span {
-  gap: 7px;
-}
-.plan-legend i {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-}
-.plan-legend strong {
-  color: var(--ink);
-  font-weight: 550;
 }
 .project-empty {
   display: flex;
@@ -495,33 +437,6 @@
   max-width: 420px;
   color: #777;
   overflow-wrap: anywhere;
-}
-.project-update {
-  display: flex;
-  gap: 12px;
-  border-bottom: 1px solid var(--line);
-  padding-block: 21px;
-  overflow-wrap: anywhere;
-}
-.project-update > span {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: #f1f1f1;
-  display: grid;
-  place-items: center;
-  flex: none;
-}
-.project-update time {
-  margin-left: 12px;
-  color: #777;
-  font-size: 12px;
-}
-.project-update p {
-  line-height: 1.75;
-  margin: 6px 0 0;
-  color: #464646;
-  white-space: pre-wrap;
 }
 .plan-view {
   min-height: 100%;
@@ -588,22 +503,38 @@
   margin-top: 32px;
   color: #858585;
 }
-.plan-card {
-  display: block;
-  width: 100%;
-  text-align: left;
+.plan-item {
   background: white;
   border-radius: 10px;
   border: 1px solid #e9eaed;
   box-shadow: 0 1px 2px #00000005;
-  padding: 14px;
-  overflow-wrap: anywhere;
   margin-bottom: 10px;
 }
-.plan-card:not(:disabled):hover, .plan-card:focus-visible {
+.plan-item:hover, .plan-item:focus-within {
   border-color: #c9ccd2;
   box-shadow: 0 2px 6px #0000000a;
 }
+.plan-card {
+  display: block;
+  width: 100%;
+  padding: 14px;
+  border-radius: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.plan-tasks {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 9px 14px;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 10px 10px;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+.plan-tasks svg:last-child { margin-left: auto; }
+.plan-tasks:hover { background: #f9fafb; color: var(--ink); }
 .plan-card[draggable='true']:active { cursor: grabbing; }
 .plan-card:disabled { opacity: 1; cursor: default; }
 .plan-card strong { font-weight: 550; }

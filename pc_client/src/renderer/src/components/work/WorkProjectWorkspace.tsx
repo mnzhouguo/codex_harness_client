@@ -4,15 +4,13 @@ import {
   FolderClosed,
   RefreshCw,
   Settings2,
-  ChevronRight,
   Folder,
-  ListChecks,
   MessageSquarePlus,
-  MessagesSquare,
   PanelRight,
   Plug,
   Hammer,
   AlignLeft,
+  ListChecks,
   Users,
   Bot,
   X,
@@ -20,25 +18,14 @@ import {
 import { canManageProject } from '@shared/models/project'
 import { groupPlans, ProjectPlans } from './ProjectPlans'
 import { ProjectTasks } from './ProjectTasks'
-import { Activity, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useAppStore } from '../../stores/app_store'
-import { projectDate, projectPlans } from './ProjectDetails'
+import { projectPlans } from './ProjectDetails'
+import { ProjectActivity } from './ProjectActivity'
 
 const tabs = ['动态', '计划', '任务', '资产']
 
-const events: Record<string, string> = {
-  archive: '归档项目',
-  restore: '恢复项目',
-  configure: '配置项目',
-  capabilities: '调整 AI 能力授权',
-  settings: '更新项目设置',
-  member_add: '添加成员',
-  member_remove: '移除成员',
-  create: '创建项目',
-  accept: '验收通过',
-  return: '退回整改',
-}
 export function WorkProjectWorkspace() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -47,7 +34,9 @@ export function WorkProjectWorkspace() {
   const [params] = useSearchParams()
   const taskId = params.get('task')
   const [tab, setTab] = useState(taskId ? 2 : 0)
-  const [config, setConfig] = useState<boolean | null>(null)
+  const [taskPlan, setTaskPlan] = useState('')
+  const [focusId, setFocusId] = useState(taskId)
+  const [showConfig, setConfig] = useState(false)
   const [localOpen, setLocalOpen] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => {
@@ -55,7 +44,9 @@ export function WorkProjectWorkspace() {
   }, [id])
   useEffect(() => {
     setTab(taskId ? 2 : 0)
-    setConfig(null)
+    setFocusId(taskId)
+    setTaskPlan('')
+    setConfig(false)
     setLocalOpen(false)
     setError('')
   }, [id, taskId])
@@ -84,7 +75,6 @@ export function WorkProjectWorkspace() {
     title,
     goal,
     owner,
-    events: feed = [],
     tasks = [],
     assets = [],
     members = [],
@@ -95,21 +85,13 @@ export function WorkProjectWorkspace() {
   const plans = projectPlans(project)
   const manage = canManageProject(project, work.me)
   const canChat = project.phase !== 'archived'
-  const person = (id?: string) => {
+  const person = (id?: string, fallback = '未识别成员') => {
     const member = work.people?.find((p) => p.id === id)
-    return member?.fullName || member?.name || '未识别成员'
+    return member?.fullName || member?.name || fallback
   }
   const agent = (id: string) => work.agents?.find((a) => a.id === id)?.role || '当前不可用'
-  const counts = [feed.length, project.plans?.length ?? 0, tasks.length, assets.length]
-  const showConfig = config ?? tab === 0
+  const counts = [0, project.plans?.length ?? 0, tasks.length, assets.length]
   const board = groupPlans(plans)
-  const done = board[3].items.length
-  const empty = [
-    ['还没有项目动态', '项目变更和执行记录会显示在这里。'],
-    ['暂无计划', ''],
-    ['还没有执行任务', '派发任务后，可在这里跟踪执行和验收进度。'],
-  ][tab]
-  const EmptyIcon = tab === 0 ? MessagesSquare : ListChecks
   return (
     <main className="work-page project-workspace project-detail">
       <header className="projects-header">
@@ -135,15 +117,18 @@ export function WorkProjectWorkspace() {
         <button className="project-btn icon-only" title="刷新项目" onClick={() => void window.api.workList()}>
           <RefreshCw size={15} />
         </button>
-        <button className="project-btn primary" disabled={!canChat} onClick={() => void startChat()}>
+        {tab !== 2 && <button className="project-btn primary" disabled={!canChat} onClick={() => void startChat()}>
           <MessageSquarePlus size={16} />
           发起项目对话
-        </button>
+        </button>}
       </header>
       {localOpen && <LocalWorkspaceDialog key={id} id={project.id} onClose={() => setLocalOpen(false)} />}
       <nav className="project-tabs" aria-label="项目视图">
         {tabs.map((label, i) => (
-          <button key={label} aria-current={tab === i ? 'page' : undefined} onClick={() => setTab(i)}>
+          <button key={label} aria-current={tab === i ? 'page' : undefined} onClick={() => {
+            if (i !== 2) setFocusId(null)
+            setTab(i)
+          }}>
             <span>{label}</span>
             {counts[i] > 0 && <b>{counts[i]}</b>}
           </button>
@@ -165,57 +150,21 @@ export function WorkProjectWorkspace() {
           aria-label={tabs[tab]}
         >
           {tab === 0 && (
-            <>
-              {plans.length > 0 && (
-                <section className="plan-summary">
-                  <header>
-                    <h2>{project.plans?.length ? '计划进度' : '任务进度'}</h2>
-                    <span>
-                      已完成 {done} / {plans.length}
-                    </span>
-                    <button onClick={() => setTab(1)}>
-                      查看计划
-                      <ChevronRight size={14} />
-                    </button>
-                  </header>
-                  <div className="plan-track" aria-hidden="true">
-                    {board.map(({ status, items }) => (
-                      <i key={status} data-stage={status} style={{ flex: items.length }} />
-                    ))}
-                  </div>
-                  <div className="plan-legend">
-                    {board.map(({ status, label, items }) => (
-                      <span key={status}>
-                        <i data-stage={status} />
-                        {label} <strong>{items.length}</strong>
-                      </span>
-                    ))}
-                  </div>
-                </section>
-              )}
-              <h2>项目动态</h2>
-              {feed.map((item) => (
-                <article className="project-update" key={item.rev}>
-                  <span>{person(item.actor).slice(0, 1)}</span>
-                  <div>
-                    <strong>{person(item.actor)}</strong>
-                    <time>{projectDate(item.created)}</time>
-                    <p>{events[item.op] || '更新项目'}</p>
-                    {(item.detail?.report || item.detail?.reason) && (
-                      <p>{item.detail.report || item.detail.reason}</p>
-                    )}
-                  </div>
-                </article>
-              ))}
-            </>
+            <ProjectActivity project={project} person={person} offline={!!work.error}
+              onPlans={() => setTab(1)}
+              onTasks={task => {
+                setTaskPlan('')
+                setTab(2)
+                setFocusId(task ?? null)
+              }} />
           )}
           {tab === 1 && (
-            <ProjectPlans project={project} board={board} person={person} manage={manage} />
+            <ProjectPlans project={project} board={board} person={person} manage={manage}
+              onTasks={plan => { setTaskPlan(plan); setTab(2) }} />
           )}
-          {tasks.length > 0 && (
-            <Activity mode={tab === 2 ? 'visible' : 'hidden'}>
-              <ProjectTasks project={project} startChat={startChat} person={person} />
-            </Activity>
+          {tab === 2 && (
+            <ProjectTasks project={project} startChat={startChat} person={person} focusId={focusId}
+              filter={taskPlan} onFilter={setTaskPlan} onPlans={() => setTab(1)} />
           )}
           {tab === 3 && (
             <ProjectAssets
@@ -227,15 +176,6 @@ export function WorkProjectWorkspace() {
               status={project.assetStatus}
               conflict={project.assetConflict}
             />
-          )}
-          {tab !== 1 && tab !== 3 && counts[tab] === 0 && (
-            <div className="project-empty">
-              <span>
-                <EmptyIcon size={25} />
-              </span>
-              <strong>{empty[0]}</strong>
-              <p>{empty[1]}</p>
-            </div>
           )}
         </section>
         {showConfig && (
@@ -253,6 +193,10 @@ export function WorkProjectWorkspace() {
               </h3>
               <p>{goal?.trim() || '未填写项目目标'}</p>
             </section>
+            {!!project.criteria?.length && <section>
+              <h3><ListChecks size={16} />项目验收标准</h3>
+              <ol>{project.criteria.map((item, index) => <li key={index}>{item}</li>)}</ol>
+            </section>}
             <section>
               <h3>
                 <Users size={16} />
