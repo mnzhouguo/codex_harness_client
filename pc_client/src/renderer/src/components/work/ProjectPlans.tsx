@@ -1,44 +1,59 @@
 import { useState, type FormEvent } from 'react'
-import { CalendarDays, ChevronRight, ListChecks, CircleCheck, CircleDashed, CircleDot, CirclePause, Clock3, Plus, Trash2, UserRound } from 'lucide-react'
+import {
+  CalendarDays, ChevronRight, CircleCheck, CircleDashed, CircleDot, CirclePause, Clock3,
+  Columns3, List, ListChecks, LoaderCircle, Plus, Search, Trash2, X,
+} from 'lucide-react'
+import { Assignee, ProjectToolbar, useDueSort } from './ProjectListTools'
+import { projectPlans } from './ProjectDetails'
 import { planStages, type Plan, type PlanStage, type Project } from '@shared/models/project'
 import { useAppStore } from '../../stores/app_store'
-import { AppDialog, ask } from '../AppDialog'
+import { AppDialog, ask, notify } from '../AppDialog'
 
 const labels = { ...planStages, paused: '已暂停' }
 const icons = { todo: CircleDashed, doing: CircleDot, review: Clock3, done: CircleCheck, paused: CirclePause }
 const stages = Object.keys(planStages) as PlanStage[]
 
-export function groupPlans(plans: Plan[]) {
-  const paused = plans.some(p => p.stage === 'paused')
-  return stages.map(key => {
-    const status = paused && key === 'review' ? 'paused' : key
-    return { status, label: labels[status], Icon: icons[status], items: plans.filter(p => p.stage === status) } as const
-  })
+function taskProgress(tasks: Project['tasks']) {
+  const progress = new Map<string, { total: number; done: number; cancelled: number }>()
+  for (const task of tasks ?? []) {
+    if (!task.plan) continue
+    const count = progress.get(task.plan) ?? { total: 0, done: 0, cancelled: 0 }
+    if (task.status === 'cancelled') count.cancelled++
+    else count.total++
+    if (task.status === 'done') count.done++
+    progress.set(task.plan, count)
+  }
+  return progress
 }
 
 type Props = {
   project: Project
-  board: ReturnType<typeof groupPlans>
+  list: boolean
+  setList: (list: boolean) => void
   person: (id: string) => string
   manage: boolean
   onTasks: (id: string) => void
 }
-type Editor = { stage: PlanStage; plan?: Plan }
+type Editor = { stage: Plan['stage']; plan?: Plan }
 
-export function ProjectPlans({ project, board, person, manage, onTasks }: Props) {
-  const { people, error: offline } = useAppStore(s => s.work)
+export function ProjectPlans({ project, list, setList, person, manage, onTasks }: Props) {
+  const [scope, setScope] = useState('')
+  const [query, search] = useState('')
+  const { heading, compare } = useDueSort()
+  const { me, people, error: offline } = useAppStore(s => s.work)
   const [editor, edit] = useState<Editor>()
   const [dirty, mark] = useState(false)
   const [busy, saving] = useState(false)
   const [error, fail] = useState('')
   const [drag, setDrag] = useState<Plan>()
   const [target, highlight] = useState<PlanStage>()
+  const [moving, setMoving] = useState<Plan>()
   const { plans = [], members = [] } = project
   const tasksOnly = !plans.length && !!project.tasks?.length
   const writable = manage && !offline
   const plan = editor?.plan
   const stale = !!plan && !plans.some(p => p.id === plan.id && p.rev === plan.rev)
-  const readOnly = !writable || stale || (!!plan && plan.rev == null)
+  const readOnly = !writable || stale || plan?.stage === 'paused' || (!!plan && plan.rev == null)
   const today = new Date().toLocaleDateString('sv-SE')
 
   function open(value: Editor) {
@@ -62,13 +77,26 @@ export function ProjectPlans({ project, board, person, manage, onTasks }: Props)
         ...fields, op: remove ? 'delete_plan' : 'save_plan', project: project.id,
         ...(original && { id: original.id, rev: original.rev }),
       })
+      if (original && !editor) {
+        // 拖放后主进程已经回读云端，若推送稍晚则先取快照，避免卡片跳回原列。
+        const { work } = useAppStore.getState()
+        const current = work.projects?.find(p => p.id === project.id)?.plans?.find(p => p.id === original.id)
+        if (current?.rev === original.rev) {
+          const snapshot = await window.api.getState().catch(() => null)
+          if (snapshot && work === useAppStore.getState().work) useAppStore.setState({ work: snapshot.work })
+        }
+      }
+      if (!original) resetFilters()
       edit(undefined)
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e)
-      fail(/fetch failed|timeout/i.test(message)
+      const reason = /fetch failed|timeout/i.test(message)
         ? '暂时无法确认云端结果，请刷新项目核对后再试。'
-        : message.replace(/^.*Error: /, ''))
+        : message.replace(/^.*Error: /, '')
+      if (editor) fail(reason)
+      else notify(reason, '计划状态更新失败')
     } finally {
+      setMoving(undefined)
       saving(false)
     }
   }
@@ -93,80 +121,178 @@ export function ProjectPlans({ project, board, person, manage, onTasks }: Props)
     highlight(undefined)
   }
 
+  const source = projectPlans(project)
+  const columns: Plan['stage'][] = [...stages]
+  if (source.some(p => p.stage === 'paused')) {
+    if (!source.some(p => p.stage === 'review')) columns.splice(2, 1, 'paused')
+    else columns.push('paused')
+  }
+  const progress = taskProgress(project.tasks)
+  const term = query.trim().toLowerCase()
+  const preview = moving && source.some(p => p.id === moving.id && p.rev === moving.rev)
+    ? [moving, ...source.filter(p => p.id !== moving.id)] : source
+  const rows = preview.map(item => ({
+    item,
+    name: item.assignee ? person(item.assignee) : '未指派',
+    late: !!item.due && item.stage !== 'done' && item.due < today,
+  })).filter(({ item, name }) => !term ||
+    [item.title, name, item.description, labels[item.stage]].some(text => text?.toLowerCase().includes(term)))
+  const kind = tasksOnly ? '任务' : '计划'
+  const groups = {
+    ['全部' + kind]: rows,
+    我负责的: rows.filter(({ item }) => !!me && item.assignee === me),
+    已逾期: rows.filter(row => row.late),
+  }
+  const active = scope in groups ? scope : '全部' + kind
+  const shown = groups[active]
+  if (list && compare) shown.sort((a, b) => compare(a.item.due, b.item.due))
+
+  function resetFilters() {
+    setScope('')
+    search('')
+  }
+
+  function renderItem({ item, name, late }: typeof rows[number]) {
+    const { id, title, description, due, stage, assignee } = item
+    const disabled = busy || tasksOnly
+    const movable = writable && !disabled && item.rev != null && stage !== 'paused'
+    const view = () => open({ plan: item, stage })
+    const owner = <Assignee name={name} assigned={!!assignee} mine={assignee === me} />
+    const date = due && (
+      <time dateTime={due} data-late={late} title={(late ? '已逾期，截止于 ' : '截止于 ') + due}>
+        {!list && <CalendarDays size={13} />}
+        {late && <span className="sr-only">逾期 </span>}
+        {due}
+      </time>
+    )
+    const { done = 0, total = 0, cancelled = 0 } = progress.get(id) ?? {}
+    const detail = '已完成 ' + done + ' / ' + total + (cancelled ? '，另有 ' + cancelled + ' 个已取消' : '')
+    const tasks = !tasksOnly && (
+      <button className="plan-tasks" aria-label={'查看「' + title + '」的任务'} aria-description={detail}
+        title={total || cancelled ? detail : '查看关联任务'} disabled={busy}
+        onClick={e => { e.stopPropagation(); onTasks(id) }}>
+        {!list && <ListChecks size={15} />}
+        {total ? <>
+          {!list && '任务'}
+          <span className="activity-meter" aria-hidden="true"><i style={{ width: (100 * done / total) + '%' }} /></span>
+          <span>{done} / {total}</span>
+        </> : cancelled ? '任务已取消' : '关联任务 0'}
+        {moving?.id === id ? <LoaderCircle size={14} className="animate-spin" /> : <ChevronRight size={14} />}
+      </button>
+    )
+    if (list) return (
+      <tr key={id} onClick={disabled ? undefined : view} aria-disabled={disabled}>
+        <th scope="row">
+          <button title={title} disabled={disabled}><span>{title}</span></button>
+          {description && <small title={description}>{description}</small>}
+        </th>
+        <td>{owner}</td>
+        <td><span className="phase" data-phase={stage}>{labels[stage]}</span></td>
+        <td className="task-date">{date || '—'}</td>
+        {!tasksOnly && <td>{tasks}</td>}
+      </tr>
+    )
+    return (
+      <div className="plan-item" key={id} data-dragging={drag?.id === id}>
+        <button className="plan-card" disabled={disabled} draggable={movable} onClick={view}
+          onDragStart={e => {
+            e.dataTransfer.effectAllowed = 'move'
+            e.dataTransfer.setData('text/plain', title)
+            setDrag(item)
+          }}
+          onDragEnd={endDrag}>
+          <strong title={title}>{title}</strong>
+          {description && <span className="plan-description">{description}</span>}
+          <small>{owner}{date}</small>
+        </button>
+        {tasks}
+      </div>
+    )
+  }
+
   const warning = offline ? '项目刷新失败，当前显示的可能是旧数据。请刷新项目后再操作。'
     : project.phase === 'archived' ? '项目已归档，计划仅供查看。'
     : !manage ? '仅项目管理人员可维护计划。' : ''
+  const empty = !source.length
   return (
-    <div className="plan-view" aria-busy={busy}>
-      <div className="plan-tools">
-        <span>{tasksOnly ? '暂无独立计划，以下为任务进度' : '已完成 ' + board[3].items.length + ' / ' + plans.length}</span>
-        {warning ? <span role="status">{warning}</span> : busy ? <span role="status">正在更新云端…</span>
-          : !!plans.length && <span>点击卡片编辑，拖动可调整状态</span>}
+    <section className="project-tasks plan-view" aria-label="项目计划" aria-busy={busy}>
+      <h2 className="sr-only">项目计划</h2>
+      <ProjectToolbar kind={kind} groups={groups} scope={active} setScope={setScope} query={query} search={search}>
+        <div role="group" aria-label="计划视图" className="task-scopes plan-switch">
+          <button aria-pressed={!list} title="看板视图" onClick={() => setList(false)}><Columns3 size={15} />看板</button>
+          <button aria-pressed={list} title="列表视图" onClick={() => setList(true)}><List size={16} />列表</button>
+        </div>
         {writable && <button className="project-btn primary" disabled={busy} onClick={() => open({ stage: 'todo' })}>
           <Plus size={16} />新建计划
         </button>}
-      </div>
-      {!editor && error && <p role="alert" className="project-error">{error}</p>}
-      <div className="project-board">
-        {board.map(({ status, label, Icon, items }) => (
-          <section className="plan-lane" data-stage={status} key={status} data-target={target === status}
-            onDragOver={e => {
-              if (!drag || status === 'paused' || drag.stage === status) return
-              e.preventDefault()
-              highlight(status)
-            }}
-            onDragLeave={e => {
-              if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) highlight(undefined)
-            }}
-            onDrop={e => {
-              if (!drag || status === 'paused' || drag.stage === status) return
-              e.preventDefault()
-              endDrag()
-              const { title, description, due, assignee } = drag
-              void change({ title, description, due, assignee, stage: status }, drag)
-            }}
-          >
-            <h2>
-              <Icon size={16} />{label}<span>{items.length}</span>
-              {writable && status !== 'paused' && (
-                <button className="project-btn icon-only" title={'新建' + label + '计划'} disabled={busy}
-                  onClick={() => open({ stage: status })}><Plus size={16} /></button>
-              )}
-            </h2>
-            {!items.length && <p>暂无事项</p>}
-            {items.map(item => {
-              const late = item.due && status !== 'done' && item.due < today
-              const movable = writable && !busy && !tasksOnly && item.rev != null
-              return (
-                <div className="plan-item" key={item.id}>
-                  <button className="plan-card" disabled={busy || tasksOnly} draggable={movable}
-                    onClick={() => status !== 'paused' && open({ plan: item, stage: status })}
-                    onDragStart={e => {
-                      e.dataTransfer.effectAllowed = 'move'
-                      setDrag(item)
-                    }}
-                    onDragEnd={endDrag}
-                  >
-                    <strong>{item.title}</strong>
-                    {item.description && <span className="plan-description">{item.description}</span>}
-                    <small>
-                      <span><UserRound size={13} />{item.assignee ? person(item.assignee) : '未指派'}</span>
-                      {item.due && <time dateTime={item.due} data-late={!!late}>
-                        <CalendarDays size={13} />{late && '逾期 '}{item.due}
-                      </time>}
-                    </small>
-                  </button>
-                  {!tasksOnly && <button className="plan-tasks" aria-label={'查看「' + item.title + '」的任务'}
-                    disabled={busy} onClick={() => onTasks(item.id)}>
-                    <ListChecks size={14} />关联任务 {project.tasks?.filter(t => t.plan === item.id).length ?? 0}
-                    <ChevronRight size={14} />
-                  </button>}
+      </ProjectToolbar>
+      {warning && <p role="status">{warning}</p>}
+      {moving && <span className="sr-only" role="status">正在更新「{moving.title}」</span>}
+      {tasksOnly && <p>暂无独立计划，以下为任务进度。</p>}
+      {list && !!shown.length && (
+        <div className="task-grid plan-list">
+          <table aria-label={kind + '列表'}>
+            <colgroup>
+              <col /><col className="task-owner" /><col className="task-state" /><col className="task-date" />
+              {!tasksOnly && <col className="plan-progress" />}
+            </colgroup>
+            <thead>
+              <tr>
+                <th scope="col">{tasksOnly ? '任务名称' : '计划名称'}</th>
+                <th scope="col">负责人</th>
+                <th scope="col">状态</th>
+                {heading}
+                {!tasksOnly && <th scope="col">任务进度</th>}
+              </tr>
+            </thead>
+            <tbody>{shown.map(renderItem)}</tbody>
+          </table>
+        </div>
+      )}
+      {!list && (!!shown.length || empty) && (
+        <div className="project-board">
+          {columns.map(status => {
+            const Icon = icons[status]
+            const items = shown.filter(row => row.item.stage === status)
+            const add = writable && status !== 'paused'
+            return (
+              <section className="plan-lane" data-stage={status} key={status} data-target={target === status}
+                onDragOver={e => {
+                  if (!drag || status === 'paused' || drag.stage === status) return
+                  e.preventDefault()
+                  highlight(status)
+                }}
+                onDragLeave={e => {
+                  if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return
+                  highlight(previous => previous === status ? undefined : previous)
+                }}
+                onDrop={e => {
+                  if (!drag || !writable || busy || status === 'paused' || drag.stage === status) return
+                  e.preventDefault()
+                  endDrag()
+                  setMoving({ ...drag, stage: status })
+                  const { title, description, due, assignee } = drag
+                  void change({ title, description, due, assignee, stage: status }, drag)
+                }}>
+                <div className="plan-stack">
+                  <h2>
+                    <Icon size={16} />{labels[status]}<span>{items.length}</span>
+                    {add && <button className="project-btn icon-only" title={'新建' + labels[status] + '计划'} disabled={busy}
+                      onClick={() => open({ stage: status })}><Plus size={16} /></button>}
+                  </h2>
+                  {items.map(renderItem)}
                 </div>
-              )
-            })}
-          </section>
-        ))}
-      </div>
+              </section>
+            )
+          })}
+        </div>
+      )}
+      {!shown.length && <div className="project-empty" role="status">
+        <span>{empty ? <Columns3 size={24} /> : <Search size={22} />}</span>
+        <strong>{empty ? '暂无项目计划' : '没有符合条件的' + kind}</strong>
+        {empty && writable && <p>新建计划，安排负责人和截止日期，再关联具体任务。</p>}
+        {!empty && <button className="project-btn" onClick={resetFilters}><X size={14} />清除筛选</button>}
+      </div>}
       {editor && (
         <AppDialog title={!plan ? '新建计划' : readOnly ? '计划详情' : '编辑计划'} className="plan-editor" busy={busy} onClose={close}>
           <form className="ui-form" onSubmit={submit} onChange={() => { mark(true); fail('') }}>
@@ -175,7 +301,7 @@ export function ProjectPlans({ project, board, person, manage, onTasks }: Props)
                 <input required readOnly={readOnly} name="title" maxLength={80} defaultValue={plan?.title} placeholder="要完成什么工作？" />
               </label>
               <div className="plan-stages" role="group" aria-label="计划状态">
-                {stages.map(stage => {
+                {(editor.stage === 'paused' ? columns : stages).map(stage => {
                   const Icon = icons[stage]
                   return <label key={stage} data-stage={stage}>
                     <input type="radio" disabled={readOnly} name="stage" value={stage} defaultChecked={editor.stage === stage} />
@@ -202,9 +328,10 @@ export function ProjectPlans({ project, board, person, manage, onTasks }: Props)
             {stale ? <p role="alert">这条计划已被其他人修改或删除。请保留需要的内容，关闭后重新查看。</p>
               : warning ? <p role="status">{warning}</p>
               : plan && plan.rev == null ? <p role="status">缺少云端版本信息，请刷新项目。</p>
-              : error && <p role="alert">{error}</p>}
+              : error ? <p role="alert">{error}</p>
+              : plan && progress.has(plan.id) && <p>此计划已关联任务。如需删除，请先将任务移至其他计划。</p>}
             <footer>
-              {plan && !readOnly && <button type="button" className="plan-delete" onClick={remove} disabled={busy}>
+              {plan && !readOnly && !progress.has(plan.id) && <button type="button" className="plan-delete" onClick={remove} disabled={busy}>
                 <Trash2 size={15} />删除计划
               </button>}
               <button type="button" onClick={close} disabled={busy}>{readOnly ? '关闭' : '取消'}</button>
@@ -215,6 +342,6 @@ export function ProjectPlans({ project, board, person, manage, onTasks }: Props)
           </form>
         </AppDialog>
       )}
-    </div>
+    </section>
   )
 }

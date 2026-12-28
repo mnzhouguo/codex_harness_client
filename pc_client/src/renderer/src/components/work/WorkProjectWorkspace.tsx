@@ -16,12 +16,11 @@ import {
   X,
 } from 'lucide-react'
 import { canManageProject } from '@shared/models/project'
-import { groupPlans, ProjectPlans } from './ProjectPlans'
+import { ProjectPlans } from './ProjectPlans'
 import { ProjectTasks } from './ProjectTasks'
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useAppStore } from '../../stores/app_store'
-import { projectPlans } from './ProjectDetails'
 import { ProjectActivity } from './ProjectActivity'
 
 const tabs = ['动态', '计划', '任务', '资产']
@@ -34,6 +33,7 @@ export function WorkProjectWorkspace() {
   const [params] = useSearchParams()
   const taskId = params.get('task')
   const [tab, setTab] = useState(taskId ? 2 : 0)
+  const [planList, setPlanList] = useState(false)
   const [taskPlan, setTaskPlan] = useState('')
   const [focusId, setFocusId] = useState(taskId)
   const [showConfig, setConfig] = useState(false)
@@ -46,6 +46,7 @@ export function WorkProjectWorkspace() {
     setTab(taskId ? 2 : 0)
     setFocusId(taskId)
     setTaskPlan('')
+    setPlanList(false)
     setConfig(false)
     setLocalOpen(false)
     setError('')
@@ -82,7 +83,6 @@ export function WorkProjectWorkspace() {
     skills = [],
     experts = [],
   } = project
-  const plans = projectPlans(project)
   const manage = canManageProject(project, work.me)
   const canChat = project.phase !== 'archived'
   const person = (id?: string, fallback = '未识别成员') => {
@@ -91,7 +91,6 @@ export function WorkProjectWorkspace() {
   }
   const agent = (id: string) => work.agents?.find((a) => a.id === id)?.role || '当前不可用'
   const counts = [0, project.plans?.length ?? 0, tasks.length, assets.length]
-  const board = groupPlans(plans)
   return (
     <main className="work-page project-workspace project-detail">
       <header className="projects-header">
@@ -117,7 +116,7 @@ export function WorkProjectWorkspace() {
         <button className="project-btn icon-only" title="刷新项目" onClick={() => void window.api.workList()}>
           <RefreshCw size={15} />
         </button>
-        {tab !== 2 && <button className="project-btn primary" disabled={!canChat} onClick={() => void startChat()}>
+        {tab !== 1 && tab !== 2 && <button className="project-btn primary" disabled={!canChat} onClick={() => void startChat()}>
           <MessageSquarePlus size={16} />
           发起项目对话
         </button>}
@@ -159,7 +158,7 @@ export function WorkProjectWorkspace() {
               }} />
           )}
           {tab === 1 && (
-            <ProjectPlans project={project} board={board} person={person} manage={manage}
+            <ProjectPlans project={project} list={planList} setList={setPlanList} person={person} manage={manage}
               onTasks={plan => { setTaskPlan(plan); setTab(2) }} />
           )}
           {tab === 2 && (
