@@ -93,6 +93,7 @@ it('requires a verified employee session and allows re-login after expiry', asyn
       return app
     }
     let store = restart()
+    await store.changeService('https://team.example')
     expect(store.snapshot().work.account).toBeUndefined()
     await store.projects.refresh()
     await expect(store.requestWork({ op:'asset_read', project:'p' })).rejects.toThrow('登录')

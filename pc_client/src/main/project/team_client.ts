@@ -1,3 +1,4 @@
+import { config, serviceUrl } from '../../core/client_config'
 import type { WorkSnapshot } from '../../shared/models/project'
 import type { Worker, WorkerOptions } from 'node:worker_threads'
 import { randomUUID } from 'node:crypto'
@@ -6,11 +7,22 @@ import { readFile } from 'node:fs/promises'
 export type WorkData = Record<string, unknown>
 
 export function assertWorkBase(base: string): void {
-  const uri = new URL(base)
-  if (uri.protocol !== 'https:' && !['localhost', '127.0.0.1', '::1'].includes(uri.hostname)) {
-    throw new Error('任务平台需要 HTTPS')
-  }
+  serviceUrl(base)
 }
+// No login token or credentials are sent when checking a new team address.
+export async function probeTeam(base: string) {
+  const url = serviceUrl(base) + config.team.route
+  try {
+    const res = await fetch(url, {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(config.team.probeTimeoutMs),
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ op: 'list', scope: 'member' }),
+    })
+    if (res.status === 401 && typeof (await res.json()).error === 'string') return
+  } catch {}
+  throw Error('无法识别团队服务，请检查地址和网络连接')
+}
+
 export function isProjectMember(project: WorkData, me: unknown) {
   if (typeof me !== 'string' || !me) return false
   return (
@@ -88,10 +100,10 @@ export class TeamClient {
 
   async request(data: WorkData): Promise<WorkData> {
     if (data.op === 'list') data = { op: 'list', scope: 'member' }
-    const response = await fetch(this.base.replace(/\/+$/, '') + '/api/work/team', {
+    const response = await fetch(this.base.replace(/\/+$/, '') + config.team.route, {
       method: 'POST',
       redirect: 'error',
-      signal: AbortSignal.timeout(90000),
+      signal: AbortSignal.timeout(config.team.timeoutMs),
       headers: {
         ...(this.token && { 'x-workspace-id': String(this.space), authorization: 'Bearer ' + this.token }),
         'content-type': 'application/json',

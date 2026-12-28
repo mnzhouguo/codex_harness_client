@@ -27,17 +27,19 @@ class _LlmProviderSettingsState extends State<LlmProviderSettings> {
   var _obscureKey = true;
   var _busy = false;
   String? _probeMessage;
+  String _wire = 'responses';
 
   AppStore get store => widget.store;
 
   LlmProvider get _selected =>
-      findProvider(store.llmProviders, _selectedId) ?? store.llmProviders.first;
+      findProvider(store.llmProviders, _selectedId) ?? LlmProvider.empty();
 
   @override
   void initState() {
     super.initState();
     _selectedId = store.activeProviderId;
     final p = _selected;
+    _wire = p.wireApi;
     _name = TextEditingController(text: p.name);
     _baseUrl = TextEditingController(text: p.baseUrl);
     _apiKey = TextEditingController(text: p.apiKey);
@@ -47,7 +49,8 @@ class _LlmProviderSettingsState extends State<LlmProviderSettings> {
 
   void _onStore() {
     if (!mounted) return;
-    if (findProvider(store.llmProviders, _selectedId) == null) {
+    if (_selectedId.isNotEmpty &&
+        findProvider(store.llmProviders, _selectedId) == null) {
       _select(store.activeProviderId);
       return;
     }
@@ -65,10 +68,10 @@ class _LlmProviderSettingsState extends State<LlmProviderSettings> {
   }
 
   void _select(String id) {
-    final p = findProvider(store.llmProviders, id);
-    if (p == null) return;
+    final p = findProvider(store.llmProviders, id) ?? LlmProvider.empty();
     setState(() {
-      _selectedId = id;
+      _selectedId = p.id;
+      _wire = p.wireApi;
       _name.text = p.name;
       _baseUrl.text = p.baseUrl;
       _apiKey.text = p.apiKey;
@@ -77,93 +80,72 @@ class _LlmProviderSettingsState extends State<LlmProviderSettings> {
     });
   }
 
-  Future<void> _saveSelected() async {
-    final current = _selected;
-    setState(() => _busy = true);
-    await store.upsertLlmProvider(
-      LlmProvider(
-        id: current.id,
-        name: current.builtin ? current.name : _name.text.trim(),
+  LlmProvider _draft(String id) => LlmProvider(
+        id: id,
+        name: _name.text.trim(),
         baseUrl: _baseUrl.text.trim(),
         apiKey: _apiKey.text.trim(),
         defaultModel: _model.text.trim(),
-        wireApi: current.wireApi,
-        envKey: current.envKey,
-        builtin: current.builtin,
-      ),
-    );
-    if (!mounted) return;
-    setState(() => _busy = false);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('提供商已保存'), duration: Duration(seconds: 1)),
-    );
-  }
+        wireApi: _wire,
+        envKey: _selected.envKey.isNotEmpty
+            ? _selected.envKey
+            : '${id.toUpperCase()}_API_KEY',
+      );
 
-  Future<void> _activate() async {
+  Future<void> _saveSelected({bool activate = false}) async {
+    final id = _selectedId.isEmpty
+        ? 'custom_${DateTime.now().microsecondsSinceEpoch}'
+        : _selectedId;
+    final draft = _draft(id);
+    if (draft.name.isEmpty ||
+        draft.baseUrl.isEmpty ||
+        draft.defaultModel.isEmpty ||
+        !draft.hasKey) {
+      setState(() => _probeMessage = '请填写名称、服务地址、密钥和默认模型');
+      return;
+    }
     setState(() => _busy = true);
-    await _saveSelected();
-    await store.setActiveProvider(_selectedId);
-    if (!mounted) return;
-    setState(() => _busy = false);
-  }
-
-  Future<void> _probe() async {
-    setState(() {
-      _busy = true;
-      _probeMessage = null;
-    });
     try {
-      await _saveSelected();
-      final ids = await fetchModelsForProvider(_selected);
+      await store.upsertLlmProvider(draft);
+      if (activate) await store.setActiveProvider(id);
       if (!mounted) return;
-      setState(() {
-        _probeMessage = ids.isEmpty
-            ? '已连通，但未返回模型列表'
-            : '已连通，共 ${ids.length} 个模型（如 ${ids.take(3).join(', ')}）';
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _probeMessage = '探测失败：$e');
+      _select(id);
+      _probeMessage = '提供商已保存';
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _addCustom() async {
-    final id = 'custom_${DateTime.now().millisecondsSinceEpoch}';
-    await store.upsertLlmProvider(
-      LlmProvider(
-        id: id,
-        name: '自定义提供商',
-        baseUrl: 'https://api.example.com/v1',
-        apiKey: '',
-        defaultModel: '',
-        wireApi: 'chat',
-        envKey: 'CUSTOM_API_KEY_$id',
-      ),
-    );
-    if (!mounted) return;
-    _select(id);
+  Future<void> _probe() async {
+    setState(() => _busy = true);
+    try {
+      final ids = await fetchModelsForProvider(_draft(_selectedId));
+      if (!mounted) return;
+      if (ids.isNotEmpty && _model.text.isEmpty) _model.text = ids.first;
+      _probeMessage = ids.isEmpty ? '已连通，但未返回模型列表' : '已连通，共 ${ids.length} 个模型';
+    } catch (e) {
+      if (mounted) _probeMessage = '探测失败：$e';
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _delete() async {
-    if (_selected.builtin) return;
-    final id = _selected.id;
-    await store.deleteLlmProvider(id);
-    if (!mounted) return;
-    _select(store.activeProviderId);
+    await store.deleteLlmProvider(_selectedId);
+    if (mounted) _select(store.activeProviderId);
   }
 
   @override
   Widget build(BuildContext context) {
     final selected = _selected;
-    final isActive = store.activeProviderId == selected.id;
+    final isActive =
+        selected.id.isNotEmpty && store.activeProviderId == selected.id;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          '预置 Talkweb、DeepSeek（均支持 Codex responses 与 NAR）。点「设为当前」后全局生效。',
+        const Text(
+          '第一个提供商保存后自动启用。更改服务地址后请重新填写密钥。',
           style: AppTheme.footnote,
         ),
         const SizedBox(height: 12),
@@ -182,21 +164,18 @@ class _LlmProviderSettingsState extends State<LlmProviderSettings> {
             ActionChip(
               avatar: const Icon(WorkspaceIcons.plus, size: 14),
               label: const Text('新增'),
-              onPressed: _busy ? null : _addCustom,
+              onPressed: _busy ? null : () => _select(''),
             ),
           ],
         ),
         const SizedBox(height: 16),
-        if (!selected.builtin) ...[
-          _field('显示名', _name),
-          const SizedBox(height: 12),
-        ],
-        _field(
-          'Base URL',
-          _baseUrl,
-          mono: true,
-          readOnly: selected.id == deepseekProviderId,
-        ),
+        _field('显示名', _name),
+        const SizedBox(height: 12),
+        _field('Base URL', _baseUrl, onChanged: (value) {
+          if (selected.hasKey && selected.baseUrl != value.trim()) {
+            _apiKey.clear();
+          }
+        }),
         const SizedBox(height: 12),
         TextField(
           controller: _apiKey,
@@ -204,7 +183,7 @@ class _LlmProviderSettingsState extends State<LlmProviderSettings> {
           style: AppTheme.mono.copyWith(fontSize: 13),
           decoration: InputDecoration(
             labelText: 'API Key',
-            hintText: selected.envKey,
+            hintText: '输入 API Key',
             suffixIcon: IconButton(
               tooltip: _obscureKey ? '显示密钥' : '隐藏密钥',
               icon: Icon(
@@ -222,16 +201,11 @@ class _LlmProviderSettingsState extends State<LlmProviderSettings> {
           style: AppTheme.mono.copyWith(fontSize: 13),
           decoration: InputDecoration(
             labelText: '默认模型',
-            hintText: selected.id == deepseekProviderId
-                ? 'deepseek-flash'
-                : (selected.supportsCodex ? 'gpt-6.3-astra' : 'model-id'),
+            hintText: '输入模型 ID',
             suffixIcon: ModelPicker(
               selected: _model.text,
               load: () => fetchModelsForProvider(
-                selected.copyWith(
-                  apiKey: _apiKey.text.trim(),
-                  baseUrl: _baseUrl.text.trim(),
-                ),
+                _draft(_selectedId),
               ),
               iconOnly: true,
               onSelected: (id) => setState(() => _model.text = id),
@@ -239,11 +213,15 @@ class _LlmProviderSettingsState extends State<LlmProviderSettings> {
           ),
         ),
         const SizedBox(height: 8),
-        Text(
-          selected.supportsCodex
-              ? '协议：Responses · 可用于 Codex CLI 与 NAR'
-              : '协议：Chat Completions · 仅 NAR（Codex 不可用）',
-          style: AppTheme.footnote,
+        DropdownButton<String>(
+          value: _wire,
+          items: const [
+            DropdownMenuItem(
+                value: 'responses', child: Text('Responses · Codex CLI 与 NAR')),
+            DropdownMenuItem(
+                value: 'chat', child: Text('Chat Completions · 仅 NAR')),
+          ],
+          onChanged: _busy ? null : (v) => setState(() => _wire = v!),
         ),
         if (_probeMessage != null) ...[
           const SizedBox(height: 8),
@@ -259,14 +237,16 @@ class _LlmProviderSettingsState extends State<LlmProviderSettings> {
               child: const Text('保存此提供商'),
             ),
             OutlinedButton(
-              onPressed: _busy || isActive ? null : _activate,
+              onPressed: _busy || isActive
+                  ? null
+                  : () => _saveSelected(activate: true),
               child: Text(isActive ? '已是当前' : '设为当前'),
             ),
             OutlinedButton(
               onPressed: _busy ? null : _probe,
               child: const Text('探测模型'),
             ),
-            if (!selected.builtin)
+            if (selected.id.isNotEmpty)
               TextButton(
                 onPressed: _busy ? null : _delete,
                 child: const Text('删除'),
@@ -280,16 +260,14 @@ class _LlmProviderSettingsState extends State<LlmProviderSettings> {
   Widget _field(
     String label,
     TextEditingController c, {
-    bool mono = false,
-    bool readOnly = false,
+    ValueChanged<String>? onChanged,
   }) {
     return TextField(
       controller: c,
-      readOnly: readOnly,
-      style: mono ? AppTheme.mono.copyWith(fontSize: 13) : AppTheme.body,
+      onChanged: onChanged,
+      style: AppTheme.body,
       decoration: InputDecoration(
         labelText: label,
-        helperText: readOnly ? '官方地址，不可改' : null,
       ),
     );
   }

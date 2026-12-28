@@ -17,12 +17,18 @@ export type DeliveredFile = {
 }
 
 export type AppSnapshot = {
+  ontologyAvailable?: boolean
   ontologyJob?:{id:string;message:string}
   conversations: Conversation[]
   activeId: string | null
   workDirectory: string
   groups: Array<{ name: string; path: string }>
   llmProviders: LlmProvider[]
+  defaultProviderId?: string
+  webSearch?: boolean
+  searchAllowed?: boolean
+  encryptedStorage?: boolean
+  ontology?: { bridgeUrl: string; keyFile: string; jobs: boolean; connectorId: string }
   activeProviderId: string
   selectedModel: string
   modelCatalog: string[]

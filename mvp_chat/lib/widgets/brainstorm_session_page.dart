@@ -55,7 +55,7 @@ class _BrainstormSessionPageState extends State<BrainstormSessionPage> {
     if (_capture?.running == true || committed || _starting) return;
     final cfg = store.doubaoAsrConfig;
     if (!cfg.hasKey) {
-      setState(() => _localError = '请先配置豆包 ASR API Key（设置或环境变量 DOUBAO_ASR_API_KEY）');
+      setState(() => _localError = '请先在设置中填写豆包 ASR API Key');
       return;
     }
     setState(() {

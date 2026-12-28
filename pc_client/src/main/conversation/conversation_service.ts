@@ -7,7 +7,7 @@ import type { RuntimeManager } from '../runtime/runtime_manager'
 import type { SettingsService } from '../settings/settings_service'
 import type { WorkspaceService } from '../workspace/workspace_service'
 import { resolveProject, restoreConversation } from './environment'
-import {eligible,operation,dynamicOntology} from './ontology_tools'
+import {operation,dynamicOntology} from './ontology_tools'
 import { ontologyContext } from './ontology'
 
 export class ConversationService {
@@ -160,6 +160,11 @@ export class ConversationService {
   }
 
   private activate(chat: Conversation) {
+    if (!chat.environment.providerId && this.settings.activeProviderId) {
+      chat.environment.providerId = this.settings.activeProviderId
+      chat.environment.model = this.settings.selectedModel
+      chat.threadId = null
+    }
     if (chat.environment.project && !this.runtime.targetFor(chat.id))
       this.workspace.ensureProjectDirectory(chat, this.visible)
     this.activeId = chat.id
@@ -190,6 +195,12 @@ export class ConversationService {
   }
 
   update(data: Record<string, unknown>) {
+    if (typeof data.ontologyOptOut === 'boolean') {
+      const chat = this.requireActive(data.conversationId)
+      if (this.runtime.targetFor(chat.id)) throw Error('请等待当前对话执行完成')
+      chat.ontologyOptOut = data.ontologyOptOut
+      chat.threadId = null
+    }
     if (data.feedback && typeof data.feedback === 'object') {
       const { message, value } = data.feedback as { message: string; value: number }
       const item = this.requireActive(data.conversationId).messages.find(
@@ -221,11 +232,16 @@ export class ConversationService {
     }
   }
 
-  private async projectContext(chat: Conversation, text: string) {
+  private async projectContext(chat: Conversation, text: string, enable?: () => void) {
     const project = chat.environment.project
     if (!project) return
     const work = await this.projects.currentWork()
     const current = resolveProject(work, chat.ownerId, project.projectId, project.taskId)
+    project.projectTitle = current.context.projectTitle
+    project.taskTitle = current.context.taskTitle
+    const otherConnectors = (ids: string[]) => ids.filter(id => id !== this.settings.connectorId)
+    if (!project.taskId && JSON.stringify(otherConnectors(project.connectorIds)) === JSON.stringify(otherConnectors(current.context.connectorIds)))
+      project.connectorIds = current.context.connectorIds
     if (JSON.stringify(current.context) !== JSON.stringify(project)) {
       throw new Error('项目配置已变更，请从项目中重新发起对话')
     }
@@ -238,9 +254,10 @@ export class ConversationService {
         chat.threadId = null
       }
     }
-    const ontology = !project.taskId && await ontologyContext(
-      work, project.projectId, this.settings.cloudBaseUrl, this.settings.cloudWorkspaceId, text,
-    )
+    const mode = this.projects.ontologyMode(chat, work)
+    if (mode) enable?.()
+    const ontology = mode && await ontologyContext(work, project.projectId, chat.workspaceId,
+      mode === 'bridge' ? this.settings.ontology : undefined)
     const previous=chat.messages.filter(m=>m.kind==='status'&&m.text.startsWith('本体预览 ')&&m.detail).at(-1)
     const previousDraft=previous?.detail&&ontology?JSON.parse(previous.detail).input:undefined
     const local = this.workspace.local.context(chat, text)
@@ -261,11 +278,13 @@ export class ConversationService {
     const before = chat.messages.length
     try {
       const command=/^(确认执行|验证回滚|重新预览)\s+([a-f0-9-]{36})$/.exec(text.trim())
-      if(command&&eligible(chat)){
+      if(command && chat.environment.project){
         const [,mode,approval]=command
         const card=chat.messages.find(m=>m.kind==='status'&&m.text.startsWith('本体预览 '+approval+'（'))
         if(!card)throw Error('请先在当前会话预览变更')
-        await this.projectContext(chat,'核验项目权限')
+        await this.projectContext(chat, text)
+        const source = card.detail && JSON.parse(card.detail).project
+        if (source && source !== chat.environment.project.projectId) throw Error('预览所属项目已变化')
         if(mode==='重新预览'){
           const params=card.detail&&JSON.parse(card.detail).input
           if(!params)throw Error('旧预览已过期，请在对话中重新生成方案')
@@ -278,15 +297,19 @@ export class ConversationService {
         if(!dry)await this.projects.refresh()
         return
       }
+      let useOntology = false
       const paths = this.workspace.local.forChat(chat)?.paths
       await this.runtime.execute(
         chat,
         { ...this.settings.runtimeSettings(), writableRoots: paths ? [paths.outputs, paths.cache] : [] },
         text,
         attachments,
-        (input) => this.projectContext(chat, input),
+        (input) => {
+          useOntology = false
+          return this.projectContext(chat, input, () => { useOntology = true })
+        },
         (draft) => this.drafts.set(chat.id, draft),
-        eligible(chat)&&/项目|计划|风险|任务|专家|本体|交付|排期|需求|授权|规则|验收|知识库|预览|调整|指派|重新生成|继续/.test(text)?args=>dynamicOntology(this.projects,chat,args):undefined,
+        () => useOntology ? args => dynamicOntology(this.projects, chat, args) : undefined,
       )
     } catch (error) {
       if (chat.messages.length === before) throw error

@@ -1,60 +1,28 @@
-import { test, expect } from '@playwright/test'
-import { AppStore } from '../../src/main/app_store'
-import { loadLiveEnv, tempCwd } from './support/codex_test_env'
+import { expect, test } from '@playwright/test'
+import { launchLiveApp, sendTask, waitTurnDone } from './support/launch'
 
-// Explicit opt-in. Use the live read-only projection as the identity/asset fixture, not a real employee session.
-test('001 项目对话能引用本体中的需求原文', async () => {
-  test.skip(process.env.ONTOLOGY_LIVE !== '1', 'Requires approved DeepSeek access to local 001 data')
-  const env = loadLiveEnv()
-  expect(env.state.activeProviderId).toBe('deepseek')
-  const response = await fetch('http://127.0.0.1:4318/api/query', {
-    method: 'POST',
-    body: JSON.stringify({
-      revision: (
-        await (await fetch('http://127.0.0.1:4318/api/model', { headers: { 'X-Ontology': '1' } })).json()
-      ).revision,
-      types: ['Project', 'Member', 'Asset'],
-    }),
-    headers: { 'X-Ontology': '1' },
-  })
-  const graph = await response.json()
-  const member = graph.nodes.find((n: any) => n.kind === 'Member')
-  const asset = graph.nodes.find((n: any) => n.title === '应用组原始需求.md')
-  const project = {
-    id: graph.project,
-    title: graph.nodes[0].title,
-    members: [member.id],
-    assets: [
-      {
-        id: asset.id,
-        name: asset.title,
-        version: Number(asset.fields.版本),
-        kind: 'file' as const,
-        size: 0,
-        updatedAt: 1,
-      },
-    ],
-  }
-  const state = { me: member.id, projects: [project] }
-  const store = new AppStore({ storeRoot: tempCwd('ontology_live_') })
-  store.load()
-  // Keep this test isolated from persistence of the user's provider settings.
-  store.persist = () => {}
-  store.settings.load({ ...env.state, codexBinaryPath: env.binary, codexHomePath: env.home })
-  store.projects.work = state
-  store.projects.currentWork = async () => state
-  const chat = store.chats.createConversation(project.id)
-  store.workspace.setWorkDirectory(chat, tempCwd('ontology_work_'), true)
+test('非默认空间的新项目可按本机配置调用本体，真实模型取回随机代号', async () => {
+  const live = await launchLiveApp({ space: 73 })
+  const { page, team } = live
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
   try {
-    await store.chats.sendUserMessage(
-      '只根据项目本体，引用需求原文第5段，给出一条对应的计划草案。不要调用工具，不要读写文件。',
-    )
-    const answer = chat.messages
-      .filter((m) => m.kind === 'assistantText')
-      .map((m) => m.text)
-      .join('')
-    expect(answer).toContain('团队级公共知识库')
+    await page.getByRole('link', { name: '项目', exact: true }).click()
+    await button('新建项目').click()
+    await page.getByLabel('项目名称').fill('交付验收')
+    await page.getByLabel('项目目标').fill('核实发布代号')
+    await button('创建项目').click()
+    await button('项目工作空间').click()
+    await button('本体能力').click()
+    await page.getByText('使用团队服务', { exact: true }).click()
+    await expect(page.getByText('已保存到本机')).toBeVisible()
+    await button('完成').click()
+    await button('发起项目对话').click()
+    await expect(page.locator('.ontology-mode')).toContainText('项目本体')
+    await sendTask(page, '请用项目本体的 query_objects 查询当前项目 releaseCode，只回复查到的发布代号。')
+    await waitTurnDone(page)
+    expect(team.calls).toContain('query_objects')
+    await expect(page.getByText(team.releaseCode, { exact: false }).last()).toBeVisible()
   } finally {
-    await store.dispose()
+    await live.close()
   }
 })

@@ -7,6 +7,8 @@ import { useAppStore } from '../stores/app_store'
 import './login.css'
 
 export function LoginPage() {
+  const team = useAppStore(s => s.cloudBaseUrl)
+  const [address, setAddress] = useState<string>()
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [visible, setVisible] = useState(false)
@@ -21,6 +23,11 @@ export function LoginPage() {
     setVisible(false)
     setError('')
     try {
+      if (address !== undefined && address !== team) {
+        const state = await window.api.saveSettings({ cloudBaseUrl: address })
+        useAppStore.getState().hydrate(state)
+        setAddress(state.cloudBaseUrl)
+      }
       await window.api.workRequest({ op: 'login', ...data })
       // 登录响应可能先于状态推送到达，必须核对主进程的完整会话。
       const { work, hydrate } = useAppStore.getState()
@@ -65,6 +72,9 @@ export function LoginPage() {
           }}
         >
           <form className="ui-form" onSubmit={signIn} aria-busy={busy}>
+            <label>团队服务地址
+              <input required placeholder="填写团队提供的服务地址" value={address ?? team} disabled={busy} onChange={e => setAddress(e.target.value)} />
+            </label>
             <label>
               用户名
               <input name="name" autoComplete="username" placeholder="请输入用户名" required />

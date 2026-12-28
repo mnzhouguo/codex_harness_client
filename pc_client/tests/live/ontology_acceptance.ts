@@ -7,24 +7,27 @@ import assert from 'node:assert/strict'
 import { SessionService } from '../../src/main/account/session_service'
 import { AppStore } from '../../src/main/app_store'
 import { loadLiveEnv } from './support/codex_test_env'
-import { operation, pilot } from '../../src/main/conversation/ontology_tools'
+import { projectKey } from '../../src/main/workspace/local_project'
+import { operation } from '../../src/main/conversation/ontology_tools'
 
 async function run() {
-  const session = new SessionService(safeStorage).restore('http://127.0.0.1:3780')
-  assert(session && session.space === 1, '本机登录不可用')
+  const env = loadLiveEnv()
+  const base = String(env.state.cloudBaseUrl || '')
+  const session = new SessionService(safeStorage).restore(base)
+  assert(session, '本机登录不可用')
   const work = await session.client.list()
-  const p = work.projects?.find((v) => v.id === pilot)
-  assert(p && work.me === session.work.me && p.title === 'AI for OpenHarmony 001项目', '当前员工不可访问 001')
+  const p = work.projects?.find((v) => v.id === process.env.ONTOLOGY_TEST_PROJECT)
+  assert(p && work.me === session.work.me, '请通过 ONTOLOGY_TEST_PROJECT 指定有权限的验收项目')
   const root = process.env.ONTOLOGY_ACCEPTANCE_TEMP
   assert(root && existsSync(root), '需要验收临时目录')
-  const store = new AppStore({ storeRoot: root })
+  const store = new AppStore({ storeRoot: root, safeStorage })
   try {
     store.load()
     store.persist = () => {}
-    const env = loadLiveEnv()
     store.settings.load({ ...env.state, codexBinaryPath: env.binary, codexHomePath: join(root, 'home') })
-    assert.equal(store.settings.cloudWorkspaceId, 1)
-    assert.equal(store.settings.cloudBaseUrl, 'http://127.0.0.1:3780')
+    store.settings.cloudWorkspaceId = session.space
+    store.settings.cloudBaseUrl = base
+    store.workspace.local.update(projectKey(base, session.space, work.me!, p.id), { op: 'ontology', mode: 'team' })
     await store.projects.attach(session.client, work, true, false)
     const chat = store.chats.createConversation(p.id)
     store.workspace.setWorkDirectory(chat, root, true)
@@ -69,7 +72,7 @@ async function run() {
     const engine = await call('execute_function', { name: 'match', text: '项目管理验收' })
     console.log('match', engine.candidates.length, engine.requiresGrant.length)
     await store.chats.sendUserMessage(
-      '001项目本体验收。必须仅用 enterprise_ontology 工具，先 query_objects 查询项目和 candidates，再 preview_action 实际预览。保留现有全部计划和上线任务，禁止修改现有任务，新增项目级知识库功能构建计划，关联原始需求第6段。已有的“团队空间知识库功能构建”计划下新增任务 A 团队库开发3天，B 团队库验收2天；新计划下任务 C 项目库开发3天，D 归档联验2天。A、B责任人童石。B与C必须同时依赖A，D同时依赖B和C，dependencies 填完整对应标题。若可见项目管理专家候选，顶层 grantExpert 填该专家ID，B的experts关联它。只预览，不操作文件，不执行，简要报告关键路径。',
+      '项目本体验收。必须仅用 enterprise_ontology 工具，先 query_objects 查询项目和 candidates，再 preview_action 实际预览。保留现有全部计划和上线任务，禁止修改现有任务，新增项目级知识库功能构建计划，关联原始需求第6段。已有的“团队空间知识库功能构建”计划下新增任务 A 团队库开发3天，B 团队库验收2天；新计划下任务 C 项目库开发3天，D 归档联验2天。A、B责任人童石。B与C必须同时依赖A，D同时依赖B和C，dependencies 填完整对应标题。若可见项目管理专家候选，顶层 grantExpert 填该专家ID，B的experts关联它。只预览，不操作文件，不执行，简要报告关键路径。',
     )
     const card = chat.messages
       .filter(

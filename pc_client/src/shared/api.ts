@@ -32,6 +32,8 @@ export function createApi(invoke: Invoke, onState: Subscribe) {
     revealFile: (id: string | null, path: string) => invoke<void>(IpcChannels.fileReveal, id, path),
     openDirectory: () => invoke<string | null>(IpcChannels.dialogOpenDirectory),
     pickFile: () => invoke<string | null>(IpcChannels.dialogOpenFile),
+    probeTeam: (base: string) => invoke<void>(IpcChannels.teamProbe, base),
+    probeModels: (provider: unknown) => invoke<string[]>(IpcChannels.modelProbe, provider),
     getSettings: () => invoke<AppSnapshot>(IpcChannels.settingsGet),
     saveSettings: (patch: unknown) => invoke<AppSnapshot>(IpcChannels.settingsSave, patch),
     minimize: () => invoke<void>(IpcChannels.windowMinimize),

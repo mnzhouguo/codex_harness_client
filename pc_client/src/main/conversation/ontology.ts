@@ -1,3 +1,5 @@
+import { config } from '../../core/client_config'
+import { isProjectMember } from '../project/team_client'
 import { readProjectContext } from './ontology_mcp'
 import type { WorkSnapshot } from '../../shared/models/project'
 
@@ -15,39 +17,21 @@ type Context = {
   assignments: { plan: string; member: string }[]
 }
 
-// The pilot is tied to one local workspace. Never forward credentials or user input.
 export async function ontologyContext(
   work: WorkSnapshot,
   projectId: string,
-  base: string,
   space: number,
-  text: string,
+  bridge?: { bridgeUrl: string; keyFile: string },
 ) {
-  if (
-    space !== 1 ||
-    base.replace(/\/$/, '') !== 'http://127.0.0.1:3780' ||
-    !/项目|任务|知识库|专家|本体|图谱|计划|排期|进度|风险|分工|指派|责任人|成员|需求|里程碑|交付|谁负责|提前|延期|分配/.test(
-      text,
-    )
-  )
-    return
-  const p = work.projects?.find((item) => item.id === projectId)
-  if (
-    !p ||
-    p.title !== 'AI for OpenHarmony 001项目' ||
-    p.phase === 'archived' ||
-    work.error ||
-    !work.me ||
-    !(p.owner === work.me || p.members?.includes(work.me))
-  )
-    return
+  const p = work.projects?.find(item => item.id === projectId)
+  if (!p || p.phase === 'archived' || work.error || !work.me || !isProjectMember(p, work.me)) return
   const members = new Set([p.owner, ...(p.members ?? [])])
   const people = work.people?.filter((m) => members.has(m.id) && !m.disabled) ?? []
   const name = (id?: string) =>
     people.find((m) => m.id === id)?.fullName || people.find((m) => m.id === id)?.name
   const current = {
     source: '当前项目服务，只读。新排期和分工属于草案，尚未提交。',
-    plans: p.plans?.slice(0, 40).map((a) => ({
+    plans: p.plans?.slice(0, config.ontology.plans).map((a) => ({
       title: a.title,
       stage: a.stage,
       due: a.due,
@@ -55,12 +39,13 @@ export async function ontologyContext(
     })),
     members: people.map((m) => ({ name: name(m.id), position: m.position })),
   }
+  if (!bridge) return current
   try {
     const projection: Context = await readProjectContext(
       p.id,
       work.me,
       space,
-      /需求|依据|原文|风险|计划|交付|排期|任务/.test(text),
+      true, bridge,
     )
     if (
       projection.project !== p.id ||
@@ -80,12 +65,12 @@ export async function ontologyContext(
                 source: asset.name,
                 version: r.version,
                 paragraph: r.paragraph,
-                text: r.text.slice(0, 400),
+                text: r.text.slice(0, config.ontology.excerptLength),
               },
             ]
           : []
       })
-      .slice(0, 20)
+      .slice(0, config.ontology.requirements)
     const verifiedAssignments = projection.assignments.flatMap((a) => {
       const plan = p.plans?.find((t) => t.id === a.plan && t.assignee === a.member)
       return plan && name(a.member) ? [{ plan: plan.title, member: name(a.member) }] : []
@@ -106,11 +91,7 @@ export async function ontologyContext(
           : []
       }),
       modelVersion: projection.modelVersion,
-      requirementsStatus: /需求|依据|原文|风险|计划|交付|排期|任务/.test(text)
-        ? requirements.length
-          ? '已读取可见段落'
-          : '没有可核对的可见段落'
-        : '本轮未加载',
+      requirementsStatus: requirements.length ? '已读取可见段落' : '没有可核对的可见段落',
       requirements,
       verifiedAssignments,
     }

@@ -443,7 +443,7 @@ class ChatComposerState extends State<ChatComposer> {
               Flexible(
                 child: Tooltip(
                   message:
-                      '当前提供商「${store.activeLlmProvider.name}」不支持 Codex CLI。请切换为自研 NAR，或到设置改用 Talkweb / DeepSeek。',
+                      '当前提供商「${store.activeLlmProvider.name}」不支持 Codex CLI。请切换为自研 NAR，或到设置选择支持 Responses 的提供商。',
                   child: Text(
                     '${store.activeLlmProvider.name} · 需 NAR',
                     style: AppTheme.subhead.copyWith(color: AppTheme.warn),

@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
+import { testProviders } from './fixtures/providers'
 import { JsonRpcClient } from '../src/core/json_rpc_client'
 import { AppStore } from '../src/main/app_store'
 import { registerHandlers, type Handler } from '../src/main/ipc/handlers'
@@ -21,11 +22,12 @@ function setup() {
   const root = mkdtempSync(join(tmpdir(), 'chat-test-'))
   roots.push(root)
   const store = new AppStore({ storeRoot: root })
+  const provider = { ...testProviders()[0], apiKey: 'test-secret' }
+  writeFileSync(join(root, 'desktop-state-v3.json'), JSON.stringify({ llmProviders: [provider], activeProviderId: provider.id }))
   store.load()
   store.settings.codexBinaryPath = 'fake'
   store.settings.codexHomePath = root
   store.workspace.setWorkDirectory(store.chats.active()!, root)
-  store.settings.llmProviders[0].apiKey = 'test-secret'
   const handlers = new Map<string, Handler>()
   registerHandlers(store, (key, fn) => handlers.set(key, fn))
   const calls: string[] = []
@@ -88,7 +90,7 @@ it('serializes sends before initialization and scopes actions to the running con
 
 it('migrates legacy data, protects established cwd, keeps model and file local, and clears stale threads', async () => {
   const { store, root, handlers } = setup()
-  const path = join(root, 'mvp_chat_state_v2.json')
+  const path = join(root, 'desktop-state-v3.json')
   writeFileSync(
     path,
     JSON.stringify({
@@ -182,6 +184,7 @@ it('rechecks project membership before starting Codex and keeps project director
       ],
     }),
   )
+  await store.changeService('https://team.example')
   await store.requestWork({ op: 'login' })
   const task = store.chats.createConversation('p', 't')
   expect(task.environment.cwd).not.toBe(root)

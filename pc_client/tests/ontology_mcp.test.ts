@@ -1,3 +1,7 @@
+import { desktopConnection } from './live/support/desktop_settings'
+import { testProviders } from './fixtures/providers'
+import { config } from '../src/core/client_config'
+import { projectKey } from '../src/main/workspace/local_project'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,40 +13,29 @@ import { readProjectContext } from '../src/main/conversation/ontology_mcp'
 
 // Real Helix, live DB and desktop MCP. Simulate the signed-in project list and Codex transport only.
 it.skipIf(process.env.ONTOLOGY_MCP_LIVE !== '1')(
-  '001 项目发消息时在模型请求中携带实时映射凭据',
+  '独立 MCP 项目发消息时在模型请求中携带实时映射凭据',
   async () => {
-    const url = 'http://127.0.0.1:4318/api/live'
-    const headers = { 'X-Ontology': '1' }
-    const s = await (await fetch(url, { headers })).json()
-    expect(s.published).toBe(true)
-    const g = await (
-      await fetch(url + '/graph', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ hash: s.map.hash, domain: '交付' }),
-      })
-    ).json()
-    const rows = (kind: string) => g.nodes.filter((n: any) => n.kind === kind).map((n: any) => n.fields)
-    const members = rows('Employee').map((r: any) => r.id)
+    const { base, bridge } = desktopConnection()
+    const space = Number(process.env.ONTOLOGY_TEST_SPACE)
+    expect(space).toBeGreaterThan(0)
+    const id = process.env.ONTOLOGY_TEST_PROJECT
+    const me = process.env.ONTOLOGY_TEST_MEMBER
+    if (!id || !me) throw Error('请指定本体服务已授权的验收项目和成员')
+    const data = await readProjectContext(id, me, space, true, bridge)
+    expect(data.project === id && data.space === space).toBe(true)
     const project = {
-      id: g.project,
-      title: rows('Project')[0].title,
-      members,
-      plans: rows('Plan'),
-      assets: rows('ProjectAsset').map((r: any) => ({
-        ...r,
-        name: r.asset_name,
-        version: Number(r.version),
+      id, title: '项目验收', members: [me], plans: data.plans,
+      assets: data.requirements.map((r: { asset: string; version: number }) => ({
+        id: r.asset, version: r.version, name: '资料', kind: 'file', size: 0, updatedAt: 1,
       })),
     }
-    expect(project.title).toBe('AI for OpenHarmony 001项目')
-    const state = { me: members[0], projects: [project] }
+    const state = { me, projects: [project] }
     const invalid = '00000000-0000-0000-0000-000000000000'
-    expect((await fetch('http://127.0.0.1:4318/mcp', { method: 'POST' })).status).toBe(403)
-    await expect(readProjectContext(invalid, state.me, 1, false)).rejects.toThrow()
-    await expect(readProjectContext(g.project, invalid, 1, false)).rejects.toThrow()
-    await expect(readProjectContext(g.project, state.me, 2, false)).rejects.toThrow()
-    const live = await readProjectContext(g.project, state.me, 1, false)
+    expect((await fetch(bridge.bridgeUrl + config.ontology.mcpRoute, { method: 'POST' })).status).toBe(403)
+    await expect(readProjectContext(invalid, state.me, space, false, bridge)).rejects.toThrow()
+    await expect(readProjectContext(id, invalid, space, false, bridge)).rejects.toThrow()
+    await expect(readProjectContext(id, state.me, space + 1, false, bridge)).rejects.toThrow()
+    const live = await readProjectContext(id, state.me, space, false, bridge)
     expect(live.plans.length).toBeGreaterThan(0)
     expect(live.requirements).toHaveLength(0)
     const root = mkdtempSync(join(tmpdir(), 'ontology-turn-'))
@@ -70,13 +63,16 @@ it.skipIf(process.env.ONTOLOGY_MCP_LIVE !== '1')(
       store.persist = () => {}
       store.settings.codexBinaryPath = 'fake'
       store.settings.codexHomePath = root
-      store.settings.llmProviders[0].apiKey = 'test-only'
+      store.settings.cloudBaseUrl = base
+      store.settings.update({ provider: { ...testProviders()[0], id: '', apiKey: 'test-only' }, ontology: bridge })
+      store.settings.cloudWorkspaceId = space
+      store.workspace.local.update(projectKey(store.settings.cloudBaseUrl, space, state.me, project.id), {op:'ontology',mode:'bridge'})
       store.projects.work = state
       store.projects.currentWork = async () => state
       const chat = store.chats.createConversation(project.id)
       store.workspace.setWorkDirectory(chat, root, true)
-      await store.chats.sendUserMessage('001项目提前3天交付有什么风险？结合需求给出计划草案。')
-      for (const marker of [s.map.id, 'verifiedPlans', live.plans[0].stage, '团队级公共知识库', 'turn/start'])
+      await store.chats.sendUserMessage('当前项目提前3天交付有什么风险？结合需求给出计划草案。')
+      for (const marker of [data.helixVersion, 'verifiedPlans', live.plans[0].stage, 'requirementsStatus', 'turn/start'])
         expect(payload.includes(marker), marker).toBe(true)
       expect(payload.includes('desktop.key')).toBe(false)
     } finally {

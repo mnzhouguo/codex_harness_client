@@ -13,6 +13,7 @@ test('首次发起项目对话可直接发送，产物保存在项目独立目�
     await page.getByLabel('项目目标').fill('生成测试文档')
     await page.getByRole('button', { name: '创建项目' }).click()
     await page.getByRole('button', { name: '发起项目对话' }).click()
+    await expect(page.locator('.ontology-mode')).toHaveCount(0)
     const group = page.locator('.group-trigger')
     await expect(group).toContainText('目录验证')
     const cwd = (await group.getAttribute('title'))!

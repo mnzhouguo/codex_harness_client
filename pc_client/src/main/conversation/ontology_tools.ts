@@ -1,9 +1,7 @@
 import type { Conversation } from '../../shared/models/conversation'
 import type { ProjectService } from '../project/project_service'
-import { callOntology } from './ontology_mcp'
 import { createTimelineItem } from '../../shared/models/message'
 import { randomUUID } from 'node:crypto'
-export const pilot = '7df3fcb4-fe94-4f25-8876-53eb49108679'
 const operations = [
   'search_ontology',
   'describe_type',
@@ -28,15 +26,6 @@ export const ontologyTool = {
     additionalProperties: false,
   },
 }
-export function eligible(chat: Conversation) {
-  const p = chat.environment.project
-  return (
-    p?.projectId === pilot &&
-    !p.taskId &&
-    chat.origin.replace(/\/$/, '') === 'http://127.0.0.1:3780' &&
-    chat.workspaceId === 1
-  )
-}
 export async function operation(
   service: ProjectService,
   chat: Conversation,
@@ -45,14 +34,12 @@ export async function operation(
   approval?: string,
 ) {
   if (
-    !eligible(chat) ||
     service.work.me !== chat.ownerId ||
     (!operations.includes(tool) &&
       !(['verify_action', 'execute_action'].includes(tool) && approval && approval === input.previewId))
   )
     throw Error('不允许此操作')
-  const ticket = await service.ontologyTicket(pilot, chat.id, tool, approval)
-  const result = await callOntology(tool, { project: pilot, thread: chat.id, input, ticket })
+  const result = await service.ontologyRequest(chat, tool, input, approval)
   if (tool === 'preview_action') {
     const text = '本体预览 ' + result.previewId + '（尚未执行）\n' + JSON.stringify(result.changes, null, 2)
     chat.messages.push(
@@ -60,7 +47,7 @@ export async function operation(
         id: randomUUID(),
         kind: 'status',
         text,
-        detail: JSON.stringify({ input, expires: result.expires, after: result.after }),
+        detail: JSON.stringify({ project: chat.environment.project?.projectId, input, expires: result.expires, after: result.after }),
       }),
     )
   }

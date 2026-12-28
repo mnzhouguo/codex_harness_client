@@ -18,7 +18,7 @@ dist/
 /mvp_chat/.packages
 /mvp_chat/.flutter-plugins
 
-# Local Codex / NAR runtime state (keep README + config.toml)
+# Local Codex / NAR runtime state (keep README)
 runtime/_as_*.txt
 runtime/codex-home/.sandbox/
 runtime/codex-home/.sandbox-bin/
@@ -35,6 +35,7 @@ runtime/codex-home/*.lock
 runtime/codex-home/installation_id
 runtime/codex-home/.sandbox_migration
 runtime/codex-home/auth.json
+runtime/codex-home/config.toml
 
 # Local session / secrets
 runtime/codex-home/cap_sid

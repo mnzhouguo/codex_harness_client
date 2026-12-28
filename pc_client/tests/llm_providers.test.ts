@@ -1,37 +1,41 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { testProviders } from './fixtures/providers'
 import os from 'node:os'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import {
-  builtinDeepseek,
-  builtinTalkweb,
-  mergeProviders,
   modelsForProvider,
   resolveCodexProvider,
   syncCodexHomeConfig,
 } from '../src/core/llm_providers'
 
+function firstProvider(apiKey: string, defaultModel = testProviders()[0].defaultModel) {
+  return { ...testProviders()[0], apiKey, defaultModel }
+}
+const secondProvider = (apiKey: string) => ({ ...testProviders()[1], apiKey })
+
 describe('llm_providers', () => {
   it('models come from current provider only', () => {
-    const provider = builtinTalkweb('k', 'gpt-6.3-astra')
-    expect(modelsForProvider(provider, ['gpt-6.3-astra', 'other'])).toContain('gpt-6.3-astra')
+    const provider = firstProvider('k', 'alpha-model')
+    expect(modelsForProvider(provider, ['alpha-model', 'other'])).toContain('alpha-model')
   })
 
   it('rejects non-responses provider for Codex start', () => {
-    const chatOnly = { ...builtinTalkweb('k'), wireApi: 'chat' }
+    const chatOnly = { ...firstProvider('k'), wireApi: 'chat' }
     const resolved = resolveCodexProvider([chatOnly], chatOnly.id)
     expect(resolved?.wireApi === 'responses' || resolved == null).toBe(true)
     expect(resolved?.id === chatOnly.id && resolved.wireApi !== 'responses').toBe(false)
   })
 
   it('does not send to another provider when the selected provider is missing', () => {
-    expect(resolveCodexProvider([builtinTalkweb('k')], 'removed')).toBeNull()
+    expect(resolveCodexProvider([firstProvider('k')], 'removed')).toBeNull()
   })
 
-  it('merges builtin providers', () => {
-    const merged = mergeProviders([])
-    expect(merged.map((p) => p.id)).toEqual(['talkweb', 'deepseek'])
+  it('never generates a provider implicitly', ({ onTestFinished }) => {
+    const homePath = mkdtempSync(join(tmpdir(), 'pc_empty_'))
+    onTestFinished(() => rmSync(homePath, { recursive: true }))
+    expect(() => syncCodexHomeConfig({ homePath, providers: testProviders(), codexProvider: null })).toThrow('设置')
   })
 
   it('rejects personal Codex home before writing config', () => {
@@ -49,11 +53,12 @@ describe('llm_providers', () => {
   it('syncs live standalone web search into Codex home', ({ onTestFinished }) => {
     const home = mkdtempSync(join(tmpdir(), 'pc_codex_home_'))
     onTestFinished(() => rmSync(home, { recursive: true }))
-    const deepseek = builtinDeepseek('k')
+    const second = secondProvider('k')
     syncCodexHomeConfig({
       homePath: home,
-      providers: [builtinTalkweb('k'), deepseek],
-      codexProvider: deepseek,
+      providers: [firstProvider('k'), second],
+      codexProvider: second,
+      webSearch: true,
     })
     const toml = readFileSync(join(home, 'config.toml'), 'utf8')
     expect(toml).toContain('web_search = "live"')

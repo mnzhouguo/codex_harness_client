@@ -6,7 +6,8 @@ export type LlmProvider = {
   defaultModel: string
   wireApi: string
   envKey: string
-  builtin: boolean
+  catalogPath?: string
+  models?: string[]
 }
 
 export function supportsCodex(provider: LlmProvider): boolean {

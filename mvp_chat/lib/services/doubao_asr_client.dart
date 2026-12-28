@@ -98,7 +98,7 @@ class DoubaoAsrClient {
     String? uid,
   }) async {
     if (!config.hasKey) {
-      throw StateError('未配置豆包 ASR API Key（DOUBAO_ASR_API_KEY / 设置）。');
+      throw StateError('请先在设置中填写豆包 ASR API Key。');
     }
     final requestId = uuid();
     final connectId = uuid();

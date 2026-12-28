@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { gunzipSync } from 'node:zlib'
 import WebSocket from 'ws'
+import { config } from '../../core/client_config'
 
 function frame(type: number, body: Buffer) {
   const header = Buffer.from([0x11, type, type === 0x10 ? 0x10 : 0, 0, 0, 0, 0, 0])
@@ -32,8 +33,8 @@ export class DoubaoAsrClient {
 
   start(apiKey: string, onText: (text: string) => void, onClose: () => void): Promise<void> {
     if (!apiKey.trim()) throw Error('请先在设置中配置语音识别')
-    const socket = new WebSocket('wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async', {
-      handshakeTimeout: 10000,
+    const socket = new WebSocket(config.transport.speechUrl, {
+      handshakeTimeout: config.transport.speechTimeoutMs,
       headers: {
         'X-Api-Key': apiKey.trim(),
         'X-Api-Resource-Id': 'volc.seedasr.sauc.duration',

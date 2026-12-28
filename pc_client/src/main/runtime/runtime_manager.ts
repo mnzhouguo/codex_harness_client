@@ -10,7 +10,7 @@ import { createTimelineItem } from '../../shared/models/message'
 import { AppServerSession } from './app_server_session'
 import { RuntimeSupervisor } from './runtime_supervisor'
 
-type RuntimeSettings = { binary: string; home: string; providers: LlmProvider[]; meeting?: boolean; writableRoots?: string[] }
+type RuntimeSettings = { binary: string; home: string; providers: LlmProvider[]; webSearch?: boolean; meeting?: boolean; writableRoots?: string[] }
 type Run = RunTarget & { stopping: boolean; queued: string[] }
 
 let initializing = Promise.resolve()
@@ -211,7 +211,7 @@ class ConversationRuntime {
     const { binary, home, providers } = settings
     const env = chat.environment
     const provider = resolveCodexProvider(providers, env.providerId)
-    if (!provider) throw new Error('当前提供商不存在或不支持 responses')
+    if (!provider || !env.model) throw new Error('请先在「设置 → 模型配置」中添加并选择可用的模型')
     if (!hasKey(provider)) throw new Error('未配置 API Key')
     if (!binary || !home) throw new Error('请配置自编译 Codex 和 CODEX_HOME')
     const key = JSON.stringify([
@@ -219,6 +219,8 @@ class ConversationRuntime {
       home,
       provider.id,
       provider.baseUrl,
+      provider.defaultModel,
+      settings.webSearch,
       provider.envKey,
       provider.apiKey,
       chat.origin,
@@ -230,11 +232,11 @@ class ConversationRuntime {
     if (this.session && this.processKey === key) return this.session
     await this.release()
     try {
-      syncCodexHomeConfig({ homePath: home, providers, codexProvider: provider })
+      syncCodexHomeConfig({ homePath: home, providers, codexProvider: provider, webSearch: settings.webSearch })
       const rpc = await this.supervisor.start({
         codexBinary: binary,
         codexHome: home,
-        extraEnv: { [provider.envKey]: provider.apiKey, NAR_API_KEY: provider.apiKey },
+        extraEnv: { [provider.envKey]: provider.apiKey },
       })
       const session = new AppServerSession(rpc, this.protocolPath, settings.meeting)
       session.onChanged = this.changed
@@ -278,7 +280,7 @@ class ConversationRuntime {
     files: string[],
     projectContext: (input: string) => Promise<string | undefined>,
     restoreDraft: (text: string) => void,
-    ontology?: (args:unknown)=>Promise<unknown>,
+    getOntology?: () => AppServerSession["ontology"],
   ) {
     if (this.current || this.closing) throw new Error('其他回合正在执行，请等待结束')
     const env = chat.environment
@@ -296,6 +298,7 @@ class ConversationRuntime {
         if (run.stopping) break
         const session = await this.prepare(chat, settings)
         if (run.stopping) break
+        const ontology = getOntology?.()
         if(Boolean(chat.ontologyThread)!==Boolean(ontology))chat.threadId=null
         chat.ontologyThread=Boolean(ontology)
         session.ontology=ontology

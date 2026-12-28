@@ -1,11 +1,5 @@
-﻿# 二次开发 CODEX_HOME
+# 客户端专用 CODEX_HOME
 
-此目录专供 codex_harness / pc_client 二次开发。
+引擎启动时根据「设置 → 模型配置」和「高级设置」生成本机 config.toml。此文件由引擎启动流程生成，修改模型请使用客户端设置。
 
-- 官方本机 Codex：C:\Users\admin\.codex（与本目录隔离）
-- 本目录不需要 OpenAI / ChatGPT 登录
-- CLI / app-server 运行时不依赖 auth.json
-- 只有当你接「需要鉴权的模型 Provider」时，才在 config.toml 或环境变量里配该 Provider 的 key
-
-启动：
-  set CODEX_HOME=D:\code\codex_harness_client\runtime\codex-home
+密钥由客户端注入引擎进程。请勿在此存放凭证、提交本机信任目录或与个人 Codex 配置混用。

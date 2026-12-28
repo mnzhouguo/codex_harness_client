@@ -2,75 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:path/path.dart' as p;
-import 'package:toml/toml.dart';
-
 import '../models/llm_provider.dart';
-
-const defaultNarBaseUrl = 'https://llm.talkweb.com.cn/v1';
-const defaultNarModel = 'glm-5.3';
-
-typedef CodexCatalog = ({
-  String baseUrl,
-  String envKey,
-  String token,
-  String model,
-  String providerId,
-});
-
-CodexCatalog? readCodexResponsesCatalog(
-    String homePath, String providerOverride) {
-  final file = File(p.join(homePath, 'config.toml'));
-  try {
-    final config = TomlDocument.parse(file.readAsStringSync()).toMap();
-    final profiles = config['profiles'];
-    final profile = profiles is Map ? profiles[config['profile']] : null;
-    final effective = {...config, if (profile is Map) ...profile};
-    final name = providerOverride.isNotEmpty
-        ? providerOverride
-        : effective['model_provider'];
-    final providers = effective['model_providers'];
-    final provider = providers is Map ? providers[name] : null;
-    if (provider is! Map ||
-        (provider['wire_api'] ?? 'responses') != 'responses') return null;
-    final url = provider['base_url']?.toString() ?? '';
-    if (url.trim().isEmpty) return null;
-    return (
-      baseUrl: url,
-      envKey: provider['env_key']?.toString() ?? '',
-      token: provider['experimental_bearer_token']?.toString() ?? '',
-      model: effective['model']?.toString() ?? '',
-      providerId: name?.toString() ?? '',
-    );
-  } on Exception {
-    return null;
-  }
-}
-
-/// 兼容旧调用名。
-CodexCatalog? readCodexTalkwebCatalog(
-        String homePath, String providerOverride) =>
-    readCodexResponsesCatalog(homePath, providerOverride);
-
-CodexCatalog? catalogFromProvider(LlmProvider? provider) {
-  if (provider == null || !provider.supportsCodex) return null;
-  return (
-    baseUrl: provider.baseUrl,
-    envKey: provider.envKey,
-    token: '',
-    model: provider.defaultModel,
-    providerId: provider.id,
-  );
-}
-
-String resolveProviderApiKey(LlmProvider provider, {String? fallbackNarKey}) {
-  if (provider.apiKey.trim().isNotEmpty) return provider.apiKey.trim();
-  if (provider.envKey == 'NAR_API_KEY' &&
-      (fallbackNarKey?.trim().isNotEmpty ?? false)) {
-    return fallbackNarKey!.trim();
-  }
-  return Platform.environment[provider.envKey] ?? '';
-}
 
 /// Loads the OpenAI-compatible model directory exposed by the configured gateway.
 Future<List<String>> fetchModelIds(String baseUrl, String apiKey,
@@ -125,10 +57,8 @@ Future<List<String>> fetchModelIds(String baseUrl, String apiKey,
 }
 
 Future<List<String>> fetchModelsForProvider(LlmProvider provider) {
-  // Talkweb 等可能带 supported_endpoint_types=openai-response；
-  // DeepSeek /models 通常无该字段，需回退普通 openai 列表。
-  final primary =
-      provider.supportsCodex ? 'openai-response' : 'openai';
+  // 未标注 supported_endpoint_types 的服务使用普通模型列表。
+  final primary = provider.supportsCodex ? 'openai-response' : 'openai';
   return fetchModelIds(provider.baseUrl, provider.apiKey, endpointType: primary)
       .then((ids) async {
     if (ids.isNotEmpty) return ids;

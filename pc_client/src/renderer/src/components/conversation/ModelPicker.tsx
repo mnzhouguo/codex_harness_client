@@ -5,12 +5,14 @@ import { WorkspaceIcon } from '../ui/WorkspaceIcon'
 
 export function ModelPicker({
   providerId,
+  options,
   iconOnly = false,
   expanded = false,
   value,
   onPick,
 }: {
   providerId?: string
+  options?: string[]
   iconOnly?: boolean
   expanded?: boolean
   value?: string
@@ -24,7 +26,8 @@ export function ModelPicker({
   const activeId = useAppStore((s) => s.activeProviderId)
   const targetId = providerId ?? activeId
   const fallback = providers.find((p) => p.id === targetId)?.defaultModel ?? (targetId === activeId ? selected : '')
-  const models = targetId === activeId && catalog.length ? catalog : [fallback].filter(Boolean)
+  const available = options ?? (targetId === activeId ? catalog : providers.find(p => p.id === targetId)?.models)
+  const models = available?.length ? available : [value || fallback].filter(Boolean)
   const [open, setOpen] = useState(false)
   const menu = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -65,6 +68,7 @@ export function ModelPicker({
       </button>
       {open && (
         <div className="model-menu">
+          {!models.length && <small>请先探测模型</small>}
           {models.map((id) => (
             <button
               key={id}

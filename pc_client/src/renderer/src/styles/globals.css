@@ -752,3 +752,12 @@ button { cursor: pointer; }
 .global-search section p {display:flex;align-items:center;justify-content:center;gap:14px;color:#727272;flex-direction:column;height:100%}
 .global-search section svg {color:#ddd}
 .global-search footer {border-top:1px solid #eee;color:#666;background:white;padding:10px 24px}
+
+.settings-card .provider-list { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 16px; }
+.settings-card .provider-list button { max-width: 100%; overflow-wrap: anywhere; }
+.settings-notice { color: #167251; margin-top: 12px; font-size: 13px; }
+.bridge-settings { margin-top: 12px; }
+.bridge-settings summary { cursor: pointer; font-weight: 600; padding: 8px 0; }
+.bridge-settings .path-field { margin: 12px 0 16px; }
+.ontology-mode { flex-shrink: 0; padding: 5px 9px; font-size: 12px; border-radius: 7px; color: var(--ink-muted); }
+.ontology-mode[aria-pressed=true] { background: #e3f7f1; color: #086750; }

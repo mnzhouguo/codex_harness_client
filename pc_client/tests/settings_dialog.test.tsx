@@ -2,19 +2,19 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
-import { defaultProviders } from '../src/core/llm_providers'
+import { testProviders } from './fixtures/providers'
 import { SettingsDialog } from '../src/renderer/src/components/settings/SettingsDialog'
 import { directoryDefaults } from '../src/shared/models/local_workspace'
 import { useAppStore } from '../src/renderer/src/stores/app_store'
 
-function open(route = '/') {
+function open(route = '/', providers = testProviders()) {
   const saveSettings = vi.fn().mockResolvedValue({ doubaoAsrApiKey: '••••••••' })
   vi.stubGlobal('api', { saveSettings, detectCodexBinary: vi.fn(), workList: vi.fn().mockResolvedValue({}), localWorkspace: vi.fn() })
   useAppStore.setState({
     settingsOpen: true,
-    activeProviderId: 'talkweb',
-    llmProviders: defaultProviders(),
-    modelCatalog: ['talkweb-model'],
+    activeProviderId: providers[0]?.id ?? '',
+    llmProviders: providers,
+    modelCatalog: providers.map(p => p.defaultModel).slice(0, 1),
   })
   render(<MemoryRouter initialEntries={[route]}><SettingsDialog /></MemoryRouter>)
   return saveSettings
@@ -127,19 +127,19 @@ it('keeps the signed-in employee when a settings response contains stale workspa
 it('keeps provider drafts separate from the active conversation and each other', () => {
   open()
   click('模型配置')
-  fireEvent.change(screen.getByPlaceholderText('NAR_API_KEY'), { target: { value: 'draft' } })
+  fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'draft' } })
   click('高级设置')
   click('模型配置')
-  click('DeepSeek')
-  expect(screen.getByDisplayValue('https://api.deepseek.com')).toBeTruthy()
-  expect((screen.getByPlaceholderText('DEEPSEEK_API_KEY') as HTMLInputElement).value).toBe('')
+  click('BETA')
+  expect(screen.getByDisplayValue('https://beta.example/v1')).toBeTruthy()
+  expect((screen.getByLabelText('API Key') as HTMLInputElement).value).toBe('')
   click('获取可用模型')
-  expect(screen.queryByText('talkweb-model')).toBeNull()
-  expect(screen.getByText('deepseek-flash')).toBeTruthy()
+  expect(screen.queryByText('alpha-model')).toBeNull()
+  expect(screen.getByText('beta-model')).toBeTruthy()
   fireEvent.keyDown(screen.getByRole('button', { name: '获取可用模型' }), { key: 'Escape' })
-  expect(screen.queryByText('deepseek-flash')).toBeNull()
+  expect(screen.queryByText('beta-model')).toBeNull()
   expect(screen.getByRole('dialog', { name: '设置' })).toBeTruthy()
-  click('Talkweb · 当前')
+  click('ALPHA · 当前')
   expect(screen.getByDisplayValue('draft')).toBeTruthy()
 })
 
@@ -160,4 +160,23 @@ it('shows the current cloud connection and refreshes projects only on request', 
   await screen.findByText(/项目刷新失败/)
   click('刷新项目')
   await screen.findByText('项目列表已刷新。')
+})
+
+it('starts the first model setup without prefilled names, services or model IDs', async () => {
+  const save = open('/', [])
+  click('模型配置')
+  expect(screen.queryByRole('button', { name: '新增' })).toBeNull()
+  for (const [label, value] of [['提供商名称', '研发'], ['服务地址', 'https://test.example/v1'],
+    ['API Key', 'test-only'], ['默认模型', 'fixture-one']]) {
+    const input = screen.getByLabelText(label) as HTMLInputElement
+    expect(input.value).toBe('')
+    fireEvent.change(input, { target: { value } })
+  }
+  const [provider] = testProviders()
+  save.mockResolvedValueOnce({ llmProviders: [provider], defaultProviderId: provider.id, activeProviderId: provider.id,
+    selectedModel: provider.defaultModel, modelCatalog: [] })
+  click('保存并设为默认')
+  await screen.findByText('已保存并设为默认提供商')
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({ activate: true,
+    provider: expect.objectContaining({ name: '研发', defaultModel: 'fixture-one' }) }))
 })

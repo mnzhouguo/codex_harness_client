@@ -1,3 +1,4 @@
+import type { OntologyMode } from './project'
 export const directoryNames = {
   root: '项目根目录',
   work: '项目工作目录',
@@ -20,6 +21,7 @@ export type LocalItem = {
   revision: string
 }
 export type LocalWorkspace = {
+  ontologyMode?: OntologyMode
   paths: LocalPaths
   overrides: PathInput
   suggestedRoot: string
@@ -30,6 +32,7 @@ export type LocalWorkspace = {
 }
 export type LocalAction =
   | { op: 'configure'; paths: PathInput }
+  | { op: 'ontology'; mode: OntologyMode }
   | { op: 'reset' }
   | { op: 'default'; expert?: string; cloudExpert?: string }
   | { op: 'save'; kind: LocalKind; name: string; content: string; enabled: boolean; revision?: string }

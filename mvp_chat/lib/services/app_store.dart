@@ -181,12 +181,11 @@ class AppStore extends ChangeNotifier {
   String codexHomePath = '';
   String codexModel = '';
   String codexModelProvider = '';
-  CodexCatalog? codexCatalog;
 
   String narLibraryPath = '';
-  String narBaseUrl = defaultNarBaseUrl;
+  String narBaseUrl = '';
   String narApiKey = '';
-  String narModel = defaultNarModel;
+  String narModel = '';
 
   /// 豆包 ASR（头脑风暴）；勿写入仓库，仅本地持久化。
   String doubaoAsrApiKey = '';
@@ -205,15 +204,11 @@ class AppStore extends ChangeNotifier {
     return null;
   }
 
-  DoubaoAsrConfig get doubaoAsrConfig => DoubaoAsrConfig(
-        apiKey: doubaoAsrApiKey.trim().isNotEmpty
-            ? doubaoAsrApiKey
-            : (Platform.environment['DOUBAO_ASR_API_KEY'] ?? ''),
-      );
+  DoubaoAsrConfig get doubaoAsrConfig => DoubaoAsrConfig(apiKey: doubaoAsrApiKey);
 
   /// 模型提供商列表；全局当前提供商（Codex / NAR 共用切换）。
-  List<LlmProvider> llmProviders = defaultProviders();
-  String activeProviderId = talkwebProviderId;
+  List<LlmProvider> llmProviders = [];
+  String activeProviderId = '';
 
   bool autoStartRuntime = true;
   bool loaded = false;
@@ -270,7 +265,6 @@ class AppStore extends ChangeNotifier {
       '${DateTime.now().millisecondsSinceEpoch}_${Random().nextInt(1 << 32)}';
 
   Future<void> load() async {
-    var hasSavedNarModel = false;
     try {
       _store ??= await LocalStore.open('mvp_chat_state_v2.json');
       final rawText = await _store!.read();
@@ -298,15 +292,14 @@ class AppStore extends ChangeNotifier {
         final savedModel = (raw['narModel'] as String?)?.trim();
         if (savedModel != null && savedModel.isNotEmpty) {
           narModel = savedModel;
-          hasSavedNarModel = true;
         }
         final rawProviders = raw['llmProviders'];
-        if (rawProviders is List && rawProviders.isNotEmpty) {
-          llmProviders = mergeProviders([
+        if (rawProviders is List) {
+          llmProviders = [
             for (final e in rawProviders)
               if (e is Map<String, dynamic>) LlmProvider.fromJson(e)
               else if (e is Map) LlmProvider.fromJson(Map<String, dynamic>.from(e)),
-          ]);
+          ];
         } else {
           llmProviders = migrateFromLegacy(
             narBaseUrl: narBaseUrl,
@@ -318,9 +311,9 @@ class AppStore extends ChangeNotifier {
         activeProviderId =
             (raw['activeProviderId'] as String?)?.trim().isNotEmpty == true
                 ? (raw['activeProviderId'] as String).trim()
-                : talkwebProviderId;
+                : codexModelProvider;
         if (findProvider(llmProviders, activeProviderId) == null) {
-          activeProviderId = llmProviders.first.id;
+          activeProviderId = llmProviders.isEmpty ? '' : llmProviders.first.id;
         }
         _syncRuntimeFieldsFromProviders();
         autoStartRuntime =
@@ -378,7 +371,6 @@ class AppStore extends ChangeNotifier {
       final detected = await detectDefaultNarLibraryPath();
       narLibraryPath = detected ?? defaultNarLibraryPath();
     }
-    codexCatalog = readCodexTalkwebCatalog(codexHomePath, codexModelProvider);
     const legacyPrefix = '调用 自研 NAR 失败：';
     NarRuntime? formatter;
     for (final conv in conversations) {
@@ -393,32 +385,6 @@ class AppStore extends ChangeNotifier {
           }
         }
       }
-    }
-    final talkweb = findProvider(llmProviders, talkwebProviderId);
-    if (narApiKey.trim().isEmpty) {
-      final processKey = Platform.environment['NAR_API_KEY'];
-      if (processKey != null && processKey.trim().isNotEmpty) {
-        narApiKey = processKey.trim();
-        if (talkweb != null && talkweb.apiKey.trim().isEmpty) {
-          talkweb.apiKey = narApiKey;
-        }
-      }
-    }
-    final envDoubao = Platform.environment['DOUBAO_ASR_API_KEY'];
-    if (doubaoAsrApiKey.trim().isEmpty && (envDoubao ?? '').trim().isNotEmpty) {
-      doubaoAsrApiKey = envDoubao!.trim();
-    }
-    final envBase = Platform.environment['NAR_BASE_URL'];
-    if ((envBase ?? '').trim().isNotEmpty &&
-        talkweb != null &&
-        talkweb.baseUrl == defaultNarBaseUrl) {
-      talkweb.baseUrl = envBase!.trim();
-    }
-    final envModel = Platform.environment['NAR_MODEL'];
-    if ((envModel ?? '').trim().isNotEmpty &&
-        !hasSavedNarModel &&
-        talkweb != null) {
-      talkweb.defaultModel = envModel!.trim();
     }
     _syncRuntimeFieldsFromProviders();
     await _persistCodexProviderConfig();
@@ -444,7 +410,7 @@ class AppStore extends ChangeNotifier {
       }
     }
 
-    if (autoStartRuntime && hasWorkDirectory) {
+    if (autoStartRuntime && hasWorkDirectory && activeLlmProvider.hasKey) {
       await startRuntime();
     } else {
       notifyListeners();
@@ -505,7 +471,7 @@ class AppStore extends ChangeNotifier {
     }
     notifyListeners();
     await save();
-    if (autoStartRuntime && hasWorkDirectory) {
+    if (autoStartRuntime && hasWorkDirectory && activeLlmProvider.hasKey) {
       await startRuntime();
     }
   }
@@ -516,6 +482,9 @@ class AppStore extends ChangeNotifier {
       if (cwd.isEmpty) {
         throw StateError('工程工作目录未配置');
       }
+      if (activeProviderId.isEmpty || activeLlmProvider.baseUrl.isEmpty || selectedModel.isEmpty) {
+        throw StateError('请先在设置中配置模型提供商和默认模型');
+      }
       await _disposeSession();
 
       if (chatEngine == ChatEngine.codex) {
@@ -523,18 +492,15 @@ class AppStore extends ChangeNotifier {
         if (!codexProvider.supportsCodex) {
           throw StateError(
             '当前提供商「${codexProvider.name}」不支持 Codex CLI。'
-            '请在设置中改用 Talkweb / DeepSeek，或将引擎切换为自研 NAR。',
+            '请在设置中选择支持 Responses 的提供商，或将引擎切换为自研 NAR。',
           );
         }
-        final key = resolveProviderApiKey(codexProvider, fallbackNarKey: narApiKey);
+        final key = codexProvider.apiKey.trim();
         if (key.isEmpty) {
           throw StateError('请先为 ${codexProvider.name} 填写 API Key');
         }
         await _persistCodexProviderConfig();
         final extraEnv = <String, String>{codexProvider.envKey: key};
-        if (codexProvider.envKey != 'NAR_API_KEY') {
-          extraEnv['NAR_API_KEY'] = key;
-        }
         final cli = deviceCliPath.trim();
         if (cli.isNotEmpty) {
           final cliDir =
@@ -564,7 +530,7 @@ class AppStore extends ChangeNotifier {
         await NarRuntime.probeAsync(
           systemPrompt: await _loadAssistantPrompt(),
           libraryPath: libraryPath,
-          baseUrl: narCompatibleBaseUrl(provider),
+          baseUrl: narBaseUrl,
           apiKey: key,
           model: provider.defaultModel,
           workspace: cwd,
@@ -1599,7 +1565,7 @@ class AppStore extends ChangeNotifier {
   }
 
   LlmProvider get activeLlmProvider =>
-      findProvider(llmProviders, activeProviderId) ?? llmProviders.first;
+      findProvider(llmProviders, activeProviderId) ?? LlmProvider.empty();
 
   /// Codex 仅在当前提供商支持 responses 时可用；不再静默回退到其它提供商。
   LlmProvider? get codexLlmProvider {
@@ -1612,18 +1578,15 @@ class AppStore extends ChangeNotifier {
 
   void _syncRuntimeFieldsFromProviders() {
     final active = activeLlmProvider;
-    narBaseUrl = narCompatibleBaseUrl(active);
+    narBaseUrl = active.baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
     narApiKey = active.apiKey;
-    narModel =
-        active.defaultModel.isEmpty ? defaultNarModel : active.defaultModel;
+    narModel = active.defaultModel;
     if (active.supportsCodex) {
       codexModelProvider = active.id;
       codexModel = active.defaultModel;
-      codexCatalog = catalogFromProvider(active);
     } else {
       codexModelProvider = '';
       codexModel = '';
-      codexCatalog = null;
     }
   }
 
@@ -1662,23 +1625,11 @@ class AppStore extends ChangeNotifier {
     if (id.isEmpty) return;
     final index = llmProviders.indexWhere((e) => e.id == id);
     if (index >= 0) {
-      final existing = llmProviders[index];
-      if (existing.builtin) {
-        if (existing.id != deepseekProviderId) {
-          existing.baseUrl = provider.baseUrl.trim().isEmpty
-              ? existing.baseUrl
-              : provider.baseUrl.trim();
-        }
-        existing.apiKey = provider.apiKey;
-        existing.defaultModel = provider.defaultModel.trim().isEmpty
-            ? existing.defaultModel
-            : provider.defaultModel.trim();
-      } else {
-        llmProviders[index] = provider;
-      }
+      llmProviders[index] = provider;
     } else {
       llmProviders.add(provider);
     }
+    if (activeProviderId.isEmpty) activeProviderId = id;
     _syncRuntimeFieldsFromProviders();
     await _persistCodexProviderConfig();
     notifyListeners();
@@ -1687,10 +1638,10 @@ class AppStore extends ChangeNotifier {
 
   Future<void> deleteLlmProvider(String id) async {
     final provider = findProvider(llmProviders, id);
-    if (provider == null || provider.builtin) return;
+    if (provider == null) return;
     llmProviders.removeWhere((e) => e.id == id);
     if (activeProviderId == id) {
-      activeProviderId = llmProviders.first.id;
+      activeProviderId = llmProviders.isEmpty ? '' : llmProviders.first.id;
     }
     _syncRuntimeFieldsFromProviders();
     await _persistCodexProviderConfig();
@@ -1704,7 +1655,7 @@ class AppStore extends ChangeNotifier {
     final provider = activeLlmProvider;
     if (chatEngine == ChatEngine.codex && !provider.supportsCodex) {
       throw FormatException(
-        '「${provider.name}」不支持 Codex CLI，请切换为自研 NAR，或在设置中改用 Talkweb / DeepSeek',
+        '「${provider.name}」不支持 Codex CLI，请切换为自研 NAR，或在设置中选择支持 Responses 的提供商',
       );
     }
     if (!provider.hasKey) {
@@ -1713,7 +1664,7 @@ class AppStore extends ChangeNotifier {
     if (chatEngine == ChatEngine.nar || !provider.supportsCodex) {
       return fetchModelsForProvider(provider);
     }
-    final key = resolveProviderApiKey(provider, fallbackNarKey: narApiKey);
+    final key = provider.apiKey.trim();
     return fetchModelIds(provider.baseUrl, key, endpointType: 'openai-response')
         .then((ids) async {
       if (ids.isNotEmpty) return ids;

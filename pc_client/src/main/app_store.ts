@@ -1,3 +1,5 @@
+import { config, serviceUrl } from '../core/client_config'
+import { modelsForProvider, findProvider } from '../core/llm_providers'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { LocalStore, appRootDir } from '../core/local_store'
@@ -23,7 +25,9 @@ function resolveProtocolPath(): string {
 }
 
 export class AppStore {
-  readonly settings = new SettingsService()
+  readonly settings: SettingsService
+  private legacy?: LocalStore
+  private encrypted: boolean
   readonly projects: ProjectService
   readonly runtime: RuntimeManager
   readonly workspace: WorkspaceService
@@ -38,6 +42,7 @@ export class AppStore {
   constructor(
     opts: {
       storeRoot?: string
+      browser?: boolean
       protocolPath?: string
       safeStorage?: SessionStorage
       createAssetWorker?: TeamClient['createAssetWorker']
@@ -45,7 +50,10 @@ export class AppStore {
   ) {
     const root = opts.storeRoot ?? appRootDir()
     const changed = () => this.onChanged?.()
-    this.store = LocalStore.open('mvp_chat_state_v2.json', root)
+    this.settings = new SettingsService(opts.safeStorage)
+    this.encrypted = !!opts.safeStorage
+    this.store = LocalStore.open(opts.browser ? config.storage.browser : config.storage.desktop, root)
+    if (!opts.browser) this.legacy = LocalStore.open(config.storage.legacy, root)
     this.protocolPath = opts.protocolPath ?? resolveProtocolPath()
     this.runtime = new RuntimeManager(this.protocolPath, changed)
     this.workspace = new WorkspaceService(this.runtime, root)
@@ -57,6 +65,7 @@ export class AppStore {
       opts.createAssetWorker,
       changed,
       () => this.expireSession(),
+      this.workspace.local,
     )
     this.chats = new ConversationService(
       this.settings,
@@ -74,7 +83,9 @@ export class AppStore {
   }
 
   load() {
-    const data = JSON.parse(this.store.read() || '{}')
+    const stored = this.store.read()
+    const legacy = stored === null ? this.legacy?.read() : null
+    const data = JSON.parse(stored ?? legacy ?? '{}')
     this.settings.load(data)
     this.workspace.load(data)
     const session = this.sessions.restore(this.settings.cloudBaseUrl)
@@ -84,6 +95,7 @@ export class AppStore {
     }
     this.chats.load(data)
     this.meetings.load()
+    if (legacy && this.encrypted) this.persist()
   }
 
   persist() {
@@ -117,7 +129,12 @@ export class AppStore {
       llmProviders: settings.llmProviders.map((p) => ({ ...p, apiKey: p.apiKey ? '••••••••' : '' })),
       activeProviderId: active?.environment.providerId ?? settings.activeProviderId,
       selectedModel: active?.environment.model ?? settings.selectedModel,
-      modelCatalog: settings.modelCatalog,
+      modelCatalog: modelsForProvider(findProvider(settings.llmProviders, active?.environment.providerId ?? settings.activeProviderId), []),
+      defaultProviderId: settings.activeProviderId,
+      webSearch: settings.webSearch,
+      searchAllowed: config.policy.allowWebSearch,
+      encryptedStorage: this.encrypted,
+      ontology: settings.ontology,
       openDocumentPath: workspace.openDocumentPath,
       openDocumentText: workspace.openDocumentText,
       deliveryError: workspace.deliveryError,
@@ -138,6 +155,7 @@ export class AppStore {
       doubaoAsrApiKey: settings.doubaoAsrApiKey ? '••••••••' : '',
       work: this.projects.work,
       localWorkspace: workspace.local.forChat(active),
+      ontologyAvailable: !!active && !!this.projects.ontologyMode({ ...active, ontologyOptOut: false }),
       personal: this.projects.personalAssets,
       codexBinaryPath: settings.codexBinaryPath,
       codexHomePath: settings.codexHomePath,
@@ -166,6 +184,18 @@ export class AppStore {
     this.onChanged?.()
   }
 
+  async changeService(raw: string) {
+    const next = serviceUrl(raw)
+    if (next === this.settings.cloudBaseUrl) return
+    if (this.runtime.runningId || this.ontologyJob) throw Error('请等待正在执行的任务结束')
+    await this.requestWork({ op: 'logout' })
+    this.settings.cloudBaseUrl = next
+    this.settings.cloudWorkspaceId = 0
+    this.settings.jobs = false
+    this.chats.clearActive()
+    this.commit()
+  }
+
   async requestWork(body: WorkData) {
     if (body.op !== 'login' && body.op !== 'logout') return this.projects.request(body)
     if (this.runtime.runningId) throw Error('请先停止进行中的对话')
@@ -188,7 +218,7 @@ export class AppStore {
 
   async startRuntime(): Promise<boolean> {
     const chat = this.chats.active()
-    if (!chat) return false
+    if (!chat?.environment.providerId) return false
     try {
       await this.runtime.warmup(chat, this.settings.runtimeSettings())
       return true

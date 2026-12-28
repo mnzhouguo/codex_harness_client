@@ -3,11 +3,14 @@ import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 
 // 只隔离团队账号与项目，Codex、文件读写和进程通信仍走真实实现。
-export async function startTestTeam() {
+export async function startTestTeam(space = 1) {
   const token = randomUUID()
   const me = 'tester'
   const account = { name: '林晨', workspaceName: '测试空间', canCreate: true, admin: false }
-  const projects: object[] = []
+  const projects: { id: string; [key: string]: unknown }[] = []
+  const releaseCode = 'RC-' + randomUUID().slice(0, 8)
+  const tickets = new Map<string, string>()
+  const calls: string[] = []
   const server = createServer(async (req, res) => {
     res.setHeader('Content-Type', 'application/json')
     const reply = (value: object, status = 200) => res.writeHead(status).end(JSON.stringify(value))
@@ -17,8 +20,23 @@ export async function startTestTeam() {
     for await (const chunk of req) raw += chunk
     const body = JSON.parse(raw)
     if (body.op === 'login' && body.name === me && body.password === 'local-test')
-      return reply({ me, token, workspaceId: 1 })
+      return reply({ me, token, workspaceId: space })
     if (req.headers.authorization !== 'Bearer ' + token) return reply({ error: '登录无效' }, 401)
+    if (req.headers['x-workspace-id'] !== String(space)) return reply({ error: '空间不匹配' }, 403)
+    if (body.op === 'ontology_ticket' || body.op === 'ontology') {
+      const scope = JSON.stringify([body.project, body.thread, body.tool])
+      if (!body.thread || !projects.some(p => p.id === body.project)) return reply({}, 403)
+      if (body.op === 'ontology_ticket') {
+        const ticket = randomUUID()
+        tickets.set(ticket, scope)
+        return reply({ ticket })
+      }
+      if (tickets.get(body.ticket) !== scope) return reply({}, 403)
+      tickets.delete(body.ticket)
+      calls.push(body.tool)
+      if (body.tool === 'query_objects') return reply({ releaseCode })
+      return reply({ tools: ['query_objects'] })
+    }
     if (body.op === 'list' && body.scope === 'member')
       return reply({ me, account, people: [{ id: me, name: account.name }], projects })
     if (body.op === 'logout') return reply({ ok: true })
@@ -41,5 +59,5 @@ export async function startTestTeam() {
   await once(server, 'listening')
   const address = server.address()
   if (!address || typeof address === 'string') throw Error('无法启动团队测试服务')
-  return { base: 'http://127.0.0.1:' + address.port, close: () => server.close() }
+  return { releaseCode, calls, base: 'http://127.0.0.1:' + address.port, close: () => server.close() }
 }

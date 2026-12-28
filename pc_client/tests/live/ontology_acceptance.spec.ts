@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { stripVTControlCharacters } from 'node:util'
 import { once } from 'node:events'
 
-test('001 登录员工通过桌面 Codex 预览、事务验证及跨会话复查', async () => {
+test('指定项目的登录员工通过桌面 Codex 预览、事务验证及跨会话复查', async () => {
   test.skip(process.env.ONTOLOGY_ACCEPT_REAL !== '1', '需要本机登录及真实模型授权')
   const child = spawn(process.execPath, ['scripts/ontology-desktop.mjs', '--acceptance'], {
     windowsHide: true,

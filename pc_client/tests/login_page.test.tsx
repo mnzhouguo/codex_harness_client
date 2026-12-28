@@ -12,6 +12,7 @@ afterEach(() => {
 
 function submit(getState: () => Promise<unknown>) {
   vi.stubGlobal('api', { workRequest: vi.fn().mockResolvedValue({}), getState })
+  useAppStore.setState({ cloudBaseUrl: 'https://team.example' })
   render(<LoginPage />)
   fireEvent.click(screen.getByRole('button', { name: '登录' }))
   const dialog = within(screen.getByRole('dialog'))

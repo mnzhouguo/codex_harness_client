@@ -182,7 +182,7 @@ class AppServerSession implements AgentThreadSession {
       await _turnDone!.future.timeout(
         const Duration(minutes: 3),
         onTimeout: () => throw TimeoutException(
-          '等待模型回复超时（3 分钟）。请检查网络 / NAR_API_KEY / 知识库是否过大。',
+          '等待模型回复超时（3 分钟）。请检查网络 / 模型密钥 / 知识库是否过大。',
         ),
       );
     } finally {
@@ -305,10 +305,10 @@ class AppServerSession implements AgentThreadSession {
   }
 
   bool _shouldDefer(String method, Map<String, dynamic> params) {
-    // 对齐 Codex TUI interrupt queue：一旦有排队项，后续事件继续入队，避免打乱 FIFO。
-    if (_awaitingPrompt || _deferred.isNotEmpty) return true;
+    if (_awaitingPrompt) return true;
+    // 当前消息的结束事件负责释放队列，不能排在等待它结束的工具之后。
     final streaming = _streamingItemId;
-    if (streaming == null) return false;
+    if (streaming == null) return _deferred.isNotEmpty;
     if (method == 'item/agentMessage/delta') {
       return params['itemId']?.toString() != streaming;
     }

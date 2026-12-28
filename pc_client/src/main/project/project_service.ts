@@ -1,3 +1,9 @@
+import { projectKey, type LocalProjects } from '../workspace/local_project'
+import { projectOntology } from '../../shared/models/project'
+import type { Conversation } from '../../shared/models/conversation'
+import { isProjectMember } from './team_client'
+import { callOntology } from '../conversation/ontology_mcp'
+import { config } from '../../core/client_config'
 import { assetKey } from '../../shared/models/library'
 import type { Project, WorkSnapshot } from '../../shared/models/project'
 import type { SessionService } from '../account/session_service'
@@ -21,6 +27,7 @@ export class ProjectService {
     private createAssetWorker: TeamClient['createAssetWorker'],
     private changed: () => void,
     private expired: () => void,
+    private local: LocalProjects,
   ) {}
 
   get scope() {
@@ -55,7 +62,7 @@ export class ProjectService {
       } finally {
         this.refreshing = false
       }
-    }, 15000)
+    }, config.team.refreshMs)
     this.assetPoll.unref()
     this.personal = new ProjectAssetsStore(this.assetRoot, this.scope, null, null, this.changed)
     await Promise.all([
@@ -116,12 +123,36 @@ export class ProjectService {
     )
   }
 
-  async ontologyTicket(project:string,thread:string,tool:string,previewId?:string){
-    const team=this.team
-    if(!team||this.settings.cloudBaseUrl.replace(/\/$/,'')!=='http://127.0.0.1:3780'||this.settings.cloudWorkspaceId!==1)throw Error('需要本机登录会话')
-    const response=await team.request({op:'ontology_ticket',project,thread,tool,previewId})
-    if(team!==this.team||!response.ticket)throw Error('会话已失效')
-    return response.ticket
+  ontologyMode(chat: Conversation, work = this.work) {
+    const ctx = chat.environment.project
+    if (!ctx || ctx.taskId || chat.ontologyOptOut || work.error || !work.me || work.me !== chat.ownerId ||
+        chat.origin !== this.settings.cloudBaseUrl || chat.workspaceId !== this.settings.cloudWorkspaceId) return
+    const project = work.projects?.find(p => p.id === ctx.projectId)
+    if (!project || !isProjectMember(project, work.me)) return
+    const local = this.local.get(projectKey(chat.origin, chat.workspaceId, chat.ownerId, ctx.projectId))
+    const mode = projectOntology(project, local.ontologyMode, this.settings.connectorId)
+    if (mode === 'bridge' && (!this.settings.bridgeUrl || !this.settings.keyFile)) return
+    return mode
+  }
+
+  async ontologyRequest(chat: Conversation, tool: string, input: Record<string, unknown>, previewId?: string) {
+    const team = this.team
+    const work = await this.currentWork()
+    const mode = this.ontologyMode(chat, work)
+    if (!team || !mode) throw Error('当前项目未启用本体或授权已变更')
+    const project = chat.environment.project!.projectId
+    const scope = { project, thread: chat.id, tool }
+    const connection = this.settings.ontology
+    const valid = () => team === this.team && this.ontologyMode(chat, work) === mode &&
+      (mode !== 'bridge' || (connection.bridgeUrl === this.settings.bridgeUrl && connection.keyFile === this.settings.keyFile))
+    const { ticket } = await team.request({ op: 'ontology_ticket', ...scope, previewId })
+    if (!ticket || !valid()) throw Error('本体授权已失效')
+    const version = work.projects?.find(p => p.id === project)?.ontology?.version ?? config.ontology.teamVersion
+    const result = mode === 'team'
+      ? await team.request({ op: 'ontology', ...scope, input, ticket, version })
+      : await callOntology(tool, { project, thread: chat.id, input, ticket }, connection)
+    if (!valid()) throw Error('本体会话已变更')
+    return result
   }
 
   async currentWork() {

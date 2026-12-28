@@ -37,6 +37,7 @@ export type Conversation = {
   updatedAt: string
   messages: TimelineItem[]
   ontologyThread?: boolean
+  ontologyOptOut?: boolean
   threadId: string | null
   engine: 'codex'
   openFilePath?: string

@@ -1,0 +1,40 @@
+{
+  "team": {
+    "route": "/api/work/team",
+    "timeoutMs": 90000,
+    "probeTimeoutMs": 8000,
+    "refreshMs": 15000,
+    "retryMs": 15000
+  },
+  "ontology": {
+    "mcpRoute": "/mcp",
+    "jobsRoute": "/desktop",
+    "teamVersion": "1",
+    "protocol": "2025-06-18",
+    "clientName": "enterprise-desktop",
+    "clientVersion": "1.0",
+    "contextTimeoutMs": 6500,
+    "requestTimeoutMs": 16000,
+    "jobPollMs": 3000,
+    "jobRequestMs": 4000,
+    "approvalMs": 45000,
+    "jobTimeoutMs": 150000,
+    "previewLength": 230,
+    "plans": 40,
+    "requirements": 20,
+    "excerptLength": 400
+  },
+  "storage": {
+    "desktop": "desktop-state-v3.json",
+    "browser": "browser-state-v3.json",
+    "legacy": "mvp_chat_state_v2.json"
+  },
+  "transport": {
+    "discoveryTimeoutMs": 15000,
+    "speechUrl": "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async",
+    "speechTimeoutMs": 10000
+  },
+  "policy": {
+    "allowWebSearch": true
+  }
+}

@@ -1,3 +1,4 @@
+import config from '../client.config.json' with { type: 'json' }
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -6,7 +7,7 @@ import { startTestTeam } from '../tests/live/support/team.ts'
 
 const team = await startTestTeam()
 const root = mkdtempSync(join(tmpdir(), 'pc-browser-test-'))
-writeFileSync(join(root, 'mvp_chat_state_v2.json'), JSON.stringify({ cloudBaseUrl: team.base }))
+writeFileSync(join(root, config.storage.browser), JSON.stringify({ cloudBaseUrl: team.base }))
 process.env.PC_CLIENT_STORE_ROOT = root
 process.env.PC_CLIENT_PORT = '5185'
 const server = await createServer()

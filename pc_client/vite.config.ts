@@ -25,7 +25,7 @@ function browserDev(): Plugin {
       return [{ tag: 'script', attrs: { type: 'module', src: '/src/browser.ts' }, injectTo: 'head' }]
     },
     configureServer(server) {
-      store = new AppStore({ storeRoot: process.env.PC_CLIENT_STORE_ROOT, protocolPath: resolve('src/assets/prompts/protocol.txt') })
+      store = new AppStore({ browser: true, storeRoot: process.env.PC_CLIENT_STORE_ROOT, protocolPath: resolve('src/assets/prompts/protocol.txt') })
       store.load()
       const handlers = new Map<string, Handler>()
       registerHandlers(store, (channel, handler) => handlers.set(channel, handler))
@@ -73,8 +73,8 @@ function browserDev(): Plugin {
             throw new Error('请求过大')
           if (channel === IpcChannels.settingsSave) {
             const patch = args[0]
-            for (const key of ['codexBinaryPath', 'codexHomePath', 'cloudBaseUrl'] as const) {
-              if (key in patch && patch[key] !== store.settings[key]) throw new Error('浏览器模式不能修改引擎或服务地址')
+            for (const key of ['codexBinaryPath', 'codexHomePath'] as const) {
+              if (key in patch && patch[key] !== store.settings[key]) throw new Error('浏览器模式不能修改引擎路径')
             }
           }
           if (channel === IpcChannels.asrPcm && Array.isArray(args[0])) args[0] = Uint8Array.from(args[0])

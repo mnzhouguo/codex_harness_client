@@ -354,7 +354,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                                       decoration: const InputDecoration(
                                         labelText: '豆包 ASR API Key',
                                         hintText:
-                                            '也可设环境变量 DOUBAO_ASR_API_KEY',
+                                            '用于会议录音实时转写',
                                         border: OutlineInputBorder(),
                                       ),
                                     ),

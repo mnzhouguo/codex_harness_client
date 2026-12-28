@@ -1,3 +1,4 @@
+import { config } from '../../core/client_config'
 import type { LibraryMarks } from '../../shared/models/library'
 import { createHash, randomUUID } from 'node:crypto'
 import { copyFile, mkdir, mkdtemp, readFile, rename, unlink, writeFile } from 'node:fs/promises'
@@ -418,7 +419,7 @@ export class ProjectAssetsStore {
       this.syncing = false
       if (!this.stopped) {
         this.changed()
-        if (this.issue) this.schedule(15000)
+        if (this.issue) this.schedule(config.team.retryMs)
       }
     }
   }

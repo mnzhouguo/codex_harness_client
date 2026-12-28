@@ -2,6 +2,8 @@
 import { app, safeStorage } from 'electron'
 import { SessionService } from '../../src/main/account/session_service'
 import { resolveProject } from '../../src/main/conversation/environment'
+import { desktopConnection } from './support/desktop_settings'
+import { projectKey } from '../../src/main/workspace/local_project'
 import { ontologyContext } from '../../src/main/conversation/ontology'
 
 import { AppStore } from '../../src/main/app_store'
@@ -11,20 +13,18 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 async function run() {
-  const base = 'http://127.0.0.1:3780'
+  const { base, bridge } = desktopConnection()
   const session = new SessionService(safeStorage).restore(base)
-  if (!session || session.space !== 1) return 'no local session'
+  if (!session) return 'no local session'
   const work = await session.client.list()
   if (!work.me || work.me !== session.work.me) return 'identity mismatch'
-  const p = work.projects?.find((x) => x.title === 'AI for OpenHarmony 001项目')
+  const p = work.projects?.find((x) => x.id === process.env.ONTOLOGY_TEST_PROJECT)
   if (!p) return 'project unavailable'
   const { context } = resolveProject(work, work.me, p.id)
   const result = await ontologyContext(
     work,
     context.projectId,
-    base,
-    session.space,
-    '项目提前3天交付有什么风险？结合需求梳理计划。',
+    session.space, bridge,
   )
   if (!result || !('verifiedPlans' in result) || !result.verifiedPlans?.length) return 'plan unverified'
   const root = mkdtempSync(join(tmpdir(), 'ontology-desktop-'))
@@ -78,11 +78,12 @@ async function run() {
     store.load()
     store.persist = () => {}
     store.settings.codexHomePath = join(root, 'home')
-    const provider = store.settings.llmProviders[0]
-    provider.baseUrl = 'http://127.0.0.1:' + addr.port + '/v1'
-    provider.apiKey = 'local-test'
-    store.settings.activeProviderId = provider.id
-    store.settings.llmProviders = [provider]
+    store.settings.cloudBaseUrl = base
+    store.settings.update({ ontology: bridge, provider: {
+      id: '', name: '模拟服务', baseUrl: 'http://127.0.0.1:' + addr.port, apiKey: 'local-test', defaultModel: 'fixture',
+    } })
+    store.settings.cloudWorkspaceId = session.space
+    store.workspace.local.update(projectKey(base, session.space, work.me, p.id), { op: 'ontology', mode: 'bridge' })
     store.projects.work = work
     // Use authenticated list only, without starting the desktop asset sync worker.
     store.projects.currentWork = () => session.client.list()

@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { config } from '../../core/client_config'
+const options = config.ontology
+type Bridge = { bridgeUrl: string; keyFile: string }
 
 // A stateless local Streamable HTTP server. Never send a team session, prompt or provider key.
 export async function readProjectContext(
@@ -8,21 +9,23 @@ export async function readProjectContext(
   member: string,
   space: number,
   requirements: boolean,
+  bridge: Bridge,
 ) {
-  return callOntology('project_context', { project, member, space, requirements })
+  return callOntology('project_context', { project, member, space, requirements }, bridge)
 }
-export async function callOntology(name: string, args: Record<string, unknown>) {
-  const key = (await readFile(join(homedir(), '.enterprise-ontology', 'desktop.key'), 'utf8')).trim()
+export async function callOntology(name: string, args: Record<string, unknown>, bridge: Bridge) {
+  if (!bridge.bridgeUrl || !bridge.keyFile) throw Error('请先在「账号与团队」配置独立 MCP 服务')
+  const key = (await readFile(bridge.keyFile, 'utf8')).trim()
   if (!/^[0-9a-f]{64}$/.test(key)) throw Error('本体连接未配置')
-  const signal = AbortSignal.timeout(name === 'project_context' ? 6500 : 16000)
+  const signal = AbortSignal.timeout(name === 'project_context' ? options.contextTimeoutMs : options.requestTimeoutMs)
   const rpc = async (method: string, params: unknown, id?: number) => {
-    const res = await fetch('http://127.0.0.1:4318/mcp', {
+    const res = await fetch(bridge.bridgeUrl + options.mcpRoute, {
       method: 'POST',
       headers: {
         Authorization: 'Bearer ' + key,
         'Content-Type': 'application/json',
         Accept: 'application/json, text/event-stream',
-        'MCP-Protocol-Version': '2025-06-18',
+        'MCP-Protocol-Version': options.protocol,
       },
       body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
       signal,
@@ -39,10 +42,10 @@ export async function callOntology(name: string, args: Record<string, unknown>) 
   }
   const init = await rpc(
     'initialize',
-    { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'oh-desktop', version: '1.0' } },
+    { protocolVersion: options.protocol, capabilities: {}, clientInfo: { name: options.clientName, version: options.clientVersion } },
     1,
   )
-  if (init?.protocolVersion !== '2025-06-18') throw Error('不支持的 MCP 版本')
+  if (init?.protocolVersion !== options.protocol) throw Error('不支持的 MCP 版本')
   await rpc('notifications/initialized', {})
   const response = await rpc('tools/call', { name, arguments: args }, 2)
   return response.structuredContent

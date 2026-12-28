@@ -18,6 +18,8 @@ export function OntologyPreview({
   const [pending, set] = useState(false),
     [message, tell] = useState('')
   const work = useAppStore((s) => s.work)
+  const chat = useAppStore(s => s.conversations.find(c => c.id === conversationId))
+  const available = useAppStore(s => s.ontologyAvailable)
   const id = item.text.slice(5, 41)
   let rows: Change[], details: any
   try {
@@ -26,7 +28,8 @@ export function OntologyPreview({
   } catch {
     return <p>记录不完整，请重新预览</p>
   }
-  const project = work.projects?.find((p) => p.id === '7df3fcb4-fe94-4f25-8876-53eb49108679')
+  const project = work.projects?.find(p => p.id === chat?.environment.project?.projectId)
+  const blocked = !project || !available || chat?.ontologyOptOut || (details.project && details.project !== project.id)
   const name = (v: string) =>
     rows.find((r) => r.id === v)?.after?.title ||
     project?.plans?.find((p) => p.id === v)?.title ||
@@ -97,7 +100,8 @@ export function OntologyPreview({
         </p>
       )}
       <small>预览编号 {id}</small>
-      {!done && (
+      {!done && blocked && <small>项目未启用本体或当前无权限</small>}
+      {!done && !blocked && (
         <footer>
           {details.input && (
             <button disabled={busy || pending} onClick={() => submit('重新预览')}>

@@ -22,6 +22,7 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
   const { turnRunning: running, pendingPrompt: prompt, runTarget, composerDraft, editDraft } = state
   const conv = activeConversation(state)
   const id = conv?.id ?? ''
+  const needsModel = !state.selectedModel || !state.llmProviders.some(p => p.id === state.activeProviderId && p.apiKey)
   const project = conv?.environment.project
   const { text, files, error, quotes = [] } = state.drafts[id] ?? blankDraft
   const message = [...quotes, text].filter(Boolean).join('\n\n')
@@ -117,6 +118,10 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
 
   const submit = async () => {
     if (!id) return
+    if (!runTarget && needsModel) {
+      state.setSettingsOpen(true, 'models')
+      return
+    }
     if (!project && !conv?.environment.cwd) {
       editDraft(id, { error: '请先选择工作目录' })
       return
@@ -360,6 +365,12 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
                   </div>
                 )}
               </div>
+              {state.ontologyAvailable && conv && <button type="button" className="ontology-mode"
+                aria-pressed={!conv.ontologyOptOut} disabled={running} title={conv.ontologyOptOut ? '切换到本体查询与变更预览' : '切换到常规文件工具'}
+                onClick={() => void window.api.saveSettings({ conversationId: id, ontologyOptOut: !conv.ontologyOptOut })
+                  .then(state.hydrate).catch(e => editDraft(id, { error: String(e) }))}>
+                {conv.ontologyOptOut ? '文件工具' : '项目本体'}
+              </button>}
               {!expanded && permissions}
             </div>
             <div className="composer-right">
@@ -380,7 +391,9 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
                   </svg>
                 </span>
               )}
-              <ModelPicker expanded={expanded} />
+              {needsModel
+                ? <button type="button" className="model-btn" onClick={() => state.setSettingsOpen(true, 'models')}>配置模型</button>
+                : <ModelPicker expanded={expanded} />}
               {running && canSend && (
                 <button
                   className="ghost"

@@ -76,3 +76,8 @@
   font-size: 13px;
 }
 .local-actions button { flex: none; }
+
+.local-workspace .ui-form .ontology-choice { display: flex; gap: 12px; align-items: center; cursor: pointer; padding: 12px; border-radius: 10px; border: 1px solid var(--line); }
+.local-workspace .ontology-choice:has(:checked) { border-color: #73b5a8; background: #f2fbf8; }
+.local-workspace .ontology-choice input[type=radio] { margin: 0; flex: none; width: 16px; height: 16px; accent-color: #13836b; }
+.ontology-choice small { display: block; margin-top: 3px; font-weight: 400; }

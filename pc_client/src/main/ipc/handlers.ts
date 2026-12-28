@@ -3,6 +3,7 @@ import { IpcChannels, type IpcChannel } from '../../shared/ipc'
 import type { AppStore } from '../app_store'
 import type { LocalAction } from '../../shared/models/local_workspace'
 import { resolveProject } from '../conversation/environment'
+import { probeTeam } from '../project/team_client'
 import { projectKey } from '../workspace/local_project'
 
 export type Handler = (...args: unknown[]) => unknown
@@ -20,6 +21,8 @@ export function registerHandlers(store: AppStore, handle: (channel: IpcChannel, 
       if (action.op === 'default' && action.cloudExpert &&
           (action.expert || !context.expertIds.includes(action.cloudExpert) ||
             !projects.work.agents?.some(a => a.id === action.cloudExpert))) throw Error('专家未授权')
+      if (action.op === 'ontology' && action.mode === 'bridge' && (!settings.bridgeUrl || !settings.keyFile))
+        throw Error('请先在「账号与团队」配置独立 MCP 服务')
       const related = chats.visible.filter(chat => chat.environment.project?.projectId === id)
       if (related.some(chat => store.runtime.targetFor(chat.id))) throw Error('请等待本项目的对话执行完成')
       const config = workspace.local.update(key, action)
@@ -110,6 +113,8 @@ export function registerHandlers(store: AppStore, handle: (channel: IpcChannel, 
     if (typeof path !== 'string' || typeof contents !== 'string') throw new Error('参数无效')
     return workspace.saveFile(chat, path, contents)
   })
+  handle(IpcChannels.teamProbe, base => probeTeam(String(base)))
+  handle(IpcChannels.modelProbe, (input) => settings.probe(input))
   handle(IpcChannels.settingsGet, () => store.snapshot())
   handle(IpcChannels.runtimeDetect, () => settings.detectCodexPaths().binary)
   handle(IpcChannels.runtimeStop, async () => {
@@ -119,6 +124,12 @@ export function registerHandlers(store: AppStore, handle: (channel: IpcChannel, 
   handle(IpcChannels.settingsSave, async (patch) => {
     if (!patch || typeof patch !== 'object') throw new Error('参数无效')
     const data = patch as Record<string, unknown>
+    if (typeof data.cloudBaseUrl === 'string') {
+      await store.changeService(data.cloudBaseUrl)
+      return store.snapshot()
+    }
+    if ((data.provider || data.ontology || typeof data.webSearch === 'boolean') &&
+        (store.runtime.runningId || store.ontologyJob)) throw Error('请等待正在执行的任务结束')
     if (data.conversationId != null) chats.requireActive(data.conversationId)
     chats.update(data)
     if (data.consumeComposerDraft === true) {
@@ -138,6 +149,16 @@ export function registerHandlers(store: AppStore, handle: (channel: IpcChannel, 
       )
     }
     settings.update(data)
+    if (data.provider) {
+      if (active && (!active.messages.length || !active.environment.providerId)) {
+        active.environment.providerId = settings.activeProviderId
+        active.environment.model = settings.selectedModel
+        active.threadId = null
+      }
+      for (const chat of chats.conversations) {
+        if (chat.environment.providerId === (data.provider as { id?: string }).id) chat.threadId = null
+      }
+    }
     store.commit()
     if (data.reloadRuntime === true) await store.startRuntime()
     return store.snapshot()

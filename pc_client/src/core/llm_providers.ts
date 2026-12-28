@@ -4,63 +4,7 @@ import { join, relative, resolve } from 'node:path'
 import type { LlmProvider } from '../shared/models/llm_provider'
 import { supportsCodex } from '../shared/models/llm_provider'
 
-export const talkwebProviderId = 'talkweb'
-export const deepseekProviderId = 'deepseek'
-
-export function builtinTalkweb(apiKey = '', model = 'gpt-6.3-astra'): LlmProvider {
-  return {
-    id: talkwebProviderId,
-    name: 'Talkweb',
-    baseUrl: 'https://llm.talkweb.com.cn/v1',
-    apiKey,
-    defaultModel: model || 'gpt-6.3-astra',
-    wireApi: 'responses',
-    envKey: 'NAR_API_KEY',
-    builtin: true,
-  }
-}
-
-export function builtinDeepseek(apiKey = '', model = 'deepseek-flash'): LlmProvider {
-  return {
-    id: deepseekProviderId,
-    name: 'DeepSeek',
-    baseUrl: 'https://api.deepseek.com',
-    apiKey,
-    defaultModel: model || 'deepseek-flash',
-    wireApi: 'responses',
-    envKey: 'DEEPSEEK_API_KEY',
-    builtin: true,
-  }
-}
-
-export function defaultProviders(): LlmProvider[] {
-  return [builtinTalkweb(), builtinDeepseek()]
-}
-
-export function mergeProviders(saved: LlmProvider[]): LlmProvider[] {
-  const byId = new Map(saved.filter((p) => p.id).map((p) => [p.id, p]))
-  const out: LlmProvider[] = []
-  for (const builtin of defaultProviders()) {
-    const existing = byId.get(builtin.id)
-    byId.delete(builtin.id)
-    if (!existing) {
-      out.push(builtin)
-      continue
-    }
-    const baseUrl =
-      builtin.id === deepseekProviderId || !existing.baseUrl.trim()
-        ? builtin.baseUrl
-        : existing.baseUrl
-    out.push({
-      ...builtin,
-      baseUrl,
-      apiKey: existing.apiKey,
-      defaultModel: existing.defaultModel.trim() || builtin.defaultModel,
-    })
-  }
-  for (const custom of byId.values()) out.push(custom)
-  return out
-}
+import { config } from './client_config'
 
 export function findProvider(providers: LlmProvider[], id?: string | null): LlmProvider | null {
   if (!id) return null
@@ -77,21 +21,20 @@ export function resolveCodexProvider(
 
 export function modelsForProvider(provider: LlmProvider | null, catalog: string[]): string[] {
   if (!provider) return []
-  const models = catalog.filter(Boolean)
+  const models = (catalog.length ? catalog : provider.models ?? []).filter(Boolean)
   if (provider.defaultModel && !models.includes(provider.defaultModel)) {
     return [provider.defaultModel, ...models]
   }
   return models.length > 0 ? models : provider.defaultModel ? [provider.defaultModel] : []
 }
 
-function tomlString(value: string): string {
-  return `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
-}
+const tomlString = (value: string) => JSON.stringify(value)
 
 export function syncCodexHomeConfig(opts: {
   homePath: string
   providers: LlmProvider[]
   codexProvider: LlmProvider | null
+  webSearch?: boolean
 }): void {
   const home = opts.homePath.trim()
   if (!home) return
@@ -100,44 +43,52 @@ export function syncCodexHomeConfig(opts: {
   if (relative(canonical(home), canonical(personal)) === '') {
     throw new Error('CODEX_HOME 不能使用个人 .codex 目录')
   }
+  const active = opts.codexProvider
+  if (!active || !active.defaultModel.trim() || !supportsCodex(active))
+    throw Error('请在「设置 → 模型配置」中设置默认模型')
   const file = join(home, 'config.toml')
   mkdirSync(home, { recursive: true })
-  const projects: string[] = []
+  const responses = opts.providers.filter(supportsCodex)
+  const extras = new Map(responses.map(p => ['model_providers.' + p.id, [] as string[]]))
+  const retained: string[] = []
+  const features: string[] = []
+  let section = ''
+  // Only replace the app-managed keys. Preserve user tables (including explicit project trust).
   if (existsSync(file)) {
-    const lines = readFileSync(file, 'utf8').split(/\r?\n/)
-    let collecting = false
-    let buf: string[] = []
-    for (const line of lines) {
-      if (line.startsWith('[projects.')) {
-        if (collecting && buf.length) projects.push(buf.join('\n'))
-        collecting = true
-        buf = [line]
+    for (const line of readFileSync(file, 'utf8').split(/\r?\n/)) {
+      const header = /^\s*\[\[?([^\]]+)\]/.exec(line)
+      if (header) section = header[1].trim()
+      const extra = extras.get(section)
+      if (extra) {
+        if (!header && !/^\s*(name|base_url|env_key|wire_api|supports_standalone_web_search)\s*=/.test(line))
+          extra.push(line)
         continue
       }
-      if (collecting) {
-        if (line.startsWith('[') && !line.startsWith('[projects.')) {
-          projects.push(buf.join('\n'))
-          buf = []
-          collecting = false
-        } else buf.push(line)
+      if (section === 'features') {
+        if (!header && !/^\s*standalone_web_search\s*=/.test(line)) features.push(line)
+      } else if (section || !/^\s*(model|model_provider|web_search)\s*=/.test(line)) {
+        if (!section && /^\s*(# 由客户端模型提供商|# Key 经启动)/.test(line)) continue
+        retained.push(line)
       }
     }
-    if (collecting && buf.length) projects.push(buf.join('\n'))
   }
-  const responses = opts.providers.filter(supportsCodex)
-  const active = opts.codexProvider ?? responses[0] ?? null
-  const model = active?.defaultModel.trim() || 'gpt-6.3-astra'
-  const providerId = active?.id ?? talkwebProviderId
+  const model = active.defaultModel.trim()
+  const providerId = active.id
+  const search = config.policy.allowWebSearch && !!opts.webSearch
+  const boundary = retained.findIndex(line => /^\s*\[/.test(line))
+  const root = retained.splice(0, boundary < 0 ? retained.length : boundary).join('\n').trim()
   const lines = [
+    ...(root ? [root] : []),
     '# 由客户端模型提供商管理同步 —— 勿与官方 %USERPROFILE%\\.codex 混用',
     '# Key 经启动子进程环境变量注入，不写进本文件。',
     '',
     `model = ${tomlString(model)}`,
     `model_provider = ${tomlString(providerId)}`,
-    'web_search = "live"',
+    search ? 'web_search = "live"' : 'web_search = "disabled"',
     '',
     '[features]',
-    'standalone_web_search = true',
+    'standalone_web_search = ' + search,
+    features.join('\n').trim(),
     '',
   ]
   for (const provider of responses) {
@@ -146,12 +97,11 @@ export function syncCodexHomeConfig(opts: {
     lines.push(`base_url = ${tomlString(provider.baseUrl)}`)
     lines.push(`env_key = ${tomlString(provider.envKey)}`)
     lines.push('wire_api = "responses"')
-    lines.push('supports_standalone_web_search = true')
+    lines.push('supports_standalone_web_search = ' + search)
+    const extra = extras.get('model_providers.' + provider.id)?.join('\n').trim()
+    if (extra) lines.push(extra)
     lines.push('')
   }
-  for (const block of projects) {
-    lines.push(block.trim())
-    lines.push('')
-  }
+  if (retained.length) lines.push(retained.join('\n').trim(), '')
   writeFileSync(file, lines.join('\n'), 'utf8')
 }

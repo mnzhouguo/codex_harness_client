@@ -8,8 +8,17 @@ class LlmProvider {
     required this.defaultModel,
     required this.wireApi,
     required this.envKey,
-    this.builtin = false,
   });
+
+  factory LlmProvider.empty() => LlmProvider(
+        id: '',
+        name: '',
+        baseUrl: '',
+        apiKey: '',
+        defaultModel: '',
+        wireApi: 'responses',
+        envKey: '',
+      );
 
   final String id;
   final String name;
@@ -20,7 +29,6 @@ class LlmProvider {
   /// `responses` = Codex 可用；`chat` = 仅 NAR（Chat Completions）。
   final String wireApi;
   final String envKey;
-  final bool builtin;
 
   bool get supportsCodex => wireApi == 'responses';
   bool get hasKey => apiKey.trim().isNotEmpty;
@@ -39,7 +47,6 @@ class LlmProvider {
       defaultModel: defaultModel ?? this.defaultModel,
       wireApi: wireApi,
       envKey: envKey,
-      builtin: builtin,
     );
   }
 
@@ -51,7 +58,6 @@ class LlmProvider {
         'defaultModel': defaultModel,
         'wireApi': wireApi,
         'envKey': envKey,
-        'builtin': builtin,
       };
 
   factory LlmProvider.fromJson(Map<String, dynamic> json) {
@@ -63,7 +69,6 @@ class LlmProvider {
       defaultModel: (json['defaultModel'] as String? ?? '').trim(),
       wireApi: (json['wireApi'] as String? ?? 'chat').trim(),
       envKey: (json['envKey'] as String? ?? '').trim(),
-      builtin: json['builtin'] == true,
     );
   }
 }
