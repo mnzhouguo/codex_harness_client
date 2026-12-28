@@ -28,7 +28,7 @@ export class SessionService {
   restore(base: string) {
     try {
       const session = this.read()
-      if (!session || serviceUrl(session.base) !== base) return
+      if (!session || serviceUrl(session.base, 'team') !== base) return
       const { space, token, me, account, people, projects = [] } = session
       if (!token || !me || !account || !Number.isSafeInteger(space) || space < 1) return
       const work: WorkSnapshot = { me, account, people, projects }
@@ -69,7 +69,7 @@ export class SessionService {
     const cached = JSON.stringify(projects)
     if (cached === this.cachedProjects) return
     const session = this.read()
-    if (!session || session.me !== work.me || session.space !== space || serviceUrl(session.base) !== base) return
+    if (!session || session.me !== work.me || session.space !== space || serviceUrl(session.base, 'team') !== base) return
     this.write({ ...session, projects })
     this.cachedProjects = cached
   }

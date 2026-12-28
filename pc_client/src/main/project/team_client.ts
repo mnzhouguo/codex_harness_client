@@ -7,7 +7,7 @@ import { readFile } from 'node:fs/promises'
 export type WorkData = Record<string, unknown>
 
 export function assertWorkBase(base: string): void {
-  serviceUrl(base)
+  serviceUrl(base, 'team')
 }
 export function isProjectMember(project: WorkData, me: unknown) {
   if (typeof me !== 'string' || !me) return false

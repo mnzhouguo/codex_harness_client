@@ -1,12 +1,15 @@
 import { expect, it, vi } from 'vitest'
 import { assertWorkBase, TeamClient } from '../src/main/project/team_client'
 
-it('rejects non-https remote work platform', () => {
-  expect(() => assertWorkBase('http://example.com')).toThrow(/HTTPS/)
-})
+it.each(['http://127.0.0.1:3781', 'http://192.168.1.20:3780', 'http://team.internal', 'https://team.example'])(
+  'accepts the configured team protocol for %s', base => {
+    expect(() => assertWorkBase(base)).not.toThrow()
+  },
+)
 
-it('allows local work platform over http', () => {
-  expect(() => assertWorkBase('http://127.0.0.1:3781')).not.toThrow()
+it.each(['ftp://team.internal', 'file:///team', 'team.internal:3780', 'http://user:pass@team.internal',
+  'https://team.internal?query', 'http://team.internal/#fragment'])('rejects invalid team address %s', base => {
+  expect(() => assertWorkBase(base)).toThrow()
 })
 
 it('requests member scope and excludes space-wide management rights without project membership', async () => {

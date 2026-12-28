@@ -80,23 +80,44 @@ it('discovers and activates a custom model and refuses to send the saved secret 
   expect(request).toHaveBeenCalledTimes(1)
 })
 
-it('uses only the deployment address and never restores sessions from another team', async () => {
+it('keeps model and MCP address restrictions separate from the team deployment', () => {
   expect(() => serviceUrl('http://untrusted.example')).toThrow('HTTPS')
   expect(() => serviceUrl('https://a:b@team.example')).toThrow('登录信息')
-  const sessions = new SessionService(safeStorage, temp())
+  expect(serviceUrl('http://team.internal:3780/api/', 'team')).toBe('http://team.internal:3780/api')
+})
+
+it('uses only the deployment address in settings', () => {
   const settings = new SettingsService()
   const former = 'https://former.example'
   settings.load({ cloudBaseUrl: former })
   settings.update({ cloudBaseUrl: former })
   expect(settings.cloudBaseUrl).toBe(config.team.baseUrl)
   expect(settings.serialize()).not.toHaveProperty('cloudBaseUrl')
+})
+
+it.each(['http', 'https'])('uses deployed %s for login, projects and session recovery without protocol fallback', async protocol => {
+  const root = temp()
+  const sessions = new SessionService(safeStorage, root)
+  const base = protocol + '://team.internal:3780/team'
+  const project = { id: 'p', title: '内网项目', owner: 'employee' }
   const request = vi.fn()
     .mockResolvedValueOnce(Response.json({ me: 'employee', token: 'sample', workspaceId: 41 }))
-    .mockResolvedValueOnce(Response.json({ me: 'employee', account: { name: 'user' }, projects: [] }))
+    .mockResolvedValueOnce(Response.json({ me: 'employee', account: { name: 'user' }, projects: [project] }))
+    .mockResolvedValueOnce(Response.json({ me: 'employee', projects: [project] }))
   vi.stubGlobal('fetch', request)
-  await sessions.login(former, { name: 'user' })
-  expect(sessions.restore(former)).toBeDefined()
-  expect(sessions.restore(settings.cloudBaseUrl)).toBeUndefined()
+  const { work, space } = await sessions.login(base, { name: 'user' })
+  sessions.rememberProjects(base, space, work)
+  const restart = new SessionService(safeStorage, root)
+  expect(restart.restore(base.replace('team.internal', 'other.internal'))).toBeUndefined()
+  expect(restart.restore(base.replace(protocol + ':', protocol === 'http' ? 'https:' : 'http:'))).toBeUndefined()
+  const restored = restart.restore(base)
+  expect(restored?.work.projects).toEqual([project])
+  await restored!.client.list()
+  expect(request).toHaveBeenCalledTimes(3)
+  for (const [url, options] of request.mock.calls) {
+    expect(url).toBe(base + config.team.route)
+    expect(options.redirect).toBe('error')
+  }
 })
 
 it('binds the independent service to its own credential and persists the connection', () => {
