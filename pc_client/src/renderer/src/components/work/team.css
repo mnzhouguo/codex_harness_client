@@ -14,6 +14,14 @@
   background: #f1f1f1;
   color: #5c5c5c;
 }
+.workspace-tree nav {
+  display: flex;
+  gap: 3px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.workspace-tree nav button { width: auto; }
+.workspace-tree nav [aria-pressed=true] { background: #efefef; color: #181818; font-weight: 500; }
 .runtime-info,
 .workspace-tree {
   padding: 24px;

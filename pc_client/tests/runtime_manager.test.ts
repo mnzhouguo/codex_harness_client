@@ -9,6 +9,7 @@ import { RuntimeSupervisor } from '../src/main/runtime/runtime_supervisor'
 import { IpcChannels } from '../src/shared/ipc'
 import { createTimelineItem } from '../src/shared/models/message'
 import { resolveProject } from '../src/main/conversation/environment'
+import type { LocalAction, WorkspaceDetails } from '../src/shared/models/local_workspace'
 
 const roots: string[] = []
 afterEach(() => {
@@ -213,6 +214,137 @@ it('isolates managed project folders and skips missing manual folders', () => {
   store.chats.selectConversation(first.id)
   expect(first.environment.cwd).toBe(path)
   expect(store.chats.createConversation().environment.cwd).toBe(root)
+})
+
+function localSetup() {
+  const env = setup()
+  const { store, handlers } = env
+  store.projects.work = {
+    me: 'me', agents: [{ id: 'agent', role: '研发' }],
+    projects: ['a', 'b'].map(id => ({
+      id, title: '同名', members: ['me', 'other'], experts: [{ id: 'agent' }],
+      tasks: [{ id: 't', assignee: 'me', title: '任务', status: 'todo', experts: [] }],
+    })),
+  }
+  const local = (action?: LocalAction, id = 'a') =>
+    handlers.get(IpcChannels.localWorkspace)!(id, action) as WorkspaceDetails
+  return { ...env, local }
+}
+
+it('keeps bindings local to the account and project, including across renames and restarts', () => {
+  const { store, root, local } = localSetup()
+  const history = store.chats.createConversation('a')
+  const original = history.environment.cwd
+  const work = join(root, '源码')
+  const paths = { root: join(root, '本地'), work, documents: join(root, '资料') }
+  expect(() => local({ op: 'configure', paths: { work: '../bad' } })).toThrow('绝对目录')
+  const saved = local({ op: 'configure', paths })
+  expect(saved.paths.cache).toBe(join(paths.root, '.ai', 'cache'))
+  expect(local(undefined, 'b').configured).toBe(false)
+  expect(store.chats.createConversation('a', 't').environment.cwd).toBe(work)
+  expect(history.environment.cwd).toBe(original)
+  expect(store.chats.createConversation().environment.cwd).toBe(root)
+  expect(store.snapshot().groups.some(g => g.path === work)).toBe(false)
+  store.projects.work.me = 'other'
+  expect(local().configured).toBe(false)
+  store.projects.work.me = 'me'
+  store.projects.work.projects![0].title = '改名'
+  const restarted = new AppStore({ storeRoot: root })
+  restarted.load()
+  restarted.projects.work = store.projects.work
+  expect(restarted.chats.createConversation('a').environment.cwd).toBe(work)
+  local({ op: 'reset' })
+  expect(store.chats.createConversation('a').environment.cwd).toBe(original)
+  expect(() => local(undefined, 'missing')).toThrow('项目')
+})
+
+it('saves a personal directory independently of the current project and rejects invalid folders', async () => {
+  const { store, root, local, handlers } = localSetup()
+  const { paths } = local({ op: 'configure', paths: { root: join(root, 'project') } })
+  const active = store.chats.createConversation('a')
+  const personal = join(root, 'personal')
+  mkdirSync(personal)
+  const save = handlers.get(IpcChannels.settingsSave)!
+  await save({ workDirectory: personal })
+  await expect(save({ workDirectory: join(root, 'missing') })).rejects.toThrow('找不到个人工作目录')
+  expect(active.environment.cwd).toBe(paths.work)
+  expect(store.chats.createConversation().environment.cwd).toBe(personal)
+  expect(store.chats.createConversation('a', 't').environment.cwd).toBe(paths.work)
+})
+
+it('lets a member detach missing memory and refuses changes during project execution', async () => {
+  const { root, local, store, calls, push } = localSetup()
+  const paths = { root: join(root, 'local') }
+  const config = local({ op: 'configure', paths })
+  local({ op: 'save', kind: 'memory', name: '旧决策', content: '关闭测试', enabled: true })
+  const chat = store.chats.createConversation('a')
+  rmSync(join(config.paths.ai, 'memory', '旧决策.md'))
+  expect(local().missing).toEqual(['旧决策'])
+  expect(() => store.workspace.local.context(chat, '看看')).toThrow('已移走')
+  local({ op: 'configure', paths })
+  expect(store.workspace.local.context(chat, '看看')?.resources).toEqual([])
+  vi.spyOn(store.projects, 'currentWork').mockResolvedValue(store.projects.work)
+  const running = store.chats.sendUserMessage('开始')
+  await vi.waitFor(() => expect(calls).toContain('turn/start'))
+  expect(store.runtime.busy(config.paths.outputs)).toBe(true)
+  expect(store.runtime.busy(config.paths.documents)).toBe(false)
+  expect(() => local({ op: 'reset' })).toThrow('请等待')
+  push({ method: 'turn/completed', params: { threadId: 'thread-A', turn: { id: 'turn-A', status: 'completed' } } })
+  await running
+  expect(local({ op: 'reset' }).configured).toBe(false)
+})
+
+it('scopes file previews, task outputs and defaults to the authorized project', async () => {
+  const { store, root, local } = localSetup()
+  const { paths } = local({ op: 'configure', paths: { root: join(root, 'app') } })
+  expect(() => local({ op: 'default', cloudExpert: 'unknown' })).toThrow('未授权')
+  local({ op: 'default', cloudExpert: 'agent' })
+  expect(store.chats.createConversation('a', 't').environment.expertEmployeeId).toBeUndefined()
+  const chat = store.chats.createConversation('a')
+  expect(chat.environment.expertEmployeeId).toBe('agent')
+  const result = join(paths.outputs, 'report.md')
+  writeFileSync(result, '报告')
+  chat.messages.push(createTimelineItem({ id: 'm', kind: 'fileChange', text: '', paths: [result] }))
+  expect((await store.workspace.outputs([chat]))[0].path).toBe(result)
+  for (const dir of [paths.documents, paths.templates, paths.outputs]) {
+    const file = join(dir, '文档.md')
+    writeFileSync(file, '本地')
+    expect(store.workspace.readWorkspaceFile(chat, file)).toBe('本地')
+    expect(() => store.workspace.readWorkspaceFile(store.chats.createConversation('b'), file)).toThrow('超出')
+  }
+  expect(() => store.workspace.listFiles(chat, paths.ai)).toThrow('超出')
+  expect(() => store.workspace.listFiles(chat, '../documents')).toThrow('超出')
+})
+
+it('loads only reviewed local text, rechecks edits, and never promotes local experts to cloud grants', () => {
+  const { store, root, local } = localSetup()
+  const { paths } = local({ op: 'configure', paths: { root: join(root, 'app') } })
+  for (const kind of ['experts', 'rules', 'memory', 'skills'] as const)
+    local({ op: 'save', kind, name: '本地', content: '标记-' + kind, enabled: true })
+  local({ op: 'default', expert: '本地' })
+  const chat = store.chats.createConversation('a')
+  const context = (s = '') => store.workspace.local.context(chat, s)!.resources
+  expect(chat.environment.localExpert).toBe('本地')
+  expect(chat.environment.expertEmployeeId).toBeUndefined()
+  expect(JSON.stringify(store.snapshot())).not.toContain('标记-')
+  expect(context()).toHaveLength(3)
+  expect(context('/本地技能「本地」')).toHaveLength(4)
+  expect(() => context('/本地技能「其他」')).toThrow('不可用')
+  expect(() => local({ op: 'save', kind: 'rules', name: '../外部', content: '内容', enabled: true })).toThrow('名称')
+  const old = local().items.find(i => i.kind === 'rules')!
+  const file = join(paths.ai, 'rules', '本地.md')
+  writeFileSync(file, '外部修改')
+  expect(() => context()).toThrow('重新确认')
+  expect(() => local({ op: 'save', ...old })).toThrow('变更')
+  const updated = local().items.find(i => i.kind === 'rules')!
+  expect(updated.enabled).toBe(false)
+  local({ op: 'save', ...updated })
+  expect(context()).toHaveLength(2)
+  local({ op: 'delete', ...updated })
+  expect(local().items).toHaveLength(3)
+  local({ op: 'reset' })
+  expect(chat.environment.localExpert).toBeUndefined()
+  expect(readFileSync(join(paths.ai, 'skills', '本地', 'SKILL.md'), 'utf8')).toBe('标记-skills')
 })
 
 it('hides a missing saved group without discarding it or redirecting existing work', async () => {

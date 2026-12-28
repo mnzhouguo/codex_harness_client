@@ -55,7 +55,7 @@ export function StudioChrome({
   const menus: Record<string, Array<{ label: string; run: () => void }>> = {
     文件: [
       { label: '新建对话', run: newChat },
-      { label: '设置', run: () => setSettingsOpen(true, 'models') },
+      { label: '设置', run: () => setSettingsOpen(true) },
     ],
     ...(inChat
       ? {

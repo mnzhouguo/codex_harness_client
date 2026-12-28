@@ -137,6 +137,7 @@ export class AppStore {
       brainstorms: this.meetings.list(),
       doubaoAsrApiKey: settings.doubaoAsrApiKey ? '••••••••' : '',
       work: this.projects.work,
+      localWorkspace: workspace.local.forChat(active),
       personal: this.projects.personalAssets,
       codexBinaryPath: settings.codexBinaryPath,
       codexHomePath: settings.codexHomePath,

@@ -1,6 +1,9 @@
 import { outputKey } from '../../shared/models/library'
 import { IpcChannels, type IpcChannel } from '../../shared/ipc'
 import type { AppStore } from '../app_store'
+import type { LocalAction } from '../../shared/models/local_workspace'
+import { resolveProject } from '../conversation/environment'
+import { projectKey } from '../workspace/local_project'
 
 export type Handler = (...args: unknown[]) => unknown
 
@@ -8,6 +11,28 @@ export function registerHandlers(store: AppStore, handle: (channel: IpcChannel, 
   const { chats, workspace, settings, projects } = store
   handle(IpcChannels.ontologyApprove,(id,yes)=>{if(store.ontologyJob&&store.ontologyJob.id===id)store.ontologyJob.finish(yes===true)})
   handle(IpcChannels.stateGet, () => store.snapshot())
+  handle(IpcChannels.localWorkspace, (id, input) => {
+    if (typeof id !== 'string') throw Error('无效的项目')
+    const { context } = resolveProject(projects.work, chats.ownerId, id)
+    const key = projectKey(settings.cloudBaseUrl, settings.cloudWorkspaceId, chats.ownerId, id)
+    if (input != null) {
+      const action = input as LocalAction
+      if (action.op === 'default' && action.cloudExpert &&
+          (action.expert || !context.expertIds.includes(action.cloudExpert) ||
+            !projects.work.agents?.some(a => a.id === action.cloudExpert))) throw Error('专家未授权')
+      const related = chats.visible.filter(chat => chat.environment.project?.projectId === id)
+      if (related.some(chat => store.runtime.targetFor(chat.id))) throw Error('请等待本项目的对话执行完成')
+      const config = workspace.local.update(key, action)
+      for (const chat of related) {
+        const env = chat.environment
+        if (!config.items.some(i => i.kind === 'experts' && i.name === env.localExpert)) delete env.localExpert
+        chat.threadId = null
+        if (chat === chats.active() && chat.openFilePath) workspace.activate(chat)
+      }
+      store.commit()
+    }
+    return workspace.local.inspect(key)
+  })
   handle(IpcChannels.conversationCreate, (projectId, taskId) => {
     if (
       (projectId != null && typeof projectId !== 'string') ||

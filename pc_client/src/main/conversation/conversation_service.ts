@@ -114,6 +114,13 @@ export class ConversationService {
       threadId: null,
       engine: 'codex',
     }
+    const local = this.workspace.local.forChat(conv)
+    if (local?.defaultExpert) environment.localExpert = local.defaultExpert
+    if (local?.cloudExpert && project?.expertIds.includes(local.cloudExpert)) {
+      const agent = this.projects.work.agents?.find(a => a.id === local.cloudExpert)
+      environment.expertEmployeeId = agent?.id
+      environment.expertRole = agent?.role
+    }
     this.activate(conv)
     this.conversations.unshift(conv)
     this.persist()
@@ -193,15 +200,18 @@ export class ConversationService {
     }
     if (data.chatEdit && typeof data.chatEdit === 'object') {
       const chat = this.requireActive(data.conversationId)
-      const { title, pinned, archived, expert } = data.chatEdit as Record<string, unknown>
+      const { title, pinned, archived, expert, localExpert } = data.chatEdit as Record<string, unknown>
       if (typeof title === 'string' && title.trim()) chat.title = title.trim().slice(0, 100)
       if (typeof pinned === 'boolean') chat.pinned = pinned
       if (typeof archived === 'boolean') chat.archived = archived
-      if (typeof expert === 'string') {
+      if (typeof expert === 'string' || typeof localExpert === 'string') {
         if (this.runtime.targetFor(chat.id)) throw new Error('请等待本轮完成')
         const env = chat.environment
         const selected = this.projects.work.agents?.find((a) => a.id === expert)
-        if (expert && (!selected || !env.project?.expertIds.includes(expert))) throw new Error('专家未授权')
+        if (expert && (!selected || !env.project?.expertIds.includes(selected.id))) throw new Error('专家未授权')
+        if (localExpert && (expert || !this.workspace.local.forChat(chat)?.items.some(
+          i => i.kind === 'experts' && i.name === localExpert))) throw Error('本地专家不可用')
+        env.localExpert = typeof localExpert === 'string' ? localExpert : undefined
         env.expertEmployeeId = selected?.id
         env.expertRole = selected?.role
         env.expertSystemPrompt = undefined
@@ -233,7 +243,8 @@ export class ConversationService {
     )
     const previous=chat.messages.filter(m=>m.kind==='status'&&m.text.startsWith('本体预览 ')&&m.detail).at(-1)
     const previousDraft=previous?.detail&&ontology?JSON.parse(previous.detail).input:undefined
-    return ontology ? JSON.stringify({ ...JSON.parse(current.description), ontology,previousDraft }) : current.description
+    const local = this.workspace.local.context(chat, text)
+    return JSON.stringify({ ...JSON.parse(current.description), ...(ontology ? { ontology, previousDraft } : {}), local })
   }
 
   async sendUserMessage(text: string, attachments: string[] = []): Promise<void> {
@@ -267,12 +278,13 @@ export class ConversationService {
         if(!dry)await this.projects.refresh()
         return
       }
+      const paths = this.workspace.local.forChat(chat)?.paths
       await this.runtime.execute(
         chat,
-        this.settings.runtimeSettings(),
+        { ...this.settings.runtimeSettings(), writableRoots: paths ? [paths.outputs, paths.cache] : [] },
         text,
         attachments,
-        () => this.projectContext(chat, text),
+        (input) => this.projectContext(chat, input),
         (draft) => this.drafts.set(chat.id, draft),
         eligible(chat)&&/项目|计划|风险|任务|专家|本体|交付|排期|需求|授权|规则|验收|知识库|预览|调整|指派|重新生成|继续/.test(text)?args=>dynamicOntology(this.projects,chat,args):undefined,
       )

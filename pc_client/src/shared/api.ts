@@ -1,6 +1,7 @@
 import type { TaskOutput } from './models/library'
 import type { AppSnapshot } from './app_snapshot'
 import type { WorkSnapshot } from './models/project'
+import type { LocalAction, WorkspaceDetails } from './models/local_workspace'
 import type { RunTarget } from './models/conversation'
 import type { MeetingInput } from './models/brainstorm_session'
 import { IpcChannels, type IpcChannel } from './ipc'
@@ -12,6 +13,8 @@ export function createApi(invoke: Invoke, onState: Subscribe) {
   return {
     approveOntology:(id:string,confirmed:boolean)=>invoke<void>(IpcChannels.ontologyApprove,id,confirmed),
     getState: () => invoke<AppSnapshot>(IpcChannels.stateGet),
+    localWorkspace: (id: string, action?: LocalAction) =>
+      invoke<WorkspaceDetails>(IpcChannels.localWorkspace, id, action),
     onState,
     createConversation: (projectId?: string, taskId?: string) => invoke<AppSnapshot>(IpcChannels.conversationCreate, projectId, taskId),
     manageConversation: (id: string, action: 'rename' | 'pin' | 'unpin' | 'delete', title?: string) =>

@@ -28,6 +28,7 @@ export const IpcChannels = {
   windowClose: 'window:close',
   clipboardFiles: 'clipboard:files',
   workList: 'work:list',
+  localWorkspace: 'project:localWorkspace',
   workRequest: 'work:request',
   brainstormSave: 'brainstorm:save',
   brainstormSummarize: 'brainstorm:summarize',

@@ -201,11 +201,17 @@ export function toMarkdownWithLinks(text: string): string {
 }
 
 export class FileOpenResolver {
-  constructor(readonly cwd: string) {}
+  constructor(readonly cwd: string, private additionalRoots: string[] = []) {}
 
   resolve(rawPath: string, realpath?: (p: string) => string | null): string | null {
     const trimmed = rawPath.trim()
     if (!trimmed) return null
+    if (isAbsolute(trimmed)) {
+      for (const root of this.additionalRoots) {
+        const match = new FileOpenResolver(root).resolve(trimmed, realpath)
+        if (match) return match
+      }
+    }
     const abs = isAbsolute(trimmed) ? normalize(trimmed) : normalize(join(this.cwd, trimmed))
     if (!this.cwd.trim()) return abs
     const root = normalize(this.cwd)

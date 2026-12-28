@@ -25,8 +25,16 @@ export function FileDeliveryPane() {
   const env = chat?.environment
   const ctx = env?.project
   const work = useAppStore((s) => s.work)
+  const local = useAppStore(s => s.localWorkspace)
+  const [folder, setFolder] = useState<'work' | 'documents' | 'templates' | 'outputs'>('work')
   const [entries, setEntries] = useState<{ name: string; directory: boolean }[]>([])
   const [dir, cd] = useState('')
+  const base = folder === 'work' ? '' : local?.paths[folder] ?? ''
+  const directory = [base, dir].filter(Boolean).join('/')
+  useEffect(() => {
+    setFolder('work')
+    cd('')
+  }, [chat?.id])
   const [treeError, fail] = useState('')
   useEffect(() => {
     if (tab !== '文件' || !chat?.id) return
@@ -34,7 +42,7 @@ export function FileDeliveryPane() {
     setEntries([])
     fail('')
     void window.api
-      .listFiles(chat.id, dir)
+      .listFiles(chat.id, directory)
       .then((list) => {
         if (live) setEntries(list)
       })
@@ -44,7 +52,7 @@ export function FileDeliveryPane() {
     return () => {
       live = false
     }
-  }, [tab, dir, chat?.id, env?.cwd])
+  }, [tab, directory, chat?.id, env?.cwd, chat?.updatedAt])
   const files = useAppStore((s) => s.deliveredFiles)
   const snippet = useAppStore((s) => s.reading?.snippet != null ? s.reading : undefined)
   const path = useAppStore((s) => s.openDocumentPath)
@@ -53,7 +61,6 @@ export function FileDeliveryPane() {
   const activeId = useAppStore((s) => s.activeId)
   const running = useAppStore((s) => s.turnRunning)
   const cwd = useAppStore((s) => activeConversation(s)?.environment.cwd ?? s.workDirectory)
-  const setSettingsOpen = useAppStore((s) => s.setSettingsOpen)
   const setDeliveryVisible = useAppStore((s) => s.setDeliveryVisible)
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
@@ -306,8 +313,10 @@ export function FileDeliveryPane() {
             {Object.entries({
               模型: env?.model,
               执行权限: '工作区写入，按需审批',
-              工作目录: cwd,
-              专家: env?.expertRole,
+              [ctx ? '项目工作目录' : '个人对话工作目录']: cwd,
+              专家: env?.localExpert ? env.localExpert + ' · 本机' : env?.expertRole,
+              ...(local && { 本机资料: local.paths.documents, 交付成果: local.paths.outputs,
+                本地能力: local.items.filter(i => i.kind !== 'experts').map(i => i.name).join('、') }),
               项目技能引用: ctx?.skillIds.map((k) => work.catalog?.skills?.[k]?.name || k).join('、'),
               连接器配置: ctx?.connectorIds.map((k) => work.catalog?.connectors?.[k]?.name || k).join('、'),
               知识引用: ctx?.projectTitle || env?.knowledgeBaseLabel,
@@ -323,7 +332,13 @@ export function FileDeliveryPane() {
         </section>
       ) : tab === '文件' ? (
         <div className="workspace-tree">
-          <small>{cwd}</small>
+          {local && <nav aria-label="本地目录">
+            {([['work','工作'], ['documents','本机资料'], ['outputs','成果'], ['templates','模板']] as const).map(([key,label]) =>
+              <button key={key} aria-pressed={folder === key} onClick={() => { setFolder(key); cd('') }}>{label}</button>
+            )}
+          </nav>}
+          <small>{[base || cwd, dir].filter(Boolean).join('/')}</small>
+          {local && !treeError && !entries.length && <p>此目录暂无文件</p>}
           {dir && <button onClick={() => cd(dir.split('/').slice(0, -1).join('/'))}>← 返回上级目录</button>}
           {treeError && <div role="alert">{treeError}</div>}
           {entries.map((entry) => (
@@ -334,7 +349,7 @@ export function FileDeliveryPane() {
                 if (entry.directory) cd(next)
                 else {
                   setTab('交付成果')
-                  open(next)
+                  open([base, next].filter(Boolean).join('/'))
                 }
               }}
             >
@@ -428,10 +443,10 @@ export function FileDeliveryPane() {
                         type="button"
                         onClick={() => {
                           setMoreMenu(false)
-                          setSettingsOpen(true, 'knowledge')
+                          setTab('文件')
                         }}
                       >
-                        知识库
+                        浏览文件
                       </button>
                     </div>
                   )}

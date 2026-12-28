@@ -6,6 +6,7 @@ import type { BrainstormSession } from './models/brainstorm_session'
 
 import type { Asset } from './models/project_asset'
 import type { WorkSnapshot } from './models/project'
+import type { LocalWorkspace } from './models/local_workspace'
 
 export type DeliveredFile = {
   path: string
@@ -40,6 +41,7 @@ export type AppSnapshot = {
   brainstorms: BrainstormSession[]
   doubaoAsrApiKey: string
   work: WorkSnapshot
+  localWorkspace?: LocalWorkspace
   personal?: LibraryMarks & { assets: Asset[]; assetStatus: string }
   codexBinaryPath: string
   codexHomePath: string

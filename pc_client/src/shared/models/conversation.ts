@@ -16,6 +16,8 @@ export type ConversationEnvironment = {
   model: string
   knowledgeBaseLabel: string
   expertEmployeeId?: string
+  localExpert?: string
+  projectDirectory?: boolean
   expertRole?: string
   expertNickname?: string
   expertSkillRoots: string[]

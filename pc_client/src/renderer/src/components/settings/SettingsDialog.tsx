@@ -2,16 +2,18 @@ import { AppDialog, ask, notify } from '../AppDialog'
 import { Activity, useRef, useState } from 'react'
 import { SettingsField } from './SettingsField'
 import { useAppStore } from '../../stores/app_store'
-import { Box, Database, LogOut, Mic, Search, Settings, X } from 'lucide-react'
-import { KbSettingsPanel } from './KbSettingsPanel'
+import { Box, ChevronDown, FolderOpen, LogOut, Mic, Search, Settings, Users, X } from 'lucide-react'
+import { DirectorySettingsPanel } from './DirectorySettingsPanel'
+import { CloudSettingsPanel } from './CloudSettingsPanel'
 import { LlmProviderSettings } from './LlmProviderSettings'
 import { PathField } from './PathField'
 
 const pages = [
+  { id: 'directories', group: '通用', label: '工作目录', icon: FolderOpen, keywords: '个人默认工作目录 项目工作空间 本地设置 资料 成果 路径 文件夹 cwd' },
+  { id: 'cloud', group: '通用', label: '账号与团队', icon: Users, keywords: '云服务配置 云端服务地址 团队名称 刷新项目' },
   { id: 'models', group: '功能', label: '模型配置', icon: Box, keywords: '提供商 Talkweb DeepSeek Base URL API Key 默认模型' },
-  { id: 'knowledge', group: '功能', label: '知识库设置', icon: Database, keywords: '云端服务地址 工作空间编号 团队知识库' },
   { id: 'voice', group: '功能', label: '语音识别', icon: Mic, keywords: '头脑风暴 豆包 ASR API Key DOUBAO_ASR_API_KEY' },
-  { id: 'runtime', group: '开发', label: '工程与运行时', icon: Settings, keywords: '工作目录 cwd 路径 Codex CLI codex_harness codex.exe CODEX_HOME 自动加载' },
+  { id: 'runtime', group: '功能', label: '高级设置', icon: Settings, keywords: '工程与运行时 引擎路径 Codex CLI codex_harness codex.exe CODEX_HOME 自动加载' },
 ] as const
 
 type Page = (typeof pages)[number]
@@ -31,7 +33,7 @@ function SettingsContent({ initialTab }: { initialTab: Page['id'] }) {
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<{ tab: Page['id']; text: string; error?: boolean }>()
   const initial = useAppStore.getState()
-  const [cwd, setCwd] = useState(initial.workDirectory)
+  const [showPaths, setShowPaths] = useState(false)
   const [codexBinary, setCodexBinary] = useState(initial.codexBinaryPath)
   const [codexHome, setCodexHome] = useState(initial.codexHomePath)
   const [auto, setAuto] = useState(initial.autoStartRuntime)
@@ -45,6 +47,7 @@ function SettingsContent({ initialTab }: { initialTab: Page['id'] }) {
   const statusLabel = { ready: '已就绪', failed: '失败', idle: '未加载' }[runtimeStatus]
 
   function selectPage(item: Page) {
+    if (item.id === 'runtime' && /codex|cli|路径/.test(keyword)) setShowPaths(true)
     setTab(item.id)
     setQuery('')
     setNotice(undefined)
@@ -54,7 +57,6 @@ function SettingsContent({ initialTab }: { initialTab: Page['id'] }) {
   const patch = {
     voice: { doubaoAsrApiKey: asrKey },
     runtime: {
-      workDirectory: cwd,
       codexBinaryPath: codexBinary,
       codexHomePath: codexHome,
       autoStartRuntime: auto,
@@ -78,7 +80,7 @@ function SettingsContent({ initialTab }: { initialTab: Page['id'] }) {
   }
 
   async function apply(action: 'save' | 'reload' | 'stop' | 'detect') {
-    if (tab === 'models' || tab === 'knowledge') return
+    if (tab !== 'voice' && tab !== 'runtime') return
     setBusy(true)
     setNotice(undefined)
     try {
@@ -94,9 +96,9 @@ function SettingsContent({ initialTab }: { initialTab: Page['id'] }) {
       if (tab === 'runtime') useAppStore.setState({ runtimeStatus: snapshot.runtimeStatus })
       if (tab === 'voice') setAsrKey(snapshot.doubaoAsrApiKey)
       if (action === 'reload' && snapshot.runtimeStatus !== 'ready') {
-        setNotice({ tab, text: '配置已保存，运行时未就绪', error: true })
+        setNotice({ tab, text: '配置已保存，引擎未就绪', error: true })
       } else {
-        setNotice({ tab, text: action === 'stop' ? '已卸载' : '已保存' })
+        setNotice({ tab, text: action === 'stop' ? '引擎已停止' : '已保存' })
       }
     } catch (error) {
       setNotice({ tab, text: error instanceof Error ? error.message : '操作失败，请重试', error: true })
@@ -120,7 +122,7 @@ function SettingsContent({ initialTab }: { initialTab: Page['id'] }) {
             }}
           />
         </div>
-        {['功能', '开发'].map((group) => {
+        {['通用', '功能'].map((group) => {
           const items = matches.filter((item) => item.group === group)
           return items.length > 0 && (
             <div className="settings-group" key={group}>
@@ -154,47 +156,49 @@ function SettingsContent({ initialTab }: { initialTab: Page['id'] }) {
         aria-label={page.label}
         onChange={() => setNotice(undefined)}
       >
+        <Activity mode={tab === 'directories' ? 'visible' : 'hidden'}>
+          <DirectorySettingsPanel />
+        </Activity>
         <Activity mode={tab === 'models' ? 'visible' : 'hidden'}>
           <LlmProviderSettings />
         </Activity>
-        <Activity mode={tab === 'knowledge' ? 'visible' : 'hidden'}>
-          <KbSettingsPanel />
+        <Activity mode={tab === 'cloud' ? 'visible' : 'hidden'}>
+          <CloudSettingsPanel />
         </Activity>
         {tab === 'runtime' && (
           <div className="settings-card">
             <header>
               <div>
-                <h2>运行时</h2>
-                <p>查看本机引擎状态，设置启动方式。</p>
+                <h2>本机 AI 引擎</h2>
+                <p>个人对话和所有项目共用此引擎。文件保存位置请在「工作目录」中设置。</p>
               </div>
               <span className={`status-chip ${runtimeStatus}`}>{statusLabel}</span>
             </header>
             <label className="settings-row">
               <span>
                 <strong>自动加载</strong>
-                <span className="settings-description">启动应用时自动加载运行时。</span>
+                <span className="settings-description">启动应用时自动加载 AI 引擎。</span>
               </span>
               <input type="checkbox" role="switch" checked={auto} onChange={(e) => setAuto(e.target.checked)} />
             </label>
           </div>
         )}
-        {tab !== 'models' && tab !== 'knowledge' && (
+        {(tab === 'runtime' || tab === 'voice') && (
           <div className="settings-card">
             {tab === 'runtime' && (
               <>
-                <header>
-                  <div>
-                    <h2>工程与运行时路径</h2>
-                    <p>修改路径后，点击「保存并加载」。</p>
-                  </div>
-                </header>
-                <PathField label="工作目录 (cwd)" value={cwd} onChange={setCwd} />
-                <PathField label="Codex CLI · codex_harness 构建产物 (codex.exe)" file value={codexBinary} onChange={setCodexBinary}>
-                  <button type="button" className="outline-btn" disabled={busy} onClick={() => apply('detect')}>
-                    探测构建产物
-                  </button>
-                </PathField>
-                <PathField label="CODEX_HOME" value={codexHome} onChange={setCodexHome} />
+                <button type="button" className="engine-paths" aria-expanded={showPaths} onClick={() => setShowPaths(!showPaths)}>
+                  引擎路径<ChevronDown size={16} />
+                </button>
+                <p>通常无需修改。仅在安装位置变更或调试时展开。</p>
+                {showPaths && <>
+                  <PathField label="Codex CLI（codex.exe）" file value={codexBinary} onChange={setCodexBinary}>
+                    <button type="button" className="outline-btn" disabled={busy} onClick={() => apply('detect')}>
+                      探测构建产物
+                    </button>
+                  </PathField>
+                  <PathField label="CODEX_HOME" value={codexHome} onChange={setCodexHome} />
+                </>}
               </>
             )}
             {tab === 'voice' && (
@@ -223,7 +227,7 @@ function SettingsContent({ initialTab }: { initialTab: Page['id'] }) {
                 <>
                   {runtimeStatus !== 'idle' && (
                     <button type="button" className="danger-btn" disabled={busy} onClick={() => apply('stop')}>
-                      卸载运行时
+                      停止引擎
                     </button>
                   )}
                   <button type="button" className="outline-btn" disabled={busy} onClick={() => apply('save')}>保存</button>

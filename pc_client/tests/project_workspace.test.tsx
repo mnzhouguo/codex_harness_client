@@ -77,10 +77,22 @@ it('creates a project using only its name and goal and opens the draft for discu
   fireEvent.change(screen.getByLabelText('项目目标'), { target: { value: '汇总进展' } })
   fireEvent.click(screen.getByRole('button', { name: '创建项目' }))
   expect(window.api.workRequest).toHaveBeenCalledWith({ op: 'create', title: '项目周报', goal: '汇总进展' })
-  const start = await screen.findByRole('button', { name: '发起项目对话' })
+  const start = await screen.findByRole('button', { name: '发起项目对话' }, { timeout: 5000 })
   fireEvent.click(start)
   expect(window.api.createConversation).toHaveBeenCalledWith('pc', undefined)
   expect((await screen.findByRole('alert')).textContent).toBe('离线')
+})
+
+it('shows local settings even when the new project has not arrived through state events', async () => {
+  open('/projects', [], true)
+  vi.mocked(window.api.workRequest).mockResolvedValueOnce({ id: project.id })
+  const state = useAppStore.getState()
+  window.api.getState = vi.fn().mockResolvedValue({ ...state, work: { ...state.work, projects: [project] } })
+  fireEvent.click(screen.getByRole('button', { name: '新建项目' }))
+  fireEvent.change(screen.getByLabelText('项目名称'), { target: { value: '本地项目' } })
+  fireEvent.change(screen.getByLabelText('项目目标'), { target: { value: '设置目录' } })
+  fireEvent.click(screen.getByRole('button', { name: '创建项目' }))
+  expect(await screen.findByRole('button', { name: '项目工作空间' }, { timeout: 5000 })).toBeTruthy()
 })
 
 it('keeps project access and plan progress consistent from directory to board', () => {

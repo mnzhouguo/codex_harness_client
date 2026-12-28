@@ -245,7 +245,7 @@ export function AppSideNav({ filter }: { filter: string }) {
           type="button"
           className="chrome-btn"
           title="设置"
-          onClick={() => setSettingsOpen(true, 'models')}
+          onClick={() => setSettingsOpen(true)}
         >
           <WorkspaceIcon name="settingsCog" size={16} />
         </button>

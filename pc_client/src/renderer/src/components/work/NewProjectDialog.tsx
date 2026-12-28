@@ -1,6 +1,7 @@
 import { AppDialog } from '../AppDialog'
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useAppStore } from '../../stores/app_store'
 
 export function NewProjectDialog({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate()
@@ -16,6 +17,10 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
         title: data.title,
         goal: data.goal,
       })) as { id: string }
+      // 浏览器的状态推送可能晚于创建响应，先确认详情页能找到新项目。
+      if (!useAppStore.getState().work.projects?.some(p => p.id === result.id)) {
+        useAppStore.getState().hydrate(await window.api.getState())
+      }
       navigate('/projects/' + result.id)
     } catch (e) {
       fail(String(e))

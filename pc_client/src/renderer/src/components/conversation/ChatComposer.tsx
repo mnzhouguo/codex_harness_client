@@ -57,15 +57,24 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
   const query = text.match(/(?:^|\s)([@/])([^\s]*)$/)
   const current = state.work.projects?.find((p) => p.id === project?.projectId)
   const experts = state.work.agents?.filter((a) => project?.expertIds.includes(a.id)) ?? []
+  const local = project ? state.localWorkspace : undefined
+  const localExperts = local?.items.filter(i => i.kind === 'experts') ?? []
+  const localSkills = local?.items.filter(i => i.kind === 'skills') ?? []
   const items =
     !query || dismissed === text
       ? []
       : (query[1] === '/'
-          ? (project?.skillIds ?? []).flatMap((key) => {
+          ? [...localSkills.map(i => ({ name: i.name + ' · 本机', value: i.name, local: true })),
+            ...(project?.skillIds ?? []).flatMap((key) => {
               const skill = state.work.catalog?.skills[key]
               return skill ? [{ name: skill.name, value: skill.description }] : []
-            })
+            })]
           : [
+              ...(local ? [
+                { name: '本机资料', value: local.paths.documents },
+                { name: '文档模板', value: local.paths.templates },
+                { name: '交付成果', value: local.paths.outputs },
+              ] : []),
               ...state.deliveredFiles.map((file) => ({ name: file.basename, value: file.path })),
               ...(current?.knowledge ? [{ name: '项目知识库', value: String(current.knowledge) }] : []),
               ...((current?.tasks ?? []) as { title: string; criteria: string }[]).map((t) => ({
@@ -76,16 +85,16 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
         )
           .filter((item) => item.name.toLowerCase().includes(query[2].toLowerCase()))
           .slice(0, 6)
-  const pick = (item: { name: string; value: string }) => {
+  const pick = (item: { name: string; value: string; local?: boolean }) => {
     editDraft(id, {
-      text: text.slice(0, text.lastIndexOf(query![1])) + query![1] + item.name + '「' + item.value + '」 ',
+      text: text.slice(0, text.lastIndexOf(query![1])) + query![1] + (item.local ? '本地技能' : item.name) + '「' + item.value + '」 ',
     })
     setIndex(0)
   }
-  const chooseExpert = (expert: string) => {
+  const chooseExpert = (expert: string, localExpert?: string) => {
     setExpertMenu(false)
     void window.api
-      .saveSettings({ conversationId: id, chatEdit: { expert } })
+      .saveSettings({ conversationId: id, chatEdit: { expert, localExpert } })
       .catch((e) => editDraft(id, { error: String(e) }))
   }
   const permissions = (
@@ -322,7 +331,7 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
                   >
                     <MaterialIcon name="badgeOutlined" size={16} />
                     <span className="expert-label">
-                      {conv?.environment.expertRole?.trim() ? conv.environment.expertRole : '选择专家'}
+                      {conv?.environment.localExpert || conv?.environment.expertRole?.trim() || '选择专家'}
                     </span>
                     <WorkspaceIcon name="chevronDown" size={16} />
                   </button>
@@ -330,7 +339,7 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
                 {expertMenu && (
                   <div className="attach-menu expert-menu">
                     <button type="button" onClick={() => chooseExpert('')}>
-                      {!conv?.environment.expertEmployeeId && <WorkspaceIcon name="check" size={16} />}{' '}
+                      {!conv?.environment.expertEmployeeId && !conv?.environment.localExpert && <WorkspaceIcon name="check" size={16} />}{' '}
                       不指定专家
                     </button>
                     {experts.map((a) => (
@@ -341,7 +350,13 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
                         {a.role}
                       </button>
                     ))}
-                    {!experts.length && <small>项目尚未授权专家</small>}
+                    {localExperts.map(i => (
+                      <button key={'local-' + i.name} type="button" onClick={() => chooseExpert('', i.name)}>
+                        {conv?.environment.localExpert === i.name && <WorkspaceIcon name="check" size={16} />}
+                        {i.name} · 本机
+                      </button>
+                    ))}
+                    {!experts.length && !localExperts.length && <small>项目尚未授权专家</small>}
                   </div>
                 )}
               </div>

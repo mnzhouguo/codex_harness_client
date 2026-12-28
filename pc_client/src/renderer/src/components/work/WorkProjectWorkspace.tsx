@@ -1,7 +1,9 @@
 import { ProjectAssets } from './ProjectAssets'
+import { LocalWorkspaceDialog } from './LocalWorkspaceDialog'
 import {
   FolderClosed,
   RefreshCw,
+  Settings2,
   ChevronRight,
   CircleCheck,
   CircleDashed,
@@ -55,6 +57,7 @@ export function WorkProjectWorkspace() {
   const taskId = params.get('task')
   const [tab, setTab] = useState(taskId ? 2 : 0)
   const [config, setConfig] = useState<boolean | null>(null)
+  const [localOpen, setLocalOpen] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => {
     void window.api.workList()
@@ -62,6 +65,7 @@ export function WorkProjectWorkspace() {
   useEffect(() => {
     setTab(taskId ? 2 : 0)
     setConfig(null)
+    setLocalOpen(false)
     setError('')
   }, [id, taskId])
   const startChat = async (taskId?: string) => {
@@ -142,6 +146,9 @@ export function WorkProjectWorkspace() {
           <Users size={15} />
           {members.length} 位成员
         </span>
+        <button className="project-btn" disabled={!canChat} onClick={() => setLocalOpen(true)}>
+          <Settings2 size={15} />项目工作空间
+        </button>
         <button className="project-btn icon-only" title="刷新项目" onClick={() => void window.api.workList()}>
           <RefreshCw size={15} />
         </button>
@@ -150,6 +157,7 @@ export function WorkProjectWorkspace() {
           发起项目对话
         </button>
       </header>
+      {localOpen && <LocalWorkspaceDialog key={id} id={project.id} onClose={() => setLocalOpen(false)} />}
       <nav className="project-tabs" aria-label="项目视图">
         {tabs.map((label, i) => (
           <button key={label} aria-current={tab === i ? 'page' : undefined} onClick={() => setTab(i)}>

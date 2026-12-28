@@ -57,7 +57,7 @@ function Workbench() {
     const onKey = (e: KeyboardEvent) => {
       if (!document.querySelector('.dialog-mask') && e.ctrlKey && e.key === ',') {
         e.preventDefault()
-        setSettingsOpen(true, 'models')
+        setSettingsOpen(true)
       }
     }
     window.addEventListener('keydown', onKey)

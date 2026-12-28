@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { LocalProjects, projectKey } from './local_project'
 import { realpath, stat } from 'node:fs/promises'
 import { collectDeliveredFiles } from '../../core/file_delivery'
 import type { TaskOutput } from '../../shared/models/library'
@@ -39,6 +39,7 @@ export class WorkspaceService {
   deliveryError: string | null = null
 
   private readonly projectRoot: string
+  readonly local: LocalProjects
   private unavailableGroups = new Set<string>()
 
   constructor(
@@ -46,13 +47,22 @@ export class WorkspaceService {
     root: string,
   ) {
     this.projectRoot = resolve(root, 'project-workspaces')
+    this.local = new LocalProjects(root)
   }
 
   ensureProjectDirectory(chat: Conversation, conversations: Conversation[]) {
     const { project, cwd } = chat.environment
-    if (!project || isDirectory(cwd)) return true
-    const scope = JSON.stringify([chat.origin, chat.workspaceId, chat.ownerId, project.projectId])
-    const own = join(this.projectRoot, createHash('sha256').update(scope).digest('hex').slice(0, 24))
+    if (!project) return true
+    if (isDirectory(cwd)) return !chat.environment.projectDirectory || realpathSync(cwd) === cwd
+    const key = projectKey(chat.origin, chat.workspaceId, chat.ownerId, project.projectId)
+    const own = join(this.projectRoot, key)
+    const config = this.local.get(key)
+    if (!cwd && config.configured) {
+      chat.environment.cwd = config.paths.work
+      chat.environment.projectDirectory = true
+      return isDirectory(config.paths.work)
+    }
+    if (chat.environment.projectDirectory) return false
     // 已执行的对话不能在原目录离线时悄悄切换到另一个目录。
     if (cwd && chat.messages.length && cwd !== own) return false
     const previous = chat.messages.length
@@ -60,6 +70,7 @@ export class WorkspaceService {
       : conversations.find(
           (c) =>
             c.environment.project?.projectId === project.projectId &&
+            !c.environment.projectDirectory &&
             c.environment.cwd !== own &&
             isDirectory(c.environment.cwd),
         )
@@ -106,7 +117,7 @@ export class WorkspaceService {
     for (const group of this.groups) add(group.path, group.name)
     for (const conv of conversations) {
       const { cwd, project } = conv.environment
-      if (project && dirname(cwd) === this.projectRoot) {
+      if (project && (conv.environment.projectDirectory || dirname(cwd) === this.projectRoot)) {
         if (conv === active) add(cwd, project.projectTitle)
       } else add(cwd)
     }
@@ -127,6 +138,7 @@ export class WorkspaceService {
   }
 
   setWorkDirectory(conv: Conversation | undefined, path: string, fromGroup = false) {
+    if (!fromGroup && path && !isDirectory(path)) throw Error('找不到个人工作目录，请选择已有的本机文件夹')
     if (!conv?.environment.project || !fromGroup) this.workDirectory = path
     if (conv?.environment.project && !fromGroup) return
     if (
@@ -135,7 +147,7 @@ export class WorkspaceService {
       !this.runtime.targetFor(conv.id) &&
       pathKey(conv.environment.cwd) !== pathKey(path)
     ) {
-      conv.environment = { ...conv.environment, cwd: path }
+      conv.environment = { ...conv.environment, cwd: path, projectDirectory: false }
       delete conv.openFilePath
       this.activate(conv)
       conv.threadId = null
@@ -169,7 +181,8 @@ export class WorkspaceService {
     for (const chat of conversations) {
       const { cwd } = chat.environment
       if (!cwd || !chat.messages.length) continue
-      const resolver = new FileOpenResolver(cwd)
+      const outputs = this.local.forChat(chat)?.paths.outputs
+      const resolver = new FileOpenResolver(cwd, outputs ? [outputs] : [])
       const candidates = new Map<string, { path: string; changed: boolean }>()
       function add(raw: string, changed: boolean) {
         const path = resolver.resolve(raw)
@@ -221,7 +234,9 @@ export class WorkspaceService {
 
   resolveWorkspaceFile(conv: Conversation, path: string): string {
     if (!conv || !conv.environment.cwd.trim()) throw new Error('请先设置工作目录')
-    const resolver = new FileOpenResolver(conv.environment.cwd.trim())
+    const paths = this.local.forChat(conv)?.paths
+    const resolver = new FileOpenResolver(conv.environment.cwd.trim(),
+      paths ? [paths.documents, paths.templates, paths.outputs] : [])
     const resolved = resolver.resolve(path, (p) => {
       try {
         return existsSync(p) ? realpathSync(p) : p

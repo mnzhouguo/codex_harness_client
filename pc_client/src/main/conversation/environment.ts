@@ -17,7 +17,7 @@ export function restoreConversation(
     record
   const env = chat.environment
   const project = env?.project
-  // 历史项目快照只恢复云端引用，不能重新激活已撤销的本地执行配置。
+  // 仅恢复专家引用，实际内容和项目权限在发送时重新核验。
   if (project) {
     const {
       projectId,
@@ -36,6 +36,8 @@ export function restoreConversation(
       knowledgeBaseLabel: '',
       expertSkillRoots: [],
       expertEmployeeId: selected ? env.expertEmployeeId : undefined,
+      localExpert: !selected ? env.localExpert : undefined,
+      projectDirectory: env.projectDirectory,
       project: { projectId, projectTitle, taskId, taskTitle, expertIds, skillIds, connectorIds },
     }
   }

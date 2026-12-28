@@ -10,7 +10,7 @@ import { createTimelineItem } from '../../shared/models/message'
 import { AppServerSession } from './app_server_session'
 import { RuntimeSupervisor } from './runtime_supervisor'
 
-type RuntimeSettings = { binary: string; home: string; providers: LlmProvider[]; meeting?: boolean }
+type RuntimeSettings = { binary: string; home: string; providers: LlmProvider[]; meeting?: boolean; writableRoots?: string[] }
 type Run = RunTarget & { stopping: boolean; queued: string[] }
 
 let initializing = Promise.resolve()
@@ -22,7 +22,7 @@ function contains(root: string, path: string) {
 
 export class RuntimeManager {
   private sessions = new Map<string, ConversationRuntime>()
-  private active = new Map<string, string>()
+  private active = new Map<string, string[]>()
   private waiting = new Map<string, { runId: string; cancel: () => void }>()
   private wake = new Set<() => void>()
   constructor(
@@ -81,15 +81,16 @@ export class RuntimeManager {
   }
   busy(path: string) {
     const dir = realpathSync(path)
-    return [...this.active.values()].some((root) => contains(root, dir) || contains(dir, root))
+    return [...this.active.values()].flat().some((root) => contains(root, dir) || contains(dir, root))
   }
   async execute(...args: Parameters<ConversationRuntime['execute']>) {
-    const [chat, , text, , , restore] = args
+    const [chat, settings, text, , , restore] = args
     if (this.targetFor(chat.id)) throw new Error('此对话已有运行中的回合')
     if (!isAbsolute(chat.environment.cwd)) throw new Error('请先设置工作目录')
-    const dir = realpathSync(chat.environment.cwd)
+    const dirs = [realpathSync(chat.environment.cwd), ...(settings.writableRoots ?? [])]
+    if (dirs.slice(1).some(dir => realpathSync(dir) !== dir)) throw Error('目录已变化，请重新配置项目工作空间')
     const session = this.forChat(chat)
-    while (this.busy(dir)) {
+    while (dirs.some(dir => this.busy(dir))) {
       const resume = await new Promise<boolean>((resolve) => {
         const retry = () => resolve(true)
         this.wake.add(retry)
@@ -109,7 +110,7 @@ export class RuntimeManager {
         return
       }
     }
-    this.active.set(chat.id, dir)
+    this.active.set(chat.id, dirs)
     try {
       await session.execute(...args)
     } finally {
@@ -275,7 +276,7 @@ class ConversationRuntime {
     settings: RuntimeSettings,
     text: string,
     files: string[],
-    projectContext: () => Promise<string | undefined>,
+    projectContext: (input: string) => Promise<string | undefined>,
     restoreDraft: (text: string) => void,
     ontology?: (args:unknown)=>Promise<unknown>,
   ) {
@@ -291,7 +292,7 @@ class ConversationRuntime {
     try {
       await this.starting
       while (input !== undefined && !run.stopping) {
-        const project = await projectContext()
+        const project = await projectContext(input)
         if (run.stopping) break
         const session = await this.prepare(chat, settings)
         if (run.stopping) break
@@ -313,6 +314,7 @@ class ConversationRuntime {
         const response = session.runTurn({
           threadId: chat.threadId,
           cwd: env.cwd,
+          writableRoots: settings.writableRoots,
           model: env.model,
           userText: input,
           messages: chat.messages,

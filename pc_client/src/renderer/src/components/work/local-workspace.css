@@ -1,0 +1,78 @@
+.ui-dialog.local-workspace { width: 840px; }
+.settings-dialog ~ .ui-dialog.local-workspace { max-width: calc(100vw - 64px); }
+.local-body {
+  display: grid;
+  grid-template-columns: 175px minmax(0, 1fr);
+  margin-top: 15px;
+  border-top: 1px solid var(--line);
+  height: min(558px, calc(100vh - 120px));
+  min-height: 0;
+}
+.local-body nav {
+  background: #fafafa;
+  padding: 21px 12px;
+  border-right: 1px solid var(--line);
+  overflow: auto;
+}
+.local-body nav strong {
+  display: block;
+  font-size: 13px;
+  margin: 3px 12px 15px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.local-body nav button, .local-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 11px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  font-size: 13px;
+  color: #45484e;
+  cursor: pointer;
+}
+.local-body nav span { margin-left: auto; color: var(--ink-muted); }
+.local-body nav button:hover, .local-item:hover { background: #f2f2f2; }
+.local-body nav [aria-current] { font-weight: 500; color: var(--ink); background: #eaeaea; }
+.local-workspace .local-body .ui-form { padding-top: 23px; gap: 14px; }
+.local-body small { line-height: 1.6; }
+.local-body h3 { margin: 0; font-size: 16px; font-weight: 600; }
+.local-body p { color: var(--ink-muted); text-align: center; padding: 36px 0; }
+.local-path {
+  display: grid;
+  grid-template-columns: 80px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+.local-body .local-path input:not([type]) {
+  font-size: 13px;
+  padding: 8px 10px;
+  text-overflow: ellipsis;
+}
+.local-body .local-path input::placeholder { color: #767a81; }
+.local-body .local-check, .local-actions, .local-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.local-item { border-bottom: 1px solid var(--line); border-radius: 0; padding-block: 14px; }
+.local-item span, .local-actions span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.local-item span { font-size: 14px; color: var(--ink); }
+.local-line { justify-content: space-between; }
+.local-actions {
+  margin-top: auto;
+  position: sticky;
+  bottom: -24px;
+  margin-bottom: -24px;
+  padding: 14px 0 21px;
+  background: white;
+  border-top: 1px solid var(--line);
+  color: #19734f;
+  font-size: 13px;
+}
+.local-actions button { flex: none; }

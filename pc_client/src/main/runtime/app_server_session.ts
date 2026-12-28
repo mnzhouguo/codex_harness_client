@@ -80,6 +80,7 @@ export class AppServerSession {
   runTurn(opts: {
     threadId: string
     cwd: string
+    writableRoots?: string[]
     userText: string
     messages: TimelineItem[]
     model: string
@@ -97,7 +98,7 @@ export class AppServerSession {
         input: [{ type: 'text', text: opts.userText }],
         sandboxPolicy: this.meeting||this.ontology
           ? { type: 'readOnly', networkAccess: false }
-          : { type: 'workspaceWrite', writableRoots: [opts.cwd], networkAccess: true },
+          : { type: 'workspaceWrite', writableRoots: [...new Set([opts.cwd, ...(opts.writableRoots ?? [])])], networkAccess: true },
         additionalContext: opts.additionalContext,
       }).then(result => {
         if (pending !== this.turnDone) return

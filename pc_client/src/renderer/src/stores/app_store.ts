@@ -6,17 +6,19 @@ import type { AppSnapshot } from '@shared/app_snapshot'
 type Draft = { quotes?: string[]; answers?:Record<string,string>; text: string; files: string[]; error: string }
 export const blankDraft: Draft = { quotes: [], text: '', files: [], error: '' }
 
+type SettingsTab = 'directories' | 'cloud' | 'models' | 'voice'
+
 type Store = AppSnapshot & {
   drafts: Record<string, Draft>
   reading?: { path: string; anchor?: string; snippet?: string }
   editDraft: (id: string, patch: Partial<Draft>) => void
   settingsOpen: boolean
-  settingsTab: 'knowledge' | 'models' | 'voice'
+  settingsTab: SettingsTab
   deliveryTab: string
   setDeliveryTab: (tab:string)=>void
   deliveryVisible: boolean
   hydrate: (snap: AppSnapshot) => void
-  setSettingsOpen: (open: boolean, tab?: 'knowledge' | 'models' | 'voice') => void
+  setSettingsOpen: (open: boolean, tab?: SettingsTab) => void
   setDeliveryVisible: (open: boolean) => void
 }
 
@@ -58,15 +60,16 @@ export const useAppStore = create<Store>((set) => ({
     drafts: { ...s.drafts, [id]: { ...(s.drafts[id] ?? blankDraft), ...patch } },
   })),
   settingsOpen: false,
-  settingsTab: 'models',
+  settingsTab: 'directories',
   deliveryTab:'交付成果',
   setDeliveryTab: deliveryTab=>set({deliveryTab}),
   deliveryVisible: false,
   hydrate: (snap) => set((prev) => ({
     ...snap,
+    localWorkspace: snap.localWorkspace,
     ...(snap.activeId !== prev.activeId ? { reading: undefined } : {}),
   })),
-  setSettingsOpen: (open, tab) => set({ settingsOpen: open, ...(tab ? { settingsTab: tab } : {}) }),
+  setSettingsOpen: (open, tab = 'directories') => set({ settingsOpen: open, settingsTab: tab }),
   setDeliveryVisible: (open) => set({ deliveryVisible: open }),
 }))
 
