@@ -1,0 +1,23 @@
+.file-link em { font-style: normal; color: #55716c; margin-left: 6px; font-size: 12px; }
+.single-link .file-link em { display: none; }
+.answer > .md-body .file-link[aria-current=location]:enabled { color: #115f56; border-color: #afd4cb; background: #eff8f6; }
+.snippet-card {
+  display: flex; align-items: center; gap: 12px; width: min(100%,380px);
+  margin: 14px 0; padding: 12px 14px; border: 1px solid #dee4e7;
+  border-radius: 12px; text-align: left; color: var(--ink); font-size: 14px; line-height: 21px;
+}
+.snippet-card:hover { background: #f7faf9; border-color: #bad4cf; }
+.snippet-card svg:last-child { margin-left: auto; color: #63817c; }
+.snippet-card small { display: block; font-size: 12px; color: var(--chat-muted); }
+.draft-quotes { max-height: 145px; overflow-y: auto; padding: 0 0 7px; display: grid; gap: 6px; }
+.message-quote { display: flex; gap: 6px; max-width: 100%; padding: 7px 10px; border-radius: 8px; background: #f1f7f6; }
+.message-quote button { display: flex; min-width: 0; text-align: left; align-items: center; gap: 8px; color: #22695f; }
+.message-quote button:first-child { flex: 1; }
+.message-quote button:disabled { cursor: default; opacity: 1; }
+.message-quote svg { flex: none; }
+.message-quote span { min-width: 0; }
+.message-quote strong, .message-quote small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; line-height: 1.6; }
+.message-quote small { font-size: 12px; color: #566963; }
+.message-quote button:first-child:enabled:hover strong { text-decoration: underline; }
+.snippet-row { display: flex; gap: 8px; align-items: center; }
+.snippet-row > .copy-action { flex: none; color: var(--chat-muted); padding: 6px; }

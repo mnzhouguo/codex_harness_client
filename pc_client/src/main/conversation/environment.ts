@@ -30,7 +30,7 @@ export function restoreConversation(
     } = project
     const selected = env.expertEmployeeId && expertIds.includes(env.expertEmployeeId)
     chat.environment = {
-      cwd: env.cwd,
+      cwd: env.cwd ?? '',
       model: env.model,
       providerId: env.providerId,
       knowledgeBaseLabel: '',

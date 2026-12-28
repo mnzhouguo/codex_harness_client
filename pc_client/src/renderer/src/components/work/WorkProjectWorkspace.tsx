@@ -13,6 +13,7 @@ import {
   MessagesSquare,
   PanelRight,
   Plug,
+  Hammer,
   AlignLeft,
   Users,
   Bot,
@@ -37,6 +38,7 @@ const events: Record<string, string> = {
   archive: '归档项目',
   restore: '恢复项目',
   configure: '配置项目',
+  capabilities: '调整 AI 能力授权',
   settings: '更新项目设置',
   member_add: '添加成员',
   member_remove: '移除成员',
@@ -92,6 +94,7 @@ export function WorkProjectWorkspace() {
     assets = [],
     members = [],
     connectors = [],
+    skills = [],
     experts = [],
   } = project
   const plans = projectPlans(project)
@@ -291,13 +294,13 @@ export function WorkProjectWorkspace() {
                 <dd>{person(owner)}</dd>
                 {project.developer && (
                   <>
-                    <dt>开发</dt>
+                    <dt>执行</dt>
                     <dd>{person(project.developer)}</dd>
                   </>
                 )}
                 {project.tester && (
                   <>
-                    <dt>测试</dt>
+                    <dt>验证</dt>
                     <dd>{person(project.tester)}</dd>
                   </>
                 )}
@@ -314,7 +317,7 @@ export function WorkProjectWorkspace() {
             <section>
               <h3>
                 <Plug size={16} />
-                连接器 <b>{connectors.length}</b>
+                MCP 连接器 <b>{connectors.length}</b>
               </h3>
               {connectors.length ? (
                 <ul>
@@ -325,7 +328,22 @@ export function WorkProjectWorkspace() {
                   ))}
                 </ul>
               ) : (
-                <p>未绑定连接器</p>
+                <p>暂无可用连接器</p>
+              )}
+            </section>
+            <section>
+              <h3>
+                <Hammer size={16} />
+                技能 <b>{skills.length}</b>
+              </h3>
+              {skills.length ? (
+                <ul>
+                  {skills.map((id) => (
+                    <li key={id}>{work.catalog?.skills?.[id]?.name || '当前不可用'}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p>暂无可用技能</p>
               )}
             </section>
             <section>
@@ -340,7 +358,7 @@ export function WorkProjectWorkspace() {
                   ))}
                 </ul>
               ) : (
-                <p>未绑定专家</p>
+                <p>暂无可用专家</p>
               )}
             </section>
           </aside>

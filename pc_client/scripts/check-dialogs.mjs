@@ -8,7 +8,7 @@ const rules = [
   /(?:\b(?:window|globalThis|self)\s*\.\s*|(?<![\w.]))(?:alert|confirm)\s*\(/,
   /\b(?:window|globalThis|self)\s*\.\s*prompt\s*\(/,
   /\bdisableDialogs\s*:\s*false/,
-  /<dialog\b|\.showModal\s*\(|role\s*=\s*["'](?:alert)?dialog["']|@radix-ui\/react-dialog/,
+  /<dialog\b|\.showModal\s*\(|(?<!\[)role\s*=\s*["'](?:alert)?dialog["']|@radix-ui\/react-dialog/,
 ]
 for (const file of readdirSync(root, { recursive: true })) {
   if (!/\.(?:[mc]?[jt]sx?|html)$/.test(file)) continue

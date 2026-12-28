@@ -3,18 +3,17 @@ import { create } from 'zustand'
 import type { Conversation } from '@shared/models/conversation'
 import type { AppSnapshot } from '@shared/app_snapshot'
 
-type Draft = { answers?:Record<string,string>; text: string; files: string[]; error: string }
-export const blankDraft: Draft = { text: '', files: [], error: '' }
+type Draft = { quotes?: string[]; answers?:Record<string,string>; text: string; files: string[]; error: string }
+export const blankDraft: Draft = { quotes: [], text: '', files: [], error: '' }
 
 type Store = AppSnapshot & {
   drafts: Record<string, Draft>
+  reading?: { path: string; anchor?: string; snippet?: string }
   editDraft: (id: string, patch: Partial<Draft>) => void
   settingsOpen: boolean
   settingsTab: 'knowledge' | 'models' | 'voice'
   deliveryTab: string
   setDeliveryTab: (tab:string)=>void
-  libraryMode: boolean
-  setLibraryMode: (open: boolean) => void
   deliveryVisible: boolean
   hydrate: (snap: AppSnapshot) => void
   setSettingsOpen: (open: boolean, tab?: 'knowledge' | 'models' | 'voice') => void
@@ -62,10 +61,11 @@ export const useAppStore = create<Store>((set) => ({
   settingsTab: 'models',
   deliveryTab:'交付成果',
   setDeliveryTab: deliveryTab=>set({deliveryTab}),
-  libraryMode: false,
-  setLibraryMode: (open) => set({ libraryMode: open }),
   deliveryVisible: false,
-  hydrate: (snap) => set({ ...snap }),
+  hydrate: (snap) => set((prev) => ({
+    ...snap,
+    ...(snap.activeId !== prev.activeId ? { reading: undefined } : {}),
+  })),
   setSettingsOpen: (open, tab) => set({ settingsOpen: open, ...(tab ? { settingsTab: tab } : {}) }),
   setDeliveryVisible: (open) => set({ deliveryVisible: open }),
 }))
@@ -74,12 +74,16 @@ export function activeConversation(state: AppSnapshot): Conversation | undefined
   return state.conversations.find((c) => c.id === state.activeId)
 }
 
-export async function openDeliveryFile(id: string | null, path: string, line?: number, reveal = false) {
+export function openSnippet(path: string, snippet: string) {
+  useAppStore.setState({ deliveryVisible: true, deliveryTab: '交付成果', reading: { path, snippet } })
+}
+
+export async function openDeliveryFile(id: string | null, path: string, line?: number, reveal = false, anchor?: string) {
   if (!id || useAppStore.getState().activeId !== id) return
   try {
     const snapshot = await window.api.openFile(id, path, line)
     if (useAppStore.getState().activeId !== id) return
-    useAppStore.getState().hydrate(snapshot)
+    useAppStore.setState({ ...snapshot, reading: { path, anchor: anchor || (line ? 'L' + line : undefined) } })
     if (reveal) {
       useAppStore.getState().setDeliveryTab('交付成果')
       useAppStore.getState().setDeliveryVisible(true)

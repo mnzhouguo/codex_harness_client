@@ -1,3 +1,4 @@
+import { outputKey } from '../../shared/models/library'
 import { IpcChannels, type IpcChannel } from '../../shared/ipc'
 import type { AppStore } from '../app_store'
 
@@ -5,6 +6,7 @@ export type Handler = (...args: unknown[]) => unknown
 
 export function registerHandlers(store: AppStore, handle: (channel: IpcChannel, fn: Handler) => void) {
   const { chats, workspace, settings, projects } = store
+  handle(IpcChannels.ontologyApprove,(id,yes)=>{if(store.ontologyJob&&store.ontologyJob.id===id)store.ontologyJob.finish(yes===true)})
   handle(IpcChannels.stateGet, () => store.snapshot())
   handle(IpcChannels.conversationCreate, (projectId, taskId) => {
     if (
@@ -53,6 +55,11 @@ export function registerHandlers(store: AppStore, handle: (channel: IpcChannel, 
     if (typeof requestId !== 'string' || !result || typeof result !== 'object') throw new Error('参数无效')
     store.runtime.answer(target(value), requestId, result as Record<string, unknown>)
   })
+  handle(IpcChannels.libraryOutputs, async () => {
+    const scope = projects.scope
+    const files = await workspace.outputs(chats.visible)
+    return projects.scope === scope ? files : []
+  })
   handle(IpcChannels.fileList, (id, path) => {
     const chat = chats.requireActive(id)
     if (typeof path !== 'string') throw Error('目录无效')
@@ -68,7 +75,8 @@ export function registerHandlers(store: AppStore, handle: (channel: IpcChannel, 
   handle(IpcChannels.fileOpen, (id, path) => {
     const chat = chats.requireActive(id)
     if (typeof path !== 'string') throw new Error('参数无效')
-    workspace.openWorkspaceFile(chat, path)
+    const resolved = workspace.openWorkspaceFile(chat, path)
+    if (resolved) projects.visit(outputKey(chat.id, resolved))
     store.commit()
     return store.snapshot()
   })

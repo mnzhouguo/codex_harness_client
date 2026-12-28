@@ -9,8 +9,8 @@ import {
 } from '@milkdown/kit/core'
 import { Plugin, TextSelection } from '@milkdown/kit/prose/state'
 import { Fragment, Slice, type Node } from '@milkdown/kit/prose/model'
-import { DocumentOutline } from '../delivery/DocumentOutline'
-import { assetLimit, readDataUrl } from './assetFiles'
+import { DocumentOutline } from '../preview/DocumentOutline'
+import { readDataUrl } from './assetFiles'
 import { callCommand } from '@milkdown/kit/utils'
 import {
   commonmark,
@@ -121,8 +121,6 @@ export default function AssetMarkdown({
     setImageError('')
     try {
       if (files.some((f) => !imageTypes.includes(f.type))) throw Error('请选择 PNG、JPEG、GIF 或 WebP 图片')
-      const tooLarge = '插入后文档将超过 10 MB，请先压缩图片。'
-      if (files.reduce((n, f) => n + 4 * Math.ceil(f.size / 3), 0) > assetLimit) throw Error(tooLarge)
       const images = await Promise.all(
         files.map(async (file) => {
           const src = await readDataUrl(file)
@@ -142,7 +140,6 @@ export default function AssetMarkdown({
       if (tr.selection.$from.parent.type.spec.code) throw Error('请在代码块外插入图片。')
       tr.replaceSelection(new Slice(Fragment.from(images), 0, 0))
       if (!tr.docChanged) throw Error('当前位置无法插入图片，请选择正文段落。')
-      if (new Blob([instance.ctx.get(serializerCtx)(tr.doc), prefix]).size > assetLimit) throw Error(tooLarge)
       view.dispatch(tr.scrollIntoView())
       view.focus()
     } catch (e) {

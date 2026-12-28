@@ -1,3 +1,5 @@
+import { previewKind } from '../shared/filePreviewKind'
+
 function basename(path: string): string {
   const n = path.replaceAll('\\', '/')
   const i = n.lastIndexOf('/')
@@ -36,25 +38,38 @@ export type FileCitation = {
   path: string
   line?: number
   purpose?: string
+  anchor?: string
   start: number
   end: number
 }
 
-export type FileOpenRoute = 'workspacePreview' | 'systemApp' | 'revealOnly'
-
 const citationRe = /:codex-file-citation\{([^}]*)\}/gi
 const attrRe = /(\w+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s}]+))/g
-const backtickRe = /`((?:[A-Za-z]:)?[^`\n*?"<>|]+\.[A-Za-z][A-Za-z0-9]{0,11}(?::\d+)?)`/g
+const backtickRe = /`((?:[A-Za-z]:)?[^`\n*?"<>|]+\.[A-Za-z][A-Za-z0-9]{0,11}(?::\d+(?:-\d+)?|#[^`\n]+)?)`/g
 const bareRe =
   /(?<![`\w])((?:[A-Za-z]:)?(?:[\w.-]+[/\\])+[\w.-]+\.[A-Za-z][A-Za-z0-9]{0,11})(?::(\d+))?/g
 
-function splitLine(raw: string): { path: string; line?: number } {
-  const m = /^(.*):(\d+)$/.exec(raw)
+function splitLine(raw: string): { path: string; line?: number; anchor?: string } {
+  const m = /^(.*):(\d+)(?:-(\d+))?$/.exec(raw)
   if (!m) return { path: raw }
-  return { path: m[1], line: Number.parseInt(m[2], 10) }
+  return { path: m[1], line: Number(m[2]), anchor: m[3] ? 'L' + m[2] + '-L' + m[3] : undefined }
 }
 
-export function parseCitations(text: string): FileCitation[] {
+function maskFencedCode(text: string) {
+  if (!text.includes('```') && !text.includes('~~~')) return text
+  // Mask code while preserving offsets, including a fence still arriving over the stream.
+  let fence = ''
+  return text.replace(/^.*$/gm, line => {
+    const marker = /^[ \t>]*(`{3,}|~{3,})(.*)$/.exec(line)
+    if (!fence && !marker) return line
+    if (marker && !fence) fence = marker[1]
+    else if (marker?.[1].startsWith(fence) && !marker[2].trim()) fence = ''
+    return ' '.repeat(line.length)
+  })
+}
+
+export function parseCitations(source: string): FileCitation[] {
+  const text = maskFencedCode(source)
   const out: FileCitation[] = []
   const covered: Array<[number, number]> = []
   for (const match of text.matchAll(/\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g)) {
@@ -92,8 +107,11 @@ export function parseCitations(text: string): FileCitation[] {
     const start = match.index ?? 0
     const end = start + match[0].length
     if (overlaps(start, end)) continue
-    const split = splitLine(match[1])
-    out.push({ path: split.path, line: split.line, start, end })
+    const split = match[1].includes('#') ? localReference(match[1]) : splitLine(match[1])
+    if (!split) continue
+    // Dotted identifiers in API documentation are often field paths, not files.
+    if (!split.line && /^[\w$]+(?:\[\d+\]|\.[\w$]+)+$/.test(split.path) && previewKind(split.path) === 'unsupported') continue
+    out.push({ ...split, start, end })
     covered.push([start, end])
   }
 
@@ -115,9 +133,12 @@ export function parseCitations(text: string): FileCitation[] {
   return out.sort((a, b) => a.start - b.start)
 }
 
-export function encodeHref(path: string, line?: number): string {
+export function encodeHref(path: string, line?: number, anchor?: string): string {
   const encoded = encodeURIComponent(path)
-  return line == null ? `codex-file:${encoded}` : `codex-file:${encoded}?line=${line}`
+  const params = new URLSearchParams()
+  if (line) params.set('line', String(line))
+  if (anchor) params.set('anchor', anchor)
+  return 'codex-file:' + encoded + (params.size ? '?' + params : '')
 }
 
 export function decodeHref(href: string): FileCitation | null {
@@ -126,14 +147,41 @@ export function decodeHref(href: string): FileCitation | null {
   const q = raw.indexOf('?')
   const pathPart = q < 0 ? raw : raw.substring(0, q)
   const query = q < 0 ? '' : raw.substring(q + 1)
-  const decoded = decodeURIComponent(pathPart)
-  let line: number | undefined
-  for (const part of query.split('&')) {
-    const [k, v] = part.split('=')
-    if (k === 'line') line = Number.parseInt(v, 10)
+  let decoded: string
+  try {
+    decoded = decodeURIComponent(pathPart)
+  } catch {
+    return null
   }
+  const params = new URLSearchParams(query)
+  const line = Number(params.get('line')) || undefined
+  const anchor = params.get('anchor') || undefined
   if (!decoded) return null
-  return { path: decoded, line, start: 0, end: 0 }
+  return { path: decoded, line, anchor, start: 0, end: 0 }
+}
+
+export function localFileHref(href: string): string | null {
+  return localReference(href)?.path ?? null
+}
+
+export function localReference(href: string) {
+  if (href.startsWith('#')) return null
+  const hash = href.indexOf('#')
+  let path = hash < 0 ? href : href.slice(0, hash)
+  let anchor = hash < 0 ? '' : href.slice(hash + 1)
+  try {
+    path = decodeURIComponent(path)
+    anchor = decodeURIComponent(anchor)
+  } catch {
+    return null
+  }
+  path = path.replace(/^file:\/\/(?=\/|[a-z]:)/i, '').replace(/^\/(?=[a-z]:[\\/])/i, '')
+  if (/^[a-z][\w+.-]*:/i.test(path) && !/^[a-z]:[\\/]/i.test(path)) return null
+  const file = splitLine(path)
+  if (!/\.[A-Za-z][A-Za-z0-9]{0,11}$/.test(file.path)) return null
+  const range = /^L(\d+)(?:-L?(\d+))?$/i.exec(anchor)
+  if (!range) return { ...file, anchor: file.anchor || anchor || undefined }
+  return { path: file.path, line: Number(range[1]), anchor: range[2] ? 'L' + range[1] + '-L' + range[2] : undefined }
 }
 
 export function toMarkdownWithLinks(text: string): string {
@@ -145,26 +193,12 @@ export function toMarkdownWithLinks(text: string): string {
     if (c.start < cursor) continue
     out += text.substring(cursor, c.start)
     const name = basename(c.path.replaceAll('\\', '/'))
-    const label = c.line == null ? name : `${name}:${c.line}`
-    out += `[${label}](${encodeHref(c.path, c.line)})`
+    const label = c.line == null ? name : `${name}:${c.anchor?.replaceAll("L", "") || c.line}`
+    out += `[${label}](${encodeHref(c.path, c.line, c.anchor)})`
     cursor = c.end
   }
   return out + text.substring(cursor)
 }
-
-const previewExt = new Set([
-  '.md', '.txt', '.json', '.yaml', '.yml', '.toml', '.xml', '.csv',
-  '.dart', '.rs', '.py', '.ts', '.tsx', '.js', '.jsx', '.go', '.java',
-  '.kt', '.c', '.h', '.cpp', '.hpp', '.cs', '.swift', '.sh', '.ps1',
-  '.bat', '.cmd', '.css', '.scss', '.html', '.htm', '.vue', '.sql',
-  '.gradle', '.properties', '.ini', '.cfg', '.log', '.gitignore',
-])
-const inlinePreviewExt = new Set([
-  '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx',
-  '.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg',
-  '.mp4', '.mp3', '.wav', '.mov',
-])
-const revealExt = new Set(['.zip', '.7z', '.rar', '.tar', '.gz', '.msi', '.exe', '.dmg', '.apk'])
 
 export class FileOpenResolver {
   constructor(readonly cwd: string) {}
@@ -190,16 +224,5 @@ export class FileOpenResolver {
       }
     }
     return abs
-  }
-
-  routeFor(absolutePath: string): FileOpenRoute {
-    const ext = absolutePath.includes('.')
-      ? `.${absolutePath.split('.').pop()!.toLowerCase()}`
-      : ''
-    if (revealExt.has(ext)) return 'revealOnly'
-    if (previewExt.has(ext) || inlinePreviewExt.has(ext) || !ext) return 'workspacePreview'
-    const root = normalize(this.cwd).toLowerCase()
-    if (this.cwd.trim() && absolutePath.toLowerCase().startsWith(root)) return 'workspacePreview'
-    return 'systemApp'
   }
 }

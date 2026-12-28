@@ -8,11 +8,14 @@ import { SettingsDialog } from './components/settings/SettingsDialog'
 import { ConversationRoute } from './routes/ConversationRoute'
 import { ProjectsRoute } from './routes/ProjectsRoute'
 import { ProjectWorkspaceRoute } from './routes/ProjectWorkspaceRoute'
+import { LibraryPage } from './components/library/LibraryPage'
 import { TasksRoute } from './routes/TasksRoute'
 import { BrainstormListRoute } from './routes/BrainstormListRoute'
 import { BrainstormSessionRoute } from './routes/BrainstormSessionRoute'
 import { useAppStore } from './stores/app_store'
 
+import {ask as askOntology} from './components/AppDialog'
+let shownJob=''
 export default function App() {
   const [ready, setReady] = useState(false)
   const signedIn = useAppStore((s) => !!s.work.account)
@@ -21,9 +24,14 @@ export default function App() {
     if (!window.api) throw new Error('工作台接口未就绪')
     let pending = true
     const sync = (state: AppSnapshot) => {
+      if (pending) setReady(true)
       pending = false
       hydrate(state)
-      setReady(true)
+      const job=state.ontologyJob
+      if(job&&shownJob!==job.id){
+        shownJob=job.id
+        void askOntology({title:'本体建模与业务分析',message:job.message}).then(yes=>window.api.approveOntology(job.id,yes))
+      }
     }
     const unsubscribe = window.api.onState(sync)
     void window.api.getState().then(
@@ -64,6 +72,7 @@ function Workbench() {
             <Route path="/" element={<ConversationRoute />} />
             <Route path="/projects" element={<ProjectsRoute />} />
             <Route path="/projects/:id" element={<ProjectWorkspaceRoute />} />
+            <Route path="/library" element={<LibraryPage />} />
             <Route path="/tasks" element={<TasksRoute />} />
             <Route path="/brainstorm" element={<BrainstormListRoute />} />
             <Route path="/brainstorm/:id" element={<BrainstormSessionRoute />} />

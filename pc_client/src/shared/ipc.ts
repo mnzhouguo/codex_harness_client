@@ -1,5 +1,6 @@
 /** 唯一 IPC 通道表。页面不得私自加通道。 */
 export const IpcChannels = {
+  ontologyApprove:'ontology:approve',
   stateGet: 'state:get',
   stateSync: 'state:sync',
   conversationCreate: 'conversation:create',
@@ -9,6 +10,7 @@ export const IpcChannels = {
   conversationStop: 'conversation:stop',
   conversationSteer: 'conversation:steer',
   promptAnswer: 'prompt:answer',
+  libraryOutputs: 'library:outputs',
   fileList: 'file:list',
   fileOpen: 'file:open',
   fileRead: 'file:read',

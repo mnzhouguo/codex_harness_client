@@ -65,10 +65,12 @@ function browserDev(): Plugin {
           req.setEncoding('utf8')
           for await (const chunk of req) {
             body += chunk
-            if (body.length > (channel === IpcChannels.workRequest ? 14 : 8) * 1024 * 1024) throw new Error('请求过大')
+            if (channel !== IpcChannels.workRequest && body.length > 8 * 1024 * 1024) throw new Error('请求过大')
           }
           const args = JSON.parse(body)
           if (!Array.isArray(args)) throw new Error('参数无效')
+          if (body.length > 14 * 1024 * 1024 && !['asset_create', 'asset_save'].includes(args[0]?.op))
+            throw new Error('请求过大')
           if (channel === IpcChannels.settingsSave) {
             const patch = args[0]
             for (const key of ['codexBinaryPath', 'codexHomePath', 'cloudBaseUrl'] as const) {

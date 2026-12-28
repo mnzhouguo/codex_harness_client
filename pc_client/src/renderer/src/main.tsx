@@ -5,6 +5,7 @@ import './styles/globals.css'
 import './styles/markdown.css'
 import './components/work/team.css'
 import './components/work/projects.css'
+import './components/conversation/conversation.css'
 
 createRoot(document.getElementById('root')!, {
   onUncaughtError(error) {

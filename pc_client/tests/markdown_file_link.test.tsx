@@ -24,4 +24,13 @@ describe('MarkdownBody', () => {
     const link = screen.getByRole('button', { name: '长沙7天天气预报.md' })
     expect(link.className).toContain('file-link')
   })
+
+  it('routes local Windows Word links to preview and leaves web links alone', () => {
+    render(
+      <MarkdownBody text="[报告](D:/项目/报告.docx) [附件](file:///D:/项目/附件%201.docx) [外部](https://example.com/a.docx)" />,
+    )
+    expect(screen.getByRole('button', { name: '报告' }).title).toBe('D:/项目/报告.docx')
+    expect(screen.getByRole('button', { name: '附件' }).title).toBe('D:/项目/附件 1.docx')
+    expect(screen.getByRole('link', { name: '外部' }).getAttribute('href')).toBe('https://example.com/a.docx')
+  })
 })

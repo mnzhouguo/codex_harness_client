@@ -1,10 +1,10 @@
 /** @vitest-environment jsdom */
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { WorkProjectWorkspace } from '../src/renderer/src/components/work/WorkProjectWorkspace'
 import { WorkProjectsHome } from '../src/renderer/src/components/work/WorkProjectsHome'
-import { DocumentOutline, pageList } from '../src/renderer/src/components/delivery/DocumentOutline'
+import { DocumentOutline, pageList } from '../src/renderer/src/components/preview/DocumentOutline'
 import AssetMarkdown from '../src/renderer/src/components/work/AssetMarkdown'
 import { useAppStore } from '../src/renderer/src/stores/app_store'
 
@@ -101,6 +101,21 @@ it('keeps project access and plan progress consistent from directory to board', 
   expect(screen.queryByRole('complementary')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '项目配置' }))
   expect(screen.getByRole('complementary')).toBeTruthy()
+})
+
+it('shows only the project grants even when the employee has other catalog entries', () => {
+  open('/projects/pc', [{ ...project, skills: ['s'], connectors: ['c'], experts: [{ id: 'e' }] }])
+  const { work } = useAppStore.getState()
+  act(() => useAppStore.setState({ work: {
+    ...work, agents: [{ id: 'e', role: '项目管理专家' }],
+    catalog: {
+      skills: { s: { name: '项目分析', description: '' }, other: { name: '其他项目技能', description: '' } },
+      connectors: { c: { name: '项目数据' } },
+    },
+  } }))
+  const panel = screen.getByRole('complementary').textContent
+  for (const name of ['项目管理专家', '项目分析', '项目数据']) expect(panel).toContain(name)
+  expect(panel).not.toContain('其他项目技能')
 })
 
 it('uses stage tasks for progress when the project has no separate plans', () => {
@@ -208,14 +223,14 @@ it.each(['picker', 'paste', 'drop'])(
   },
 )
 
-it('rejects an image that would exceed the cloud Markdown size limit before changing the draft', async () => {
+it('rejects an unsupported image type before changing the draft', async () => {
   const change = vi.fn()
   render(<AssetMarkdown text="正文" editable autoFocus={false} onChange={change} />)
   const body = await screen.findByRole('textbox', { name: 'Markdown 正文' })
   fireEvent.paste(body, {
-    clipboardData: { files: [{ name: 'large.png', size: 8 * 1024 * 1024, type: 'image/png' }] },
+    clipboardData: { files: [{ name: 'vector.svg', type: 'image/svg+xml' }] },
   })
-  expect((await screen.findByRole('alert')).textContent).toContain('10 MB')
+  expect((await screen.findByRole('alert')).textContent).toContain('请选择 PNG')
   expect(change).not.toHaveBeenCalled()
 })
 

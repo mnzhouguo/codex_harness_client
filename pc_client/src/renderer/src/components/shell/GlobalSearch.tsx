@@ -10,7 +10,7 @@ export function GlobalSearch({ close }: { close: () => void }) {
   const [tab, setTab] = useState(0)
   const [index, setIndex] = useState(0)
   const navigate = useNavigate()
-  const { conversations, work, setLibraryMode } = useAppStore()
+  const { conversations, work } = useAppStore()
   const tabs = ['全部', '对话', '项目', '任务']
   const rows = [
     ...conversations
@@ -19,7 +19,6 @@ export function GlobalSearch({ close }: { close: () => void }) {
         tab: 1,
         name: c.title,
         run: async () => {
-          setLibraryMode(false)
           useAppStore.getState().hydrate((await window.api.selectConversation(c.id)))
           navigate('/')
         },

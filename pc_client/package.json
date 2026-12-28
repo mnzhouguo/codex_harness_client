@@ -29,6 +29,7 @@
     "@radix-ui/react-dialog": "1.1.15",
     "@uiw/react-codemirror": "4.25.3",
     "clsx": "2.1.1",
+    "fflate": "0.8.4",
     "koffi": "3.5.1",
     "lucide-react": "0.554.0",
     "react": "19.3.1",
@@ -38,6 +39,7 @@
     "react-resizable-panels": "3.0.6",
     "react-router-dom": "7.18.8",
     "remark-gfm": "4.0.1",
+    "saxes": "6.0.0",
     "tailwind-merge": "3.4.0",
     "ws": "8.23.4",
     "zustand": "5.1.0"
@@ -57,6 +59,7 @@
     "electron-builder": "26.18.0",
     "electron-vite": "6.0.0",
     "jsdom": "27.2.0",
+    "mermaid": "13.0.0",
     "tailwindcss": "4.3.5",
     "typescript": "7.1.2",
     "vite": "8.4.4",

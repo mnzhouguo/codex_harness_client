@@ -1,3 +1,7 @@
+import { createHash } from 'node:crypto'
+import { realpath, stat } from 'node:fs/promises'
+import { collectDeliveredFiles } from '../../core/file_delivery'
+import type { TaskOutput } from '../../shared/models/library'
 import {
   existsSync,
   mkdirSync,
@@ -7,8 +11,8 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs'
-import { basename, isAbsolute, join } from 'node:path'
-import { FileOpenResolver } from '../../core/file_citation'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
+import { FileOpenResolver, localFileHref } from '../../core/file_citation'
 import { isBinaryPreview, previewKind } from '../../shared/filePreviewKind'
 import type { Conversation } from '../../shared/models/conversation'
 import type { RuntimeManager } from '../runtime/runtime_manager'
@@ -19,6 +23,14 @@ function pathKey(path: string): string {
   return path.replaceAll('/', '\\').replace(/\\+$/, '').toLowerCase()
 }
 
+function isDirectory(path: string) {
+  try {
+    return !!path && isAbsolute(path) && statSync(path).isDirectory()
+  } catch {
+    return false
+  }
+}
+
 export class WorkspaceService {
   workDirectory = ''
   groups: WorkGroup[] = []
@@ -26,7 +38,45 @@ export class WorkspaceService {
   openDocumentText = ''
   deliveryError: string | null = null
 
-  constructor(private runtime: RuntimeManager) {}
+  private readonly projectRoot: string
+  private unavailableGroups = new Set<string>()
+
+  constructor(
+    private runtime: RuntimeManager,
+    root: string,
+  ) {
+    this.projectRoot = resolve(root, 'project-workspaces')
+  }
+
+  ensureProjectDirectory(chat: Conversation, conversations: Conversation[]) {
+    const { project, cwd } = chat.environment
+    if (!project || isDirectory(cwd)) return true
+    const scope = JSON.stringify([chat.origin, chat.workspaceId, chat.ownerId, project.projectId])
+    const own = join(this.projectRoot, createHash('sha256').update(scope).digest('hex').slice(0, 24))
+    // 已执行的对话不能在原目录离线时悄悄切换到另一个目录。
+    if (cwd && chat.messages.length && cwd !== own) return false
+    const previous = chat.messages.length
+      ? undefined
+      : conversations.find(
+          (c) =>
+            c.environment.project?.projectId === project.projectId &&
+            c.environment.cwd !== own &&
+            isDirectory(c.environment.cwd),
+        )
+    const target = previous?.environment.cwd ?? own
+    if (target === own) {
+      try {
+        mkdirSync(own, { recursive: true })
+      } catch {
+        // 本机目录暂时不可写时，仍允许打开历史对话和手动选择文件夹。
+        return false
+      }
+    }
+    chat.environment.cwd = target
+    chat.threadId = null
+    delete chat.openFilePath
+    return true
+  }
 
   load(data: Record<string, unknown>) {
     this.workDirectory = String(data.workDirectory ?? '')
@@ -35,6 +85,7 @@ export class WorkspaceService {
           (g) => g && typeof g.path === 'string' && g.path.trim() && typeof g.name === 'string',
         )
       : []
+    this.unavailableGroups = new Set(this.groups.filter((g) => !isDirectory(g.path)).map((g) => pathKey(g.path)))
   }
 
   activate(chat?: Conversation) {
@@ -44,28 +95,35 @@ export class WorkspaceService {
     if (chat?.openFilePath) this.loadDocument(chat, chat.openFilePath)
   }
 
-  listGroups(conversations: Conversation[]): WorkGroup[] {
+  listGroups(conversations: Conversation[], active?: Conversation): WorkGroup[] {
     const groups: WorkGroup[] = []
     const add = (path: string, name?: string) => {
       const trimmed = path.trim()
-      if (!trimmed || groups.some((g) => pathKey(g.path) === pathKey(trimmed))) return
+      const key = pathKey(trimmed)
+      if (!trimmed || this.unavailableGroups.has(key) || groups.some((g) => pathKey(g.path) === key)) return
       groups.push({ name: name?.trim() || basename(trimmed) || trimmed, path: trimmed })
     }
     for (const group of this.groups) add(group.path, group.name)
-    for (const conv of conversations) add(conv.environment.cwd)
+    for (const conv of conversations) {
+      const { cwd, project } = conv.environment
+      if (project && dirname(cwd) === this.projectRoot) {
+        if (conv === active) add(cwd, project.projectTitle)
+      } else add(cwd)
+    }
     add(this.workDirectory)
     return groups
   }
 
   private rememberGroup(path: string, name: string): void {
+    this.unavailableGroups.delete(pathKey(path))
     if (!this.groups.some((g) => pathKey(g.path) === pathKey(path))) this.groups.push({ name, path })
   }
 
   selectGroup(chat: Conversation | undefined, path: string): void {
     const target = path.trim()
-    if (!existsSync(target) || !statSync(target).isDirectory()) throw new Error('分组工作目录不存在')
+    if (!isDirectory(target)) throw new Error('该分组目录不存在，请选择本地文件夹')
     this.setWorkDirectory(chat, target, true)
-    this.rememberGroup(target, basename(target) || target)
+    if (dirname(target) !== this.projectRoot) this.rememberGroup(target, basename(target) || target)
   }
 
   setWorkDirectory(conv: Conversation | undefined, path: string, fromGroup = false) {
@@ -106,6 +164,52 @@ export class WorkspaceService {
     this.rememberGroup(target, groupName)
   }
 
+  async outputs(conversations: Conversation[]) {
+    const files: TaskOutput[] = []
+    for (const chat of conversations) {
+      const { cwd } = chat.environment
+      if (!cwd || !chat.messages.length) continue
+      const resolver = new FileOpenResolver(cwd)
+      const candidates = new Map<string, { path: string; changed: boolean }>()
+      function add(raw: string, changed: boolean) {
+        const path = resolver.resolve(raw)
+        if (!path || /[\\/]\.chat-attachments[\\/]/i.test(path)) return
+        const key = pathKey(path)
+        if (!candidates.has(key)) candidates.set(key, { path, changed })
+      }
+      for (const file of collectDeliveredFiles(chat.messages, cwd))
+        add(file.path, file.source === 'fileChange')
+      for (const message of chat.messages) {
+        if (message.kind !== 'assistantText') continue
+        for (const match of message.text.matchAll(/\]\(([^)\s]+)\)/g)) {
+          const link = localFileHref(match[1])
+          if (link) add(link, false)
+        }
+      }
+      for (const { path, changed } of candidates.values()) {
+        try {
+          const actual = await realpath(path)
+          if (!resolver.resolve(actual)) continue
+          const info = await stat(actual)
+          if (!info.isFile()) continue
+          // 引用也可能是输入资料，仅收录本次对话期间生成或更新的引用文件。
+          if (
+            !changed &&
+            !(
+              info.mtimeMs >= Date.parse(chat.messages[0].createdAt) &&
+              Math.floor(info.mtimeMs) <= Date.parse(chat.updatedAt)
+            )
+          )
+            continue
+          files.push({ conversation: chat.id, name: basename(path), path, updatedAt: info.mtimeMs })
+        } catch {
+          // 文件可能已移走或不再可读。
+        }
+      }
+    }
+    return files.sort((a, b) => b.updatedAt - a.updatedAt)
+  }
+
   listFiles(chat: Conversation, path: string) {
     if (!chat?.environment.cwd) throw Error('请先选择工作目录')
     const dir = path ? this.resolveWorkspaceFile(chat, path) : chat.environment.cwd
@@ -142,7 +246,7 @@ export class WorkspaceService {
     return readFileSync(this.resolveWorkspaceFile(chat, path)).toString('base64')
   }
 
-  loadDocument(chat: Conversation, path: string): void {
+  loadDocument(chat: Conversation, path: string) {
     try {
       const resolved = this.resolveWorkspaceFile(chat, path)
       const kind = previewKind(path)
@@ -151,6 +255,7 @@ export class WorkspaceService {
         isBinaryPreview(kind) || kind === 'archive' ? '' : readFileSync(resolved, 'utf8')
       this.openDocumentPath = path
       this.deliveryError = null
+      return resolved
     } catch (error) {
       this.openDocumentPath = null
       this.openDocumentText = ''
@@ -159,8 +264,9 @@ export class WorkspaceService {
   }
 
   openWorkspaceFile(chat: Conversation, path: string) {
-    this.loadDocument(chat, path)
+    const resolved = this.loadDocument(chat, path)
     chat.openFilePath = this.openDocumentPath ?? undefined
+    return resolved
   }
 
   saveFile(chat: Conversation, path: string, contents: string) {

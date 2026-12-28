@@ -1,0 +1,126 @@
+@import "./engineering.css";
+
+.reply-widget {
+  max-width: 100%;
+  min-width: 0;
+  margin: 14px 0 18px;
+  border: 1px solid var(--chat-line);
+  border-radius: 15px;
+  overflow: clip;
+  font-size: 14px;
+  color: var(--ink);
+  background: var(--paper);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+}
+.widget-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 13px;
+  min-height: 44px;
+  font-size: 13px;
+  color: var(--chat-muted);
+}
+.widget-bar > :first-child { margin-right: auto; }
+.widget-bar strong { font-weight: 500; padding-left: 4px; }
+.widget-bar select { padding: 4px 8px; max-width: 34%; border-radius: 7px; background: var(--canvas); cursor: pointer; }
+.widget-bar button:disabled { opacity: .42; }
+.widget-tabs { display: flex; background: #f1f3f5; border-radius: 9px; padding: 3px; flex: none; }
+.widget-tabs button { min-height: 25px; padding: 2px 10px; white-space: nowrap; }
+.widget-tabs button[aria-pressed=true] { color: var(--ink); background: white; box-shadow: 0 1px 3px #19273b1c; }
+.table-scroll, .chart-rows { max-height: 390px; overflow: auto; scrollbar-width: thin; }
+.data-block table { margin: 0; display: table; font-size: 14px; }
+.data-block :is(th, td) { border: none; min-width: 92px; padding: 10px 17px; }
+.data-block th { background: #f6f8fa; position: sticky; top: 0; font-weight: 600; }
+.data-block tr + tr { border-top: 1px solid var(--line); }
+.data-block tbody tr:hover { background: #fafbfc; }
+.metric-chart { padding: 4px 14px 14px; }
+.chart-summary, .calc-results { display: flex; gap: 20px; flex-wrap: wrap; padding: 2px 6px 14px; color: var(--chat-muted); font-size: 13px; }
+.chart-summary > div { min-width: 28%; }
+.chart-summary :is(strong, b), .calc-results strong { display: block; line-height: 1.45; font-size: 23px; font-weight: 600; color: var(--ink); }
+.chart-summary b { font-size: 18px; line-height: 33px; }
+.chart-rows button {
+  display: grid;
+  align-items: center;
+  grid-template-columns: min(24%, 8em) minmax(0, 1fr) min(24%, 8em);
+  gap: 12px;
+  width: 100%;
+  padding: 8px;
+  border-radius: 7px;
+  font-size: 13px;
+  text-align: left;
+}
+.chart-rows button:hover { background: #f8f9fa; }
+.chart-rows button:focus-visible { outline-offset: -2px; }
+.chart-rows span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chart-rows span:last-child { text-align: right; }
+.bar-track { position: relative; height: 11px; }
+.bar-track i, .bar-track em { position: absolute; height: 100%; border-radius: 3px; background: #add8d0; }
+.bar-track em { width: 1px; background: #809b9a; height: 20px; top: -5px; }
+.chart-rows button[aria-pressed=true] { background: var(--chat-tint); color: var(--chat-accent); font-weight: 600; }
+.chart-rows button[aria-pressed=true] i { background: #178779; }
+.checklist .widget-bar { border-bottom: 1px solid var(--line); }
+.checklist .widget-bar strong { margin: 0; }
+.checklist .widget-bar button { padding: 2px 6px; color: var(--chat-accent); }
+.checklist progress { appearance: none; height: 6px; max-width: 20%; width: 108px; margin-right: auto; }
+.checklist progress::-webkit-progress-bar { background: #ebefef; border-radius: 4px; overflow: hidden; }
+.checklist progress::-webkit-progress-value { background: #178779; border-radius: 4px; }
+.md-body .checklist > .contains-task-list { margin: 0; padding: 7px 18px; }
+.checklist .task-list-item { padding-block: 6px; padding-left: 26px; margin: 0; }
+.checklist .task-list-item > input { float: left; width: 16px; height: 16px; margin: 4px 0 0 -25px; accent-color: var(--chat-accent); cursor: pointer; }
+.checklist li:has(> input:checked) { color: var(--chat-muted); text-decoration: line-through; }
+.checklist li p { margin: 0; }
+.calculator label { display: grid; grid-template-columns: min(30%, 9em) 1fr min(30%, 9em); align-items: center; padding: 8px 18px; gap: 12px; }
+.calculator input { min-width: 0; width: 100%; accent-color: var(--chat-accent); cursor: pointer; }
+.calculator label b { text-align: right; font-weight: 600; }
+.calc-results { padding: 14px 18px; background: #f4f9f8; margin-top: 12px; }
+.calc-results > div { flex: 1 1 120px; }
+.calc-results strong { color: var(--chat-accent); }
+.calc-results small { font-size: 12px; }
+.activity-l2-wrap .code-block { flex-basis: 100%; margin: 0 0 8px; }
+.code-block .widget-bar { background: #f7f8f9; }
+.code-block pre { border: 0; padding: 14px 0; margin: 0; background: #fbfcfd; max-height: 385px; overflow: auto; border-radius: 0; }
+.code-block pre code { display: block; padding: 0 17px; width: max-content; min-width: 100%; font: 13px/1.75 Consolas, monospace; tab-size: 2; }
+.code-block pre code:has(span) { padding: 0; }
+.code-block pre span { display: block; padding: 0 17px; min-height: 1.75em; }
+.code-block [data-change="add"] { background: #e5f6ed; color: #126342; }
+.code-block [data-change="remove"] { background: #ffedeb; color: #9a352e; }
+.code-block [data-change="meta"] { color: var(--chat-muted); }
+.diagram { container-type: inline-size; }
+.diagram-kind { padding-left: 9px; border-left: 1px solid var(--line); }
+.diagram > small { display: block; color: var(--chat-muted); padding: 4px 14px 12px; }
+.diagram pre { margin: 0; max-height: 420px; border: 0; border-radius: 0; white-space: pre; }
+.diagram-loading { display: grid; place-items: center; min-height: 185px; color: var(--chat-muted); }
+.diagram-error { background: #fff6e9; color: #894316; flex-wrap: wrap; }
+.diagram-error button { padding: 0 7px; background: white; border: 1px solid var(--chat-line); }
+.diagram-frame {
+  display: flex;
+  width: 100%;
+  min-height: 190px;
+  max-height: min(480px, 54vh);
+  padding: 20px;
+  overflow: auto;
+  scrollbar-width: thin;
+  cursor: grab;
+  background: radial-gradient(#dee7ed .8px, transparent 1px) center / 16px 16px #fcfdfe;
+  border-block: 1px solid var(--line);
+}
+.diagram-frame:active { cursor: grabbing; }
+.diagram-frame img { flex: none; max-width: none; margin: auto; pointer-events: none; }
+.diagram-controls { padding: 7px 13px; flex-wrap: wrap; }
+.diagram-controls > div { display: flex; align-items: center; }
+.diagram-controls span { min-width: 46px; text-align: center; font-variant-numeric: tabular-nums; }
+.diagram-controls small { margin-left: 12px; font-size: 12px; }
+.diagram-controls button[title="适应画布"] { padding-inline: 7px; }
+.diagram-controls > button { padding: 0 7px; }
+.ui-dialog.diagram-dialog { width: calc(100vw - 64px); --chat-muted: #54636f; }
+.diagram-dialog .ui-head { padding: 12px 18px 12px 22px; }
+.diagram-dialog .diagram-frame { height: calc(100vh - 158px); max-height: none; min-height: 0; }
+@container (max-width: 500px) {
+  .diagram-kind, .diagram-controls small { display: none; }
+  .widget-bar { padding-inline: 8px; gap: 4px; }
+  .widget-tabs button { padding-inline: 7px; }
+  .chart-summary :is(strong,b), .calc-results strong { font-size: 18px; line-height: 1.5; }
+  .chart-rows button { gap: 6px; }
+}

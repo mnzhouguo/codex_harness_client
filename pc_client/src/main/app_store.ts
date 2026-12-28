@@ -32,6 +32,7 @@ export class AppStore {
   private sessions: SessionService
   private store: LocalStore
   private protocolPath: string
+  ontologyJob?:{id:string;message:string;finish:(approved:boolean)=>void}
   onChanged?: () => void
 
   constructor(
@@ -47,7 +48,7 @@ export class AppStore {
     this.store = LocalStore.open('mvp_chat_state_v2.json', root)
     this.protocolPath = opts.protocolPath ?? resolveProtocolPath()
     this.runtime = new RuntimeManager(this.protocolPath, changed)
-    this.workspace = new WorkspaceService(this.runtime)
+    this.workspace = new WorkspaceService(this.runtime, root)
     this.sessions = new SessionService(opts.safeStorage, root)
     this.projects = new ProjectService(
       this.settings,
@@ -108,10 +109,11 @@ export class AppStore {
     const target = runtime.targetFor(active?.id)
     const conversations = chats.visible
     return {
+      ontologyJob:this.ontologyJob?{id:this.ontologyJob.id,message:this.ontologyJob.message}:undefined,
       conversations,
       activeId: chats.activeId,
       workDirectory: workspace.workDirectory,
-      groups: workspace.listGroups(conversations),
+      groups: workspace.listGroups(conversations, active),
       llmProviders: settings.llmProviders.map((p) => ({ ...p, apiKey: p.apiKey ? '••••••••' : '' })),
       activeProviderId: active?.environment.providerId ?? settings.activeProviderId,
       selectedModel: active?.environment.model ?? settings.selectedModel,
@@ -135,6 +137,7 @@ export class AppStore {
       brainstorms: this.meetings.list(),
       doubaoAsrApiKey: settings.doubaoAsrApiKey ? '••••••••' : '',
       work: this.projects.work,
+      personal: this.projects.personalAssets,
       codexBinaryPath: settings.codexBinaryPath,
       codexHomePath: settings.codexHomePath,
       autoStartRuntime: settings.autoStartRuntime,

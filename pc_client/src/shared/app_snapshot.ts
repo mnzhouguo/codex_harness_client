@@ -1,8 +1,10 @@
+import type { LibraryMarks } from './models/library'
 import type { Conversation, RunTarget } from './models/conversation'
 import type { TurnPrompt } from './models/turn_prompt'
 import type { LlmProvider } from './models/llm_provider'
 import type { BrainstormSession } from './models/brainstorm_session'
 
+import type { Asset } from './models/project_asset'
 import type { WorkSnapshot } from './models/project'
 
 export type DeliveredFile = {
@@ -14,6 +16,7 @@ export type DeliveredFile = {
 }
 
 export type AppSnapshot = {
+  ontologyJob?:{id:string;message:string}
   conversations: Conversation[]
   activeId: string | null
   workDirectory: string
@@ -37,6 +40,7 @@ export type AppSnapshot = {
   brainstorms: BrainstormSession[]
   doubaoAsrApiKey: string
   work: WorkSnapshot
+  personal?: LibraryMarks & { assets: Asset[]; assetStatus: string }
   codexBinaryPath: string
   codexHomePath: string
   autoStartRuntime: boolean

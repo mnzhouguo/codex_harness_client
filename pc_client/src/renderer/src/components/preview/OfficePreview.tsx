@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState } from 'react'
+import { ReadingContext } from './reading'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { XlsxViewer, useXlsxViewerController } from '@extend-ai/react-xlsx'
 import { ReactPptxViewer, type ParsedPresentation, type PptxViewerController } from '@extend-ai/react-pptx'
 import '@extend-ai/react-pptx/styles.css'
@@ -47,9 +48,17 @@ function slideTitles(presentation: ParsedPresentation) {
   })
 }
 function Presentation({ file }: { file: ArrayBuffer }) {
+  const { target, locate } = useContext(ReadingContext)
   const viewer = useRef<PptxViewerController>(null)
   const [items, setItems] = useState<OutlineItem[]>([])
-  const [current, select] = useState(0)
+  const first = Number(/^slide=(\d+)$/i.exec(target?.anchor ?? '')?.[1]) || 1
+  const [current, select] = useState(first - 1)
+  useEffect(() => {
+    if (items.length) void viewer.current?.goToSlide(first <= items.length ? first - 1 : 0)
+  }, [first, target, items.length])
+  useEffect(() => {
+    if (items[current]) locate({ anchor: 'slide=' + (current + 1), excerpt: items[current].label })
+  }, [current, items, locate])
   return (
     <DocumentOutline
       title="幻灯片目录"
@@ -60,6 +69,8 @@ function Presentation({ file }: { file: ArrayBuffer }) {
       <div className="office-preview pptx-preview">
         <ReactPptxViewer
           ref={viewer}
+          mode={target ? 'slide' : undefined}
+          initialSlide={first - 1}
           source={file}
           height="100%"
           defaultZoom="fit-width"

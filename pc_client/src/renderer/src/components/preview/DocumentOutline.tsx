@@ -1,5 +1,5 @@
 import { ListTree, PanelLeftClose, PanelRightClose } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import './outline.css'
 
 export type OutlineItem = { label: string; depth?: number; number?: number }
@@ -10,6 +10,7 @@ export function pageList(count: number) {
 export function DocumentOutline({
   title,
   side = 'right',
+  virtualize = false,
   emptyLabel,
   items,
   current,
@@ -18,6 +19,7 @@ export function DocumentOutline({
 }: {
   title: string
   side?: 'left' | 'right'
+  virtualize?: boolean
   emptyLabel?: string
   items: OutlineItem[]
   current: number
@@ -39,8 +41,21 @@ export function DocumentOutline({
     return () => observer.disconnect()
   }, [])
   const list = useRef<HTMLDivElement>(null)
-  useEffect(() => {
+  // 长目录只保留视口附近的条目，避免一次创建数千个按钮。
+  const virtual = virtualize && items.length > 200
+  const height = 37
+  const [start, setStart] = useState(0)
+  const first = virtual ? Math.min(start, items.length - 1) : 0
+  const end = virtual ? first + Math.ceil(window.innerHeight / height) + 24 : items.length
+  useLayoutEffect(() => {
     const root = list.current
+    if (root && virtual) {
+      const top = Math.max(current, 0) * height
+      if (top < root.scrollTop || top + height > root.scrollTop + root.clientHeight)
+        root.scrollTop = top - root.clientHeight / 2
+      setStart(Math.max(0, Math.floor(root.scrollTop / height) - 12))
+      return
+    }
     const row = root?.querySelector<HTMLElement>('[aria-current]')
     if (!root || !row) return
     if (
@@ -48,7 +63,7 @@ export function DocumentOutline({
       row.offsetTop + row.offsetHeight > root.scrollTop + root.clientHeight
     )
       root.scrollTop = row.offsetTop - root.clientHeight / 2
-  }, [current, open])
+  }, [current, open, virtual])
   return (
     <div ref={frame} className="outline-frame" data-side={side}>
       <div className="outline-content">{children}</div>
@@ -71,23 +86,37 @@ export function DocumentOutline({
             )}
           </button>
           {open && (
-            <div className="outline-items" ref={list}>
+            <div
+              className="outline-items"
+              ref={list}
+              data-virtual={virtual}
+              onScroll={
+                virtual
+                  ? (e) => setStart(Math.max(0, Math.floor(e.currentTarget.scrollTop / height) - 12))
+                  : undefined
+              }
+            >
               {!items.length && <p>{emptyLabel}</p>}
-              {items.map(({ label, depth = 0, number }, i) => (
-                <button
-                  key={i}
-                  title={label}
-                  aria-current={current === i ? 'location' : undefined}
-                  style={{ paddingLeft: 10 + Math.min(depth, 5) * 12 }}
-                  onClick={() => {
-                    onSelect(i)
-                    if (frame.current && frame.current.clientWidth < 650) setOpen(false)
-                  }}
-                >
-                  {number != null && <small>{number}</small>}
-                  <span>{label}</span>
-                </button>
-              ))}
+              {virtual && <div style={{ height: first * height }} />}
+              {items.slice(first, end).map(({ label, depth = 0, number }, index) => {
+                const i = first + index
+                return (
+                  <button
+                    key={i}
+                    title={label}
+                    aria-current={current === i ? 'location' : undefined}
+                    style={{ paddingLeft: 10 + Math.min(depth, 5) * 12 }}
+                    onClick={() => {
+                      onSelect(i)
+                      if (frame.current && frame.current.clientWidth < 650) setOpen(false)
+                    }}
+                  >
+                    {number != null && <small>{number}</small>}
+                    <span>{label}</span>
+                  </button>
+                )
+              })}
+              {virtual && <div style={{ height: Math.max(0, items.length - end) * height }} />}
             </div>
           )}
         </nav>

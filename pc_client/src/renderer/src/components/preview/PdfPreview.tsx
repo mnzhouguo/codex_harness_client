@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { ReadingContext } from './reading'
+import { useContext, useLayoutEffect, useEffect, useRef, useState } from 'react'
 import { Document, Page, pdfjs, type DocumentProps } from 'react-pdf'
 import 'react-pdf/dist/Page/AnnotationLayer.css'
 import 'react-pdf/dist/Page/TextLayer.css'
@@ -62,6 +63,7 @@ function PdfPage({ number, width }: { number: number; width: number }) {
 }
 
 export function PdfPreview({ data }: { data: Uint8Array }) {
+  const { target, locate } = useContext(ReadingContext)
   const container = useRef<HTMLDivElement>(null)
   const [pdf, setPdf] = useState<Pdf>()
   const [outline, setOutline] = useState<Bookmark[]>([])
@@ -95,6 +97,39 @@ export function PdfPreview({ data }: { data: Uint8Array }) {
     return () => observer.disconnect()
   }, [])
   const pages = pageList(pdf?.numPages ?? 0)
+  function syncPage() {
+    const root = container.current!
+    const top = root.getBoundingClientRect().top + Math.min(120, root.clientHeight / 3)
+    const nodes = root.querySelectorAll<HTMLElement>('[data-page-number]')
+    const visible = Array.from(nodes).find((page) => page.getBoundingClientRect().bottom > top)
+    if (!visible) return
+    const number = Number(visible.dataset.pageNumber)
+    locate({ anchor: 'page=' + number })
+    if (!outline.length) select(number - 1)
+  }
+  useLayoutEffect(() => {
+    if (!pdf) return
+    const number = Number(/^page=(\d+)$/i.exec(target?.anchor ?? '')?.[1]) || 1
+    const root = container.current!
+    const page = root.querySelector<HTMLElement>('[data-page-number="' + number + '"]')
+    if (!page) return
+    const align = () => {
+      root.scrollTop += page.getBoundingClientRect().top - root.getBoundingClientRect().top - 12
+      syncPage()
+    }
+    align()
+    if (number <= 1) return
+    const observer = new ResizeObserver(align)
+    observer.observe(root.querySelector('.react-pdf__Document') ?? page)
+    const stop = () => observer.disconnect()
+    root.addEventListener('wheel', stop)
+    root.addEventListener('pointerdown', stop)
+    return () => {
+      stop()
+      root.removeEventListener('wheel', stop)
+      root.removeEventListener('pointerdown', stop)
+    }
+  }, [target, pdf])
   function jump(i: number) {
     const root = container.current!
     const mark = outline[i]
@@ -114,7 +149,7 @@ export function PdfPreview({ data }: { data: Uint8Array }) {
       current={current}
       onSelect={jump}
     >
-      <div className="pdf-preview" ref={container}>
+      <div className="pdf-preview" ref={container} onScroll={syncPage}>
         {file && (
           <Document
             file={file}

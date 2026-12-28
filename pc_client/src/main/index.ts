@@ -6,6 +6,7 @@ import { registerIpc } from './ipc/index'
 import { createMainWindow } from './window'
 import { IpcChannels } from '../shared/ipc'
 
+import {serveOntologyJobs} from './conversation/ontology_jobs'
 const store = new AppStore({ storeRoot: process.env.PC_CLIENT_STORE_ROOT, safeStorage, createAssetWorker })
 let mainWindow: BrowserWindow | null = null
 
@@ -29,6 +30,7 @@ if (!gotLock) {
       mainWindow = createMainWindow(error instanceof Error ? error.message : String(error))
       return
     }
+    app.once('before-quit',serveOntologyJobs(store))
     void store.projects.refresh()
     if (store.settings.autoStartRuntime && store.workspace.workDirectory.trim()) void store.startRuntime()
     mainWindow = createMainWindow()

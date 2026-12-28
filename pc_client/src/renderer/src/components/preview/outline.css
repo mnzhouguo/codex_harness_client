@@ -124,3 +124,6 @@
     box-shadow: -5px 0 16px #0000000a;
   }
 }
+
+.outline-items[data-virtual="true"] button { height: 35px; }
+.outline-items[data-virtual="true"] button span { -webkit-line-clamp: 1; }

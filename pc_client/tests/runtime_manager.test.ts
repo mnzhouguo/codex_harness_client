@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -7,6 +7,7 @@ import { AppStore } from '../src/main/app_store'
 import { registerHandlers, type Handler } from '../src/main/ipc/handlers'
 import { RuntimeSupervisor } from '../src/main/runtime/runtime_supervisor'
 import { IpcChannels } from '../src/shared/ipc'
+import { createTimelineItem } from '../src/shared/models/message'
 import { resolveProject } from '../src/main/conversation/environment'
 
 const roots: string[] = []
@@ -37,6 +38,16 @@ function setup() {
   vi.spyOn(RuntimeSupervisor.prototype, 'start').mockResolvedValue(rpc)
   return { root, store, handlers, calls, push, rpc }
 }
+
+it('restores the draft when stopping before the first turn starts', async () => {
+  const { store, calls } = setup()
+  const running = store.chats.sendUserMessage('保留这条草稿')
+  await store.runtime.stop(store.snapshot().runTarget!)
+  await running
+  expect(store.snapshot().composerDraft).toBe('保留这条草稿')
+  expect(store.chats.active()!.messages).toEqual([])
+  expect(calls).not.toContain('turn/start')
+})
 
 it('serializes sends before initialization and scopes actions to the running conversation', async () => {
   const { store, calls, push, handlers } = setup()
@@ -172,7 +183,9 @@ it('rechecks project membership before starting Codex and keeps project director
   )
   await store.requestWork({ op: 'login' })
   const task = store.chats.createConversation('p', 't')
-  expect(task.environment.cwd).toBe('')
+  expect(task.environment.cwd).not.toBe(root)
+  expect(store.chats.createConversation('p').environment.cwd).toBe(task.environment.cwd)
+  store.chats.selectConversation(task.id)
   store.workspace.selectGroup(store.chats.active()!, root)
   expect(store.chats.createConversation('p').environment.cwd).toBe(root)
   store.chats.selectConversation(task.id)
@@ -181,6 +194,44 @@ it('rechecks project membership before starting Codex and keeps project director
   expect(calls).toEqual([])
   expect(task.messages).toEqual([])
   expect(store.runtime.runningId).toBeNull()
+})
+
+it('isolates managed project folders and skips missing manual folders', () => {
+  const { store, root } = setup()
+  const projects = ['a', 'b'].map((id) => ({ id, title: '同名项目', members: ['me', 'other'] }))
+  store.projects.work = { me: 'me', projects }
+  const first = store.chats.createConversation('a')
+  const path = first.environment.cwd
+  expect(path.startsWith(join(root, 'project-workspaces'))).toBe(true)
+  expect(store.chats.createConversation('b').environment.cwd).not.toBe(path)
+  expect(store.snapshot().groups.some((g) => g.path === path)).toBe(false)
+  store.projects.work.me = 'other'
+  expect(store.chats.createConversation('a').environment.cwd).not.toBe(path)
+  store.projects.work.me = 'me'
+  first.environment.cwd = join(root, 'missing')
+  expect(store.chats.createConversation('a').environment.cwd).toBe(path)
+  store.chats.selectConversation(first.id)
+  expect(first.environment.cwd).toBe(path)
+  expect(store.chats.createConversation().environment.cwd).toBe(root)
+})
+
+it('hides a missing saved group without discarding it or redirecting existing work', async () => {
+  const { store, root, calls } = setup()
+  const path = join(root, 'offline')
+  const group = { name: '已离线', path }
+  store.workspace.load({ workDirectory: root, groups: [group] })
+  store.projects.work = { me: 'me', projects: [{ id: 'p', title: '项目', owner: 'me' }] }
+  const chat = store.chats.createConversation('p')
+  expect(store.snapshot().groups).not.toContainEqual(group)
+  expect(store.workspace.groups).toContainEqual(group)
+  mkdirSync(path)
+  store.workspace.selectGroup(chat, path)
+  expect(store.snapshot().groups).toContainEqual(group)
+  chat.messages.push(createTimelineItem({ id: 'm', kind: 'userText', text: '历史消息' }))
+  rmdirSync(path)
+  await expect(store.chats.sendUserMessage('继续')).rejects.toThrow('原项目目录不可用')
+  expect(chat.environment.cwd).toBe(path)
+  expect(calls).toEqual([])
 })
 
 it('rejects a delayed stop after a queued message becomes the next turn', async () => {

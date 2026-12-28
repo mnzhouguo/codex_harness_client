@@ -104,7 +104,7 @@ export function GroupPicker() {
           }}
         >
           <MaterialIcon name="folderOutlined" size={16} />
-          <span>{selected?.name || '选择分组'}</span>
+          <span>{selected?.name || '选择工作目录'}</span>
           <WorkspaceIcon name="chevronDown" size={14} />
         </button>
         {open && (

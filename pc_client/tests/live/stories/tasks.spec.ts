@@ -52,8 +52,13 @@ test('任务2 生成单个交付文件', async () => {
       live.page,
       '请在当前工作目录新建文件 delivery/hello.txt，文件内容必须恰好是下面这一行，不要多写别的字：\nHELLO_FROM_CODEX\n不要向我提案确认，直接创建。',
     )
+    const output = join(live.cwd, 'delivery', 'hello.txt')
+    await expect.poll(() => existsSync(output), { timeout: 60000 }).toBe(true)
     await waitTurnDone(live.page)
-    expect(readFileSync(join(live.cwd, 'delivery', 'hello.txt'), 'utf8').trim()).toBe('HELLO_FROM_CODEX')
+    expect(readFileSync(output, 'utf8').trim()).toBe('HELLO_FROM_CODEX')
+    await live.page.getByRole('link', { name: '资料库' }).click()
+    await live.page.getByRole('button', { name: '来自任务' }).click()
+    await live.page.getByRole('button', { name: 'hello.txt', exact: true }).click()
     await expect(live.page.locator('.delivery').getByText('hello.txt').first()).toBeVisible()
     await expect(live.page.locator('.delivery-preview')).toContainText('HELLO_FROM_CODEX')
   } finally {

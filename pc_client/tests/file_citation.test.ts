@@ -7,6 +7,14 @@ import {
 } from '../src/core/file_citation'
 
 describe('file_citation', () => {
+  it('leaves closed and streaming fences intact, including file names', () => {
+    const code = '~~~ts\nconst path = "src/app.ts"\n~~~\n'
+    const partial = '```sh\ncat src/file.ts'
+    expect(parseCitations(code + partial)).toEqual([])
+    expect(toMarkdownWithLinks(code + 'src/x.ts\n' + partial)).toBe(code + '[x.ts](codex-file:src%2Fx.ts)\n' + partial)
+    expect(decodeHref('codex-file:%E0')).toBeNull()
+  })
+
   it('parses citation attributes', () => {
     const cites = parseCitations('见 :codex-file-citation{path="src/main.ts" line=12 purpose="入口"} 与说明')
     expect(cites).toHaveLength(1)
@@ -16,6 +24,11 @@ describe('file_citation', () => {
 
   it('does not treat version numbers as file paths', () => {
     expect(parseCitations('当前稳定版本是 `Python 3.15.3`')).toHaveLength(0)
+  })
+
+  it('keeps API field paths as inline code and still links known file types', () => {
+    const refs = parseCitations('`data.orderNo` `data.items[0].price` `user.timezone` `data.json` `src/log.custom`')
+    expect(refs.map(r => r.path)).toEqual(['data.json', 'src/log.custom'])
   })
 
   it('converts citations to markdown links', () => {

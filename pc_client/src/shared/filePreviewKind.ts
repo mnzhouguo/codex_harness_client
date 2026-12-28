@@ -48,6 +48,10 @@ export function previewKind(path: string): PreviewKind {
   return ext ? 'unsupported' : 'text'
 }
 
+export function isWordFile(path: string) {
+  return previewKind(path) === 'docx'
+}
+
 export function isBinaryPreview(kind: PreviewKind): boolean {
   return ['docx', 'xlsx', 'pptx', 'pdf', 'image', 'audio', 'video'].includes(kind)
 }

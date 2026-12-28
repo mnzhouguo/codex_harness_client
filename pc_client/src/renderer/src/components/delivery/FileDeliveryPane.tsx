@@ -1,8 +1,9 @@
+import { Reader } from './Reader'
 import { notify, requestText } from '../AppDialog'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Copy, FilePlus2, FolderOpen, Minimize2, Plus, SlidersHorizontal } from 'lucide-react'
 import { activeConversation, openDeliveryFile, useAppStore } from '../../stores/app_store'
-import { FileTypeIcon } from './MarkdownFileIcon'
+import { FileTypeIcon } from '../preview/FileTypeIcon'
 import { FilePreview, previewIsEditable } from './FilePreview'
 import { CloseIcon, MaximizeIcon, MonitorIcon, MoreCircleIcon, PanelIcon } from './FileAreaIcons'
 function basename(path: string): string {
@@ -45,6 +46,7 @@ export function FileDeliveryPane() {
     }
   }, [tab, dir, chat?.id, env?.cwd])
   const files = useAppStore((s) => s.deliveredFiles)
+  const snippet = useAppStore((s) => s.reading?.snippet != null ? s.reading : undefined)
   const path = useAppStore((s) => s.openDocumentPath)
   const text = useAppStore((s) => s.openDocumentText)
   const error = useAppStore((s) => s.deliveryError)
@@ -99,12 +101,14 @@ export function FileDeliveryPane() {
   }, [shownTabs])
 
   useLayoutEffect(() => {
-    if (path && !hidden)
+    if (snippet) {
+      titleRefs.current.values().next().value?.closest('.file-tabs-list')?.scrollTo({ left: 0 })
+    } else if (path && !hidden)
       titleRefs.current
         .get(path)
         ?.closest('.file-tab')
         ?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
-  }, [path, hidden, tab])
+  }, [path, hidden, tab, snippet])
 
   useEffect(() => {
     if (wasRunning.current && !running && error) setTriedPath(null)
@@ -112,11 +116,11 @@ export function FileDeliveryPane() {
   }, [running, error])
 
   useEffect(() => {
-    if (path || files.length === 0 || triedPath === files[0].path) return
+    if (snippet || path || files.length === 0 || triedPath === files[0].path) return
     if (closed.some((item) => samePath(item, files[0].path))) return
     setTriedPath(files[0].path)
     void openDeliveryFile(activeId, files[0].path, files[0].line)
-  }, [activeId, path, files, triedPath, closed])
+  }, [activeId, path, files, triedPath, closed, snippet])
 
   useEffect(() => {
     if (!path || closed.some((item) => samePath(item, path))) return
@@ -189,9 +193,16 @@ export function FileDeliveryPane() {
         {tab === '交付成果' ? (
           <>
             <div className="file-tabs-list">
-              {!shownTabs.length && <span className="file-tab active">交付成果</span>}
+              {snippet && (
+                <div className="file-tab active">
+                  <FileTypeIcon path={snippet.path} size={18} />
+                  <span>{snippet.path}</span>
+                  <button title="关闭消息片段" onClick={() => useAppStore.setState({ reading: undefined })}><CloseIcon /></button>
+                </div>
+              )}
+              {!snippet && !shownTabs.length && <span className="file-tab active">交付成果</span>}
               {shownTabs.map((tab) => {
-                const active = !!path && samePath(path, tab)
+                const active = !snippet && !!path && samePath(path, tab)
                 return (
                   <div key={tab} className={`file-tab${active ? ' active' : ''}`} title={basename(tab)}>
                     <button type="button" className="file-tab-main" onClick={() => open(tab)}>
@@ -334,7 +345,7 @@ export function FileDeliveryPane() {
         </div>
       ) : (
         <>
-          {path && !hidden && (
+          {!snippet && path && !hidden && (
             <div className="file-toolbar">
               <div className="file-toolbar-name">
                 <FileTypeIcon path={path} size={22} />
@@ -433,9 +444,12 @@ export function FileDeliveryPane() {
             </div>
           )}
 
-          {error && <div className="delivery-error">{error}</div>}
+          {!snippet && error && <div className="delivery-error" role="alert">{error.includes('PathNotFound') ? '找不到引用文件，请确认它是否已移动或重命名。' : error}</div>}
           <div className="delivery-preview">
-            {!path || hidden ? (
+            {snippet ? (
+              <Reader key={'snippet:' + snippet.path + snippet.snippet} path={snippet.path} text={snippet.snippet!}
+                snippet={snippet.snippet} onQuote={() => setExpanded(false)} />
+            ) : !path || hidden ? (
               <div className="delivery-empty">
                 <button onClick={() => void pickWorkspaceFile()}>
                   <FilePlus2 size={20} />
@@ -451,6 +465,8 @@ export function FileDeliveryPane() {
                 </button>
                 <p>{files.length ? '点击「+」重新打开交付文件' : 'Agent 改动或引用的文件会出现在这里'}</p>
               </div>
+            ) : !editing || !editable ? (
+              <Reader key={path} path={path} text={text} onQuote={() => setExpanded(false)} />
             ) : (
               <FilePreview
                 path={path}

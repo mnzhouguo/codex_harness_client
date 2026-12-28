@@ -37,7 +37,7 @@ export async function launchLiveApp(opts: {
   }
   const app = await electron
     .launch({
-      args: ['.'],
+      args: ['.', '--user-data-dir=' + join(storeRoot, 'electron-profile')],
       cwd: join(__dirname, '../../..'),
       env: {
         ...process.env,

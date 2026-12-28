@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
@@ -41,17 +41,28 @@ it('creates an ordinary project and restores its messages without old execution 
     const project = store.snapshot().work.projects![0]
     expect(project).toMatchObject({ title: '周报', goal: '汇总进展', phase: 'draft' })
     const chat = store.chats.createConversation(project.id)
-    expect(chat.environment.cwd).toBe('')
-    chat.messages.push(createTimelineItem({ id: 'm', kind: 'userText', text: '项目进度' }))
-    chat.threadId = 'old-thread'
-    Object.assign(chat.environment, {
+    expect(statSync(chat.environment.cwd).isDirectory()).toBe(true)
+    expect(chat.environment.cwd).not.toBe(root)
+    expect(store.snapshot().groups).toContainEqual({ name: '周报', path: chat.environment.cwd })
+    const assigned = chat.environment.cwd
+    chat.environment.cwd = ''
+    store.persist()
+    await store.dispose()
+    store = new AppStore(options)
+    store.load()
+    const repaired = store.chats.requireActive(chat.id)
+    expect(repaired.environment.cwd).toBe(assigned)
+    expect(store.workspace.workDirectory).toBe(root)
+    repaired.messages.push(createTimelineItem({ id: 'm', kind: 'userText', text: '项目进度' }))
+    repaired.threadId = 'old-thread'
+    Object.assign(repaired.environment, {
       cwd: root,
       expertEmployeeId: 'revoked',
       expertRole: 'obsolete',
       expertSystemPrompt: 'obsolete',
       expertSkillRoots: ['obsolete'],
     })
-    Object.assign(chat.environment.project!, { localConfig: 'obsolete' })
+    Object.assign(repaired.environment.project!, { localConfig: 'obsolete' })
     store.persist()
     await store.dispose()
     store = new AppStore(options)

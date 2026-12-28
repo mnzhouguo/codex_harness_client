@@ -54,9 +54,7 @@ export function AppSideNav({ filter }: { filter: string }) {
   const projects = useAppStore((s) => s.work.projects) ?? []
   const location = useLocation()
   const navigate = useNavigate()
-  const libraryMode = useAppStore((s) => s.libraryMode)
-  const setLibraryMode = useAppStore((s) => s.setLibraryMode)
-  const home = location.pathname === '/' && !libraryMode
+  const home = location.pathname === '/'
 
   const directories = useAppStore((s) => s.groups)
   const pathKey = (path: string) => path.replaceAll('/', '\\').replace(/\\+$/, '').toLowerCase()
@@ -134,7 +132,6 @@ export function AppSideNav({ filter }: { filter: string }) {
       type="button"
       className={`recent-row ${home && chat.messages.length > 0 && chat.id === activeId ? 'selected' : ''}`}
       onClick={() => {
-        setLibraryMode(false)
         navigate('/')
         void window.api
           .selectConversation(chat.id)
@@ -182,7 +179,6 @@ export function AppSideNav({ filter }: { filter: string }) {
           'nav-row ' + (home && !chats.find((c) => c.id === activeId)?.messages.length ? 'selected' : '')
         }
         onClick={async () => {
-          setLibraryMode(false)
           const snap = await window.api.createConversation()
           useAppStore.getState().hydrate(snap)
           navigate('/')
@@ -191,27 +187,19 @@ export function AppSideNav({ filter }: { filter: string }) {
         <MessageCirclePlus size={16} />
         新建对话
       </button>
-      <NavLink onClick={() => setLibraryMode(false)} to="/projects" className="nav-row">
+      <NavLink to="/projects" className="nav-row">
         <Layers size={16} />
         项目
       </NavLink>
-      <NavLink onClick={() => setLibraryMode(false)} to="/tasks" className="nav-row">
+      <NavLink to="/tasks" className="nav-row">
         <ClipboardList size={16} />
         我的任务
       </NavLink>
-      <button
-        className={'nav-row ' + (libraryMode && location.pathname === '/' ? 'selected' : '')}
-        onClick={() => {
-          setLibraryMode(true)
-          useAppStore.getState().setDeliveryTab('交付成果')
-          useAppStore.getState().setDeliveryVisible(true)
-          navigate('/')
-        }}
-      >
+      <NavLink to="/library" className="nav-row">
         <BookOpen size={16} />
         资料库
-      </button>
-      <NavLink onClick={() => setLibraryMode(false)} to="/brainstorm" className="nav-row">
+      </NavLink>
+      <NavLink to="/brainstorm" className="nav-row">
         <Lightbulb size={16} />
         头脑风暴
       </NavLink>

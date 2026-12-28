@@ -3,8 +3,8 @@ import { ask } from '../AppDialog'
 import { useEffect, useState, lazy, Suspense } from 'react'
 import { Download, Save, FileQuestion, RefreshCw } from 'lucide-react'
 import { base64ToBytes, previewKind } from '@shared/filePreviewKind'
-import { BinaryContent } from '../delivery/FilePreview'
-import { FileTypeIcon } from '../delivery/MarkdownFileIcon'
+import { DocumentPreview } from '../preview/DocumentPreview'
+import { FileTypeIcon } from '../preview/FileTypeIcon'
 import { projectDate } from './ProjectDetails'
 
 const AssetMarkdown = lazy(() => import('./AssetMarkdown'))
@@ -30,7 +30,7 @@ function warnOnExit(e: BeforeUnloadEvent) {
   closing = true
   void ask({
     title: '放弃未保存的修改？',
-    message: '项目文档还有未保存的修改，退出后将无法恢复。',
+    message: '文档还有未保存的修改，退出后将无法恢复。',
     action: '放弃并退出',
     danger: true,
   }).then((discard) => {
@@ -63,14 +63,13 @@ export function AssetDocument({
   scope,
 }: {
   asset: Asset
-  project: string
+  project: string | null
   owner: boolean
   initialEdit: boolean
   scope: string
 }) {
   const name = assetName(asset)
-  const kind = previewKind(name)
-  const md = kind === 'markdown'
+  const md = previewKind(name) === 'markdown'
   const key = scope + '/' + asset.id
   const [file, setFile] = useState<Loaded>()
   const [draft, setDraft] = useState(drafts.get(key))
@@ -87,7 +86,11 @@ export function AssetDocument({
     if (asset.available === false) return
     void (async () => {
       try {
-        const result = (await window.api.workRequest({ op: 'asset_read', project, id: asset.id })) as {
+        const result = (await window.api.workRequest({
+          op: 'asset_read',
+          project,
+          id: asset.id,
+        })) as {
           version: number
           data: string
         }
@@ -95,7 +98,11 @@ export function AssetDocument({
         if (!result.version || typeof result.data !== 'string')
           throw Error('没有找到文件正文，请重启客户端后重试')
         const bytes = base64ToBytes(result.data)
-        setFile({ bytes, version: result.version, text: md ? new TextDecoder().decode(bytes) : '' })
+        setFile({
+          bytes,
+          version: result.version,
+          text: md ? new TextDecoder().decode(bytes) : '',
+        })
       } catch (e) {
         if (active) fail(String(e))
       }
@@ -126,7 +133,11 @@ export function AssetDocument({
       })) as { version: number }
       if (drafts.get(key) === draft) updateDraft(key)
       setDraft(undefined)
-      setFile({ bytes: new TextEncoder().encode(text), text, version: result.version })
+      setFile({
+        bytes: new TextEncoder().encode(text),
+        text,
+        version: result.version,
+      })
     } catch (e) {
       fail(String(e))
     } finally {
@@ -169,8 +180,8 @@ export function AssetDocument({
   const issue =
     conflict || newer
       ? dirty
-        ? '项目中的文件已更新。请下载保留草稿后重新加载。'
-        : '项目中的文件已更新，请重新加载。'
+        ? '文件已更新。请下载保留草稿后重新加载。'
+        : '文件已更新，请重新加载。'
       : error
   return (
     <div className="asset-document">
@@ -187,7 +198,7 @@ export function AssetDocument({
         {md && owner && file && (
           <button
             className="project-btn primary"
-            title="保存到本机，后台同步 (Ctrl+S)"
+            title={project === null ? '保存到本机 (Ctrl+S)' : '保存到本机，后台同步 (Ctrl+S)'}
             onClick={save}
             disabled={!dirty || busy || !!conflict || !!newer}
           >
@@ -212,20 +223,22 @@ export function AssetDocument({
         </div>
       )}
       <div className="asset-canvas">
-        {!file ? (
-          !issue && (
-            <div className="preview-status" role="status">
-              {asset.available === false ? '文件尚未同步到本机，下载完成后会自动打开' : '正在读取文件…'}
-            </div>
-          )
-        ) : md ? (
+        {!file && issue ? null : asset.available === false ? (
+          <div className="preview-status" role="status">
+            文件尚未同步到本机，下载完成后会自动打开
+          </div>
+        ) : !md ? (
+          <DocumentPreview path={name} data={file?.bytes} />
+        ) : file ? (
           <Suspense fallback={<div className="preview-status">正在加载文档…</div>}>
             <div className="asset-writing" inert={busy}>
               <AssetMarkdown text={text} editable={owner} onChange={change} autoFocus={initialEdit} />
             </div>
           </Suspense>
         ) : (
-          <BinaryContent path={name} kind={kind} data={file.bytes} />
+          <div className="preview-status" role="status">
+            正在读取文件…
+          </div>
         )}
       </div>
     </div>

@@ -11,6 +11,12 @@ Desktop.ini
 
 # 安装包产物
 dist/
+!/mvp_chat/assets/md_wysiwyg/dist/
+
+# Flutter 本地状态
+/mvp_chat/会话/
+/mvp_chat/.packages
+/mvp_chat/.flutter-plugins
 
 # Local Codex / NAR runtime state (keep README + config.toml)
 runtime/_as_*.txt

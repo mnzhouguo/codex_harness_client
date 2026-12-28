@@ -1,4 +1,6 @@
-export function MarkdownFileIcon({ size = 16 }: { size?: number }) {
+import { isWordFile } from '@shared/filePreviewKind'
+
+function MarkdownFileIcon({ size = 16 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden>
       <path
@@ -22,18 +24,16 @@ export function MarkdownFileIcon({ size = 16 }: { size?: number }) {
   )
 }
 
-export function isWordFile(path: string) {
-  return /\.(docx?|docm|dotx?)$/i.test(path)
-}
-
 export function FileTypeIcon({ path, size = 16 }: { path: string; size?: number }) {
-  const badge = /\.xlsx?$/i.test(path)
-    ? ['X', '#168554']
-    : /\.pptx?$/i.test(path)
-      ? ['P', '#df5b31']
-      : /\.pdf$/i.test(path)
-        ? ['PDF', '#d84040']
-        : null
+  const badge = /\.html?$/i.test(path)
+    ? ['<>', '#8b74ff']
+    : /\.(xlsx?|csv)$/i.test(path)
+      ? ['X', '#168554']
+      : /\.pptx?$/i.test(path)
+        ? ['P', '#df5b31']
+        : /\.pdf$/i.test(path)
+          ? ['PDF', '#d84040']
+          : null
   if (badge)
     return (
       <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">

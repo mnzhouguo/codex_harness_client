@@ -93,6 +93,23 @@ it('keeps local edits responsive during a stalled upload and replays the origina
   ])
 })
 
+it('imports, saves and downloads documents beyond 10 MiB without truncation', async () => {
+  const text = 'a'.repeat(11 * 1024 * 1024)
+  const data = encode(text)
+  const local = new ProjectAssetsStore(root, 'a', null, null, () => {})
+  stores.push(local)
+  await local.update(true)
+  const { id } = await local.run({ op: 'asset_create', kind: 'file', name: '资料.md', data, confirm: true })
+  expect((await local.run({ op: 'asset_read', id })).data === data).toBe(true)
+  await local.run({ ...change, id, text: text + '末尾' })
+  expect(local.snapshot().assets[0].size).toBe(Buffer.byteLength(text + '末尾'))
+
+  const team = create(async () => ({ version: 1, bytes: Buffer.from(text) }))
+  await team.update(false, [{ ...remote, size: text.length }])
+  await vi.waitFor(() => expect(team.snapshot().assetStatus).toBe('已同步'), { timeout: 5000 })
+  expect((await team.run(read)).data === data).toBe(true)
+})
+
 it('restores an offline desktop session and retries the same mutation after a lost response', async () => {
   const uploads: WorkData[] = []
   let offline = false,

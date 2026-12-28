@@ -7,6 +7,8 @@ import type { RuntimeManager } from '../runtime/runtime_manager'
 import type { SettingsService } from '../settings/settings_service'
 import type { WorkspaceService } from '../workspace/workspace_service'
 import { resolveProject, restoreConversation } from './environment'
+import {eligible,operation,dynamicOntology} from './ontology_tools'
+import { ontologyContext } from './ontology'
 
 export class ConversationService {
   conversations: Conversation[] = []
@@ -52,11 +54,13 @@ export class ConversationService {
       null
     const openPath = typeof data.openFilePath === 'string' ? data.openFilePath.trim() : ''
     const active = this.active() ?? this.createConversation()
+    const cwd = active.environment.cwd
     if ((active.id === data.activeId || !saved.length) && openPath && !active.openFilePath) {
       active.openFilePath = openPath
       this.persist()
     }
     this.activate(active)
+    if (cwd !== active.environment.cwd) this.persist()
   }
 
   restoreActive() {
@@ -96,11 +100,7 @@ export class ConversationService {
     const environment = this.defaultEnvironment()
     if (project) {
       environment.project = project
-      environment.cwd =
-        this.conversations.find(
-          (chat) =>
-            this.owns(chat) && chat.environment.project?.projectId === projectId && chat.environment.cwd,
-        )?.environment.cwd ?? ''
+      environment.cwd = ''
     }
     const conv: Conversation = {
       id: randomUUID(),
@@ -114,8 +114,8 @@ export class ConversationService {
       threadId: null,
       engine: 'codex',
     }
-    this.conversations.unshift(conv)
     this.activate(conv)
+    this.conversations.unshift(conv)
     this.persist()
     this.emit()
     return conv
@@ -153,6 +153,8 @@ export class ConversationService {
   }
 
   private activate(chat: Conversation) {
+    if (chat.environment.project && !this.runtime.targetFor(chat.id))
+      this.workspace.ensureProjectDirectory(chat, this.visible)
     this.activeId = chat.id
     this.workspace.activate(chat)
   }
@@ -209,7 +211,7 @@ export class ConversationService {
     }
   }
 
-  private async projectContext(chat: Conversation) {
+  private async projectContext(chat: Conversation, text: string) {
     const project = chat.environment.project
     if (!project) return
     const work = await this.projects.currentWork()
@@ -226,22 +228,53 @@ export class ConversationService {
         chat.threadId = null
       }
     }
-    return current.description
+    const ontology = !project.taskId && await ontologyContext(
+      work, project.projectId, this.settings.cloudBaseUrl, this.settings.cloudWorkspaceId, text,
+    )
+    const previous=chat.messages.filter(m=>m.kind==='status'&&m.text.startsWith('本体预览 ')&&m.detail).at(-1)
+    const previousDraft=previous?.detail&&ontology?JSON.parse(previous.detail).input:undefined
+    return ontology ? JSON.stringify({ ...JSON.parse(current.description), ontology,previousDraft }) : current.description
   }
 
   async sendUserMessage(text: string, attachments: string[] = []): Promise<void> {
     const chat = this.active()
     if (!chat) throw new Error('未选择对话')
     if (this.runtime.targetFor(chat.id)) throw new Error('请等待当前对话执行结束')
+    if (chat.environment.project && !this.workspace.ensureProjectDirectory(chat, this.visible)) {
+      throw Error(
+        chat.messages.length
+          ? '原项目目录不可用，请恢复目录或重新发起项目对话'
+          : '无法创建项目工作目录，请选择本地文件夹',
+      )
+    }
     const before = chat.messages.length
     try {
+      const command=/^(确认执行|验证回滚|重新预览)\s+([a-f0-9-]{36})$/.exec(text.trim())
+      if(command&&eligible(chat)){
+        const [,mode,approval]=command
+        const card=chat.messages.find(m=>m.kind==='status'&&m.text.startsWith('本体预览 '+approval+'（'))
+        if(!card)throw Error('请先在当前会话预览变更')
+        await this.projectContext(chat,'核验项目权限')
+        if(mode==='重新预览'){
+          const params=card.detail&&JSON.parse(card.detail).input
+          if(!params)throw Error('旧预览已过期，请在对话中重新生成方案')
+          await operation(this.projects,chat,'preview_action',params)
+          return
+        }
+        const dry=mode==='验证回滚'
+        const receipt=await operation(this.projects,chat,dry?'verify_action':'execute_action',{previewId:approval},approval)
+        chat.messages.push(createTimelineItem({id:randomUUID(),kind:'userText',text}),createTimelineItem({id:randomUUID(),kind:'status',text:(dry?'事务验证回执 ':'本体写回回执 ')+JSON.stringify(receipt)}))
+        if(!dry)await this.projects.refresh()
+        return
+      }
       await this.runtime.execute(
         chat,
         this.settings.runtimeSettings(),
         text,
         attachments,
-        () => this.projectContext(chat),
+        () => this.projectContext(chat, text),
         (draft) => this.drafts.set(chat.id, draft),
+        eligible(chat)&&/项目|计划|风险|任务|专家|本体|交付|排期|需求|授权|规则|验收|知识库|预览|调整|指派|重新生成|继续/.test(text)?args=>dynamicOntology(this.projects,chat,args):undefined,
       )
     } catch (error) {
       if (chat.messages.length === before) throw error

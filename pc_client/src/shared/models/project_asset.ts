@@ -1,5 +1,3 @@
-export const assetLimit = 10 * 1024 * 1024
-
 export type Asset = {
   id: string
   name: string

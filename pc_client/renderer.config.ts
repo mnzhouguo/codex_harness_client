@@ -30,6 +30,7 @@ function pdfAssets() {
 }
 
 export const renderer = {
+  worker: { format: 'es' as const },
   resolve: {
     alias: {
       '@': resolve('src/renderer/src'),

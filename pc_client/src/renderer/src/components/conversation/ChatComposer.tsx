@@ -2,9 +2,10 @@ import { Paperclip, Folder, Bot, Hammer, Link2, X, ShieldCheck, ChevronDown } fr
 import { useEffect, useMemo, useState } from 'react'
 import { activeConversation, blankDraft, useAppStore } from '../../stores/app_store'
 import { cn } from '../../lib/utils'
+import { QuotedMessage } from './ReaderLink'
 import { TurnPromptPanel } from './TurnPromptPanel'
 import { ModelPicker } from './ModelPicker'
-import { Mascot } from './Mascot'
+import { FileTypeIcon } from '../preview/FileTypeIcon'
 import { WorkspaceIcon } from '../ui/WorkspaceIcon'
 import { MaterialIcon } from '../ui/MaterialIcon'
 import { GroupPicker } from './GroupPicker'
@@ -21,18 +22,18 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
   const { turnRunning: running, pendingPrompt: prompt, runTarget, composerDraft, editDraft } = state
   const conv = activeConversation(state)
   const id = conv?.id ?? ''
-  const status = state.runStates?.[id]
   const project = conv?.environment.project
-  const { text, files, error } = state.drafts[id] ?? blankDraft
+  const { text, files, error, quotes = [] } = state.drafts[id] ?? blankDraft
+  const message = [...quotes, text].filter(Boolean).join('\n\n')
   const [menu, setMenu] = useState(false)
   const [expertMenu, setExpertMenu] = useState(false)
-  const tokens = useMemo(() => contextTokens(conv?.messages ?? [], text), [conv?.messages, text])
+  const tokens = useMemo(() => contextTokens(conv?.messages ?? [], message), [conv?.messages, message])
 
   useEffect(() => {
-    if (!id || !composerDraft) return
+    if (!id || !composerDraft || running) return
     editDraft(id, { text: [composerDraft, text].filter(Boolean).join('\n') })
     void window.api.saveSettings({ conversationId: id, consumeComposerDraft: true })
-  }, [id, composerDraft, editDraft])
+  }, [id, composerDraft, running, editDraft])
 
   useEffect(() => {
     if (!menu && !expertMenu) return
@@ -90,7 +91,8 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
   const permissions = (
     <button
       type="button"
-      className="permission" aria-label="运行环境"
+      className="permission"
+      aria-label="运行环境"
       title="运行环境"
       onClick={() => {
         state.setDeliveryTab('运行环境')
@@ -106,7 +108,7 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
 
   const submit = async () => {
     if (!id) return
-    if (!conv?.environment.cwd) {
+    if (!project && !conv?.environment.cwd) {
       editDraft(id, { error: '请先选择工作目录' })
       return
     }
@@ -121,13 +123,14 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
     }
     editDraft(id, blankDraft)
     try {
-      if (runTarget) await window.api.steer(runTarget, text)
-      else await window.api.send(id, text, files)
+      if (runTarget) await window.api.steer(runTarget, message)
+      else await window.api.send(id, message, files)
     } catch (e) {
       const draft = useAppStore.getState().drafts[id] ?? blankDraft
       editDraft(id, {
         text: [text, draft.text].filter(Boolean).join('\n'),
         files: [...files, ...draft.files],
+        quotes: [...quotes, ...(draft.quotes ?? [])],
         error: e instanceof Error ? e.message : String(e),
       })
     }
@@ -138,21 +141,20 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
   const attach = (kind: 'file' | 'folder') => {
     setMenu(false)
     const pick = kind === 'file' ? window.api.pickFile() : window.api.openDirectory()
-    void pick.then((picked) => {
-      if (typeof picked === 'string') editDraft(id, { files: [...new Set([...files, picked])] })
-    })
+    void pick
+      .then((picked) => {
+        if (typeof picked !== 'string' || !picked) return
+        const current = useAppStore.getState().drafts[id] ?? blankDraft
+        if (kind === 'folder') editDraft(id, { text: current.text + ' @文件夹「' + picked + '」 ' })
+        else editDraft(id, { files: [...new Set([...current.files, picked])] })
+      })
+      .catch((e) => editDraft(id, { error: String(e) }))
   }
 
   return (
     <div className={cn('composer-wrap', expanded && 'expanded')}>
-      {expanded && <Mascot size={80} />}
       <div className={expanded ? 'composer-shell' : undefined}>
         <div className={cn('composer', expanded && 'expanded')}>
-          {status && (
-            <div className="composer-context" role="status">
-              {status}
-            </div>
-          )}
           {query && dismissed !== text && !items.length && (
             <small className="suggest-empty" role="status">
               {query[1] === '/'
@@ -180,6 +182,18 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
           {error && (
             <div role="alert" className="asr-error">
               {error}
+              <button type="button" aria-label="关闭错误提示" onClick={() => editDraft(id, { error: '' })}>
+                <X size={14} />
+              </button>
+            </div>
+          )}
+          {quotes.length > 0 && (
+            <div className="draft-quotes">
+              {quotes.map((quote, i) => (
+                <QuotedMessage key={i} text={quote} remove={() => editDraft(id, {
+                  quotes: quotes.filter((_, index) => index !== i),
+                })} />
+              ))}
             </div>
           )}
           {files.length > 0 && (
@@ -189,9 +203,12 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
                   key={path}
                   type="button"
                   className="attach-chip"
+                  title={'移除附件 ' + path}
                   onClick={() => editDraft(id, { files: files.filter((p) => p !== path) })}
                 >
-                  {path.split(/[\\/]/).pop()}
+                  <FileTypeIcon path={path} />
+                  <span>{path.split(/[\\/]/).pop()}</span>
+                  <X size={13} />
                 </button>
               ))}
             </div>
@@ -200,7 +217,14 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
             aria-label="对话消息"
             value={text}
             autoFocus
-            placeholder="今天帮你做些什么？ @ 添加上下文，/调用技能与指令"
+            placeholder={
+              running
+                ? '补充要求，按 Enter 插话'
+                : expanded
+                  ? '描述你的任务，@ 引用资料，/ 调用技能'
+                  : '继续提问，@ 引用资料，/ 调用技能'
+            }
+            rows={1}
             onChange={(e) => {
               setIndex(0)
               setDismissed('')
@@ -248,7 +272,7 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
                     </button>
                     <button type="button" onClick={() => attach('folder')}>
                       <Folder size={16} />
-                      文件夹
+                      引用文件夹
                     </button>
                     <hr />
                     <button
@@ -346,7 +370,10 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
                 <button
                   className="ghost"
                   type="button"
-                  onClick={() => runTarget && void window.api.stop(runTarget)}
+                  onClick={() =>
+                    runTarget &&
+                    void window.api.stop(runTarget).catch((e) => editDraft(id, { error: String(e) }))
+                  }
                 >
                   停止
                 </button>

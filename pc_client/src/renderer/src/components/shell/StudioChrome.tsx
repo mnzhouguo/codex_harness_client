@@ -39,7 +39,6 @@ export function StudioChrome({
     const snapshot = await window.api.createConversation()
     useAppStore.getState().hydrate(snapshot)
 
-    useAppStore.getState().setLibraryMode(false)
     navigate('/')
     requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus())
   }, [navigate])

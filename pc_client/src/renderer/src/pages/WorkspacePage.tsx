@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Panel, PanelGroup, PanelResizeHandle, type ImperativePanelHandle } from 'react-resizable-panels'
-import { isWordFile } from '../components/delivery/MarkdownFileIcon'
+import { isWordFile } from '@shared/filePreviewKind'
+import { preloadWordPreview } from '../components/preview/DocumentPreview'
 import { ChatSidePane } from '../components/conversation/ChatSidePane'
 import { useAppStore } from '../stores/app_store'
 
@@ -16,7 +17,7 @@ function FileDeliveryPane() {
   )
 }
 
-export function WorkspacePage() {
+export function WorkspacePage({ openDelivery = false }: { openDelivery?: boolean }) {
   const deliveryVisible = useAppStore((s) => s.deliveryVisible)
   const setDeliveryVisible = useAppStore((s) => s.setDeliveryVisible)
   const documentWidth = useAppStore((s) => s.documentWidth)
@@ -26,7 +27,8 @@ export function WorkspacePage() {
     if (!hasWord || !window.requestIdleCallback) return
     const handle = requestIdleCallback(() => {
       // 只预热组件。工作区文档始终在用户点击后按权限读取。
-      void Promise.all([loadDelivery(), import('../components/delivery/DocxPreview')]).catch(() => {})
+      void loadDelivery().catch(() => {})
+      preloadWordPreview()
     })
     return () => cancelIdleCallback(handle)
   }, [hasWord])
@@ -41,8 +43,8 @@ export function WorkspacePage() {
   const docPct = split ? (100 * docWidth) / available : 50
 
   useEffect(() => {
-    if (!useAppStore.getState().libraryMode) setDeliveryVisible(false)
-  }, [activeId])
+    setDeliveryVisible(openDelivery)
+  }, [activeId, openDelivery, setDeliveryVisible])
 
   useLayoutEffect(() => {
     const el = host.current!

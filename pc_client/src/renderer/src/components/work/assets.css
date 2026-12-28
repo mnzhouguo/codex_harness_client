@@ -311,15 +311,6 @@
   text-align: left;
   padding: 8px 12px;
 }
-.asset-canvas .pptx-preview .rpv-workspace {
-  flex: 1;
-  min-height: 0;
-}
-.asset-canvas .pptx-preview .rpv-root {
-  display: flex;
-  flex-direction: column;
-  border: 0;
-}
 .asset-dialog li {
   padding-right: 10px;
 }

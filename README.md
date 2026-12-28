@@ -7,6 +7,7 @@ Windows 桌面工作台，支持项目协作、AI 对话、会议纪要和文件
 ## 工程结构
 
 ```text
+mvp_chat/            Flutter 版 Windows 客户端
 pc_client/src/       源码与内置资源
 pc_client/tests/     自动化测试
 pc_client/scripts/   测试与打包脚本
@@ -17,7 +18,9 @@ docs/                设计文档
 
 ## 运行
 
-推荐 Node.js 24。从仓库根目录进入 `pc_client/`，后续客户端命令都在此执行。
+Flutter 版在 `mvp_chat/` 执行 `flutter pub get` 和 `flutter run -d windows`，测试用 `flutter test`，构建用 `flutter build windows`。
+
+以下命令用于 Electron 版。推荐 Node.js 24，从仓库根目录进入 `pc_client/` 执行。
 
 ```powershell
 cd pc_client

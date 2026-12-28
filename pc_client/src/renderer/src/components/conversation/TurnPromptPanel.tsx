@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { MessageCircleQuestion, ShieldCheck } from 'lucide-react'
 import { useAppStore } from '../../stores/app_store'
 
 export function TurnPromptPanel() {
@@ -33,7 +34,10 @@ export function TurnPromptPanel() {
         void answer(questions ? { answers } : { decision: 'accept' })
       }}
     >
-      <strong>{prompt.title}</strong>
+      <strong className="prompt-title">
+        {questions ? <MessageCircleQuestion size={18} /> : <ShieldCheck size={18} />}
+        {prompt.title}
+      </strong>
       {!questions && <pre>{prompt.detail}</pre>}
       {prompt.kind === 'permissions' && <pre>{JSON.stringify(prompt.permissions, null, 2)}</pre>}
       {prompt.questions.map((q) => {
@@ -46,6 +50,7 @@ export function TurnPromptPanel() {
             {q.options.map((option) => (
               <button
                 type="button"
+                disabled={busy}
                 aria-pressed={option === value}
                 key={option}
                 onClick={() => choose(option)}
@@ -54,6 +59,7 @@ export function TurnPromptPanel() {
               </button>
             ))}
             <input
+              disabled={busy}
               required
               aria-label={q.question}
               placeholder="输入你的回答"
@@ -72,13 +78,19 @@ export function TurnPromptPanel() {
           {questions ? '提交回答' : '允许'}
         </button>
         {!questions && (
-          <button type="button" disabled={busy} onClick={() => answer({ decision: 'decline' })}>
+          <button
+            className="outline-btn"
+            type="button"
+            disabled={busy}
+            onClick={() => answer({ decision: 'decline' })}
+          >
             拒绝
           </button>
         )}
         <button
           type="button"
           className="ghost"
+          disabled={busy}
           onClick={() => void window.api.stop(target).catch((e) => setError(String(e)))}
         >
           停止

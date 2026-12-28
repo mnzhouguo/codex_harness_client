@@ -1,0 +1,59 @@
+.ontology-preview {
+  padding: 18px 20px;
+  border: 1px solid #d7e1e7;
+  border-radius: 12px;
+  background: #fafcfd;
+  color: #233947;
+  font-size: 14px;
+  line-height: 1.7;
+  margin: 14px 0;
+}
+.ontology-preview header,
+.ontology-preview footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+}
+.ontology-preview header span {
+  color: #176457;
+}
+.ontology-preview details {
+  border-top: 1px solid #e2e8eb;
+  padding: 9px 0;
+}
+.ontology-preview details:first-of-type {
+  margin-top: 12px;
+}
+.ontology-preview summary {
+  cursor: pointer;
+}
+.ontology-preview pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  max-height: 230px;
+  overflow: auto;
+}
+.ontology-preview small {
+  color: #586871;
+}
+.ontology-preview footer {
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+.ontology-preview button {
+  border: 1px solid #c9d4da;
+  border-radius: 7px;
+  background: white;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+.ontology-preview .commit {
+  background: #136553;
+  color: white;
+}
+.ontology-preview button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}

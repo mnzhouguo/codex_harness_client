@@ -1,12 +1,13 @@
+import type { LibraryMarks } from '../../shared/models/library'
 import { createHash, randomUUID } from 'node:crypto'
 import { copyFile, mkdir, mkdtemp, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { assetLimit, validDestination, type Asset } from '../../shared/models/project_asset'
+import { validDestination, type Asset } from '../../shared/models/project_asset'
 import type { WorkData } from './team_client'
 
 type Entry = Asset & { blob?: string; incoming?: Asset }
 type Change = { mutation: string; body: WorkData; blob?: string; name?: string }
-type Manifest = { device: string; seq: number; items: Entry[]; queue: Change[] }
+type Manifest = LibraryMarks & { device: string; seq: number; items: Entry[]; queue: Change[] }
 type Request = (body: WorkData, file?: string) => Promise<WorkData>
 const markdown = /\.(md|markdown)$/i
 const hash = (s: string) => createHash('sha256').update(s).digest('hex')
@@ -30,11 +31,13 @@ export class ProjectAssetsStore {
   constructor(
     root: string,
     scope: string,
-    private project: string,
-    private request: Request,
+    private project: string | null,
+    private request: Request | null,
     private changed: () => void,
   ) {
-    this.dir = join(root, 'project-assets', hash(scope), hash(project))
+    this.dir = project === null
+      ? join(root, 'personal-assets', hash(scope))
+      : join(root, 'project-assets', hash(scope), hash(project))
     this.ready = this.load().catch((e) => {
       this.localError = '无法打开本机资产目录：' + String(e)
     })
@@ -90,6 +93,17 @@ export class ProjectAssetsStore {
     this.changed()
   }
 
+  marks(): LibraryMarks {
+    return { visits: this.state.visits, favorites: this.state.favorites }
+  }
+
+  visit(key: string) {
+    return this.local(async () => {
+      const visits = { ...this.state.visits, [key]: Date.now() }
+      await this.commit({ ...this.state, visits })
+    })
+  }
+
   snapshot() {
     if (this.localError) return { assets: [], assetStatus: this.localError }
     const assets = this.state.items.map(({ blob, incoming, ...item }) => ({
@@ -121,6 +135,7 @@ export class ProjectAssetsStore {
   }
 
   async update(writable: boolean, remote?: Asset[], generation = 0) {
+    if (this.project === null && remote) throw Error('个人资料不支持同步')
     this.writable = writable
     this.online = !!remote
     await this.ready
@@ -198,6 +213,15 @@ export class ProjectAssetsStore {
       }
       if (!this.writable) throw Error('项目只读，无法修改资产')
       if (input.op === 'asset_resolve') return this.resolveConflict(input)
+      if (this.project === null && input.op === 'asset_favorite') {
+        const { keys, favorite } = input
+        if (!Array.isArray(keys) || keys.some((k) => typeof k !== 'string') || typeof favorite !== 'boolean')
+          throw Error('无效的收藏参数')
+        const favorites = new Set(this.state.favorites)
+        for (const key of keys) favorite ? favorites.add(key) : favorites.delete(key)
+        await this.commit({ ...this.state, favorites: [...favorites] })
+        return { ok: true }
+      }
       const now = Date.now()
       let next = items
       let body: WorkData
@@ -218,8 +242,7 @@ export class ProjectAssetsStore {
             throw Error('请确认共享文件')
           const encoded = String(input.data ?? '')
           const bytes = Buffer.from(encoded, 'base64')
-          if (bytes.length > assetLimit || bytes.toString('base64') !== encoded)
-            throw Error('文件过大或内容无效')
+          if (bytes.toString('base64') !== encoded) throw Error('文件内容无效')
           if (markdown.test(name)) new TextDecoder('utf-8', { fatal: true }).decode(bytes)
           else if (!bytes.length) throw Error('不能上传空文档')
           data = { blob: randomUUID(), bytes }
@@ -250,7 +273,6 @@ export class ProjectAssetsStore {
           throw Error('只允许编辑本机 Markdown')
         if (!item.version || input.version !== item.version) throw Error('文件已更新，请先保留草稿并重新加载')
         const bytes = Buffer.from(input.text)
-        if (bytes.length > assetLimit) throw Error('Markdown 不能超过 10 MB')
         data = { blob: randomUUID(), bytes }
         const saved = {
           ...item,
@@ -304,7 +326,7 @@ export class ProjectAssetsStore {
         blob: data?.blob,
         name: item?.name ?? String(body.name ?? ''),
       }
-      await this.commit({ ...this.state, items: next, queue: [...queue, change] }, data)
+      await this.commit({ ...this.state, items: next, queue: this.project === null ? [] : [...queue, change] }, data)
       this.revision++
       this.schedule()
       return { ok: true, id: body.id, version: next.find((a) => a.id === body.id)?.version }
@@ -323,6 +345,7 @@ export class ProjectAssetsStore {
   private async upload(change: Change) {
     const { device, seq } = this.state
     const { mutation, body, blob } = change
+    if (!this.request) throw Error('个人资料不支持同步')
     const response = await this.request(
       {
         op: 'asset_sync',
@@ -347,11 +370,12 @@ export class ProjectAssetsStore {
 
   private async download(item: Entry) {
     const remote = item.incoming ?? item
+    if (!this.request) throw Error('个人资料不支持同步')
     const result = await this.request({ op: 'asset_read', project: this.project, id: item.id })
     if (result.version !== remote.version || !(result.bytes instanceof Uint8Array))
       throw Error('云端文件版本已变化')
     const bytes = Buffer.from(result.bytes.buffer, result.bytes.byteOffset, result.bytes.byteLength)
-    if (bytes.length !== Number(remote.size) || bytes.length > assetLimit) throw Error('云端文件大小异常')
+    if (bytes.length !== Number(remote.size)) throw Error('云端文件大小异常')
     await this.local(async () => {
       if (!this.state.items.includes(item)) return
       const blob = randomUUID()

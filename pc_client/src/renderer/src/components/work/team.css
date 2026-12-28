@@ -468,12 +468,6 @@ button:disabled {
 .composer textarea:focus-visible {
   outline: none;
 }
-.composer .send.ready {
-  background: var(--accent);
-}
-.composer .send {
-  flex: none;
-}
 .composer .expert-chip,
 .composer .model-btn {
   padding: 6px 4px;
@@ -505,10 +499,7 @@ button:disabled {
   padding: 8px;
   color: var(--ink-faint);
 }
-.composer-context[role='status'] {
-  color: var(--accent);
-  font-weight: 550;
-}
+
 .runtime-info h3 {
   font-size: 17px;
   font-weight: 650;
@@ -527,69 +518,6 @@ button:disabled {
   font-size: 14px;
   font-weight: 500;
 }
-@container (max-width:570px) {
-  .turn-list {
-    padding-bottom: 12px;
-  }
-  .user-bubble {
-    margin-bottom: 14px;
-  }
-  .answer {
-    gap: 11px;
-  }
-  .chat-head-actions .ghost {
-    padding: 7px;
-  }
-
-  .composer .context-ring {
-    display: none;
-  }
-  .composer-bar {
-    gap: 4px;
-  }
-  .composer-left,
-  .composer-right {
-    gap: 4px;
-  }
-  .composer-bar .model-picker {
-    max-width: 120px;
-  }
-  .composer-right .ghost {
-    white-space: nowrap;
-  }
-  .landing h1 {
-    font-size: 22px;
-  }
-  .chat-title strong {
-    font-size: 16px;
-  }
-}
-@container (max-width:420px) {
-  .composer-bar {
-    flex-wrap: wrap;
-  }
-  .composer-right {
-    min-width: 140px;
-  }
-  .composer.expanded .expert-label,
-  .composer .expert-label {
-    max-width: 58px;
-  }
-  .composer .model-menu {
-    max-width: 200px;
-  }
-  .composer.expanded {
-    padding: 10px;
-  }
-  .chat-head-actions .ghost {
-    gap: 3px;
-    font-size: 12px;
-  }
-  .landing {
-    padding-inline: 12px;
-  }
-}
-
 .composer .asr-error {
   color: #9b3023;
   border-radius: 7px;

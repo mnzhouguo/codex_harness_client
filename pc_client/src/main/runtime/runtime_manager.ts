@@ -277,6 +277,7 @@ class ConversationRuntime {
     files: string[],
     projectContext: () => Promise<string | undefined>,
     restoreDraft: (text: string) => void,
+    ontology?: (args:unknown)=>Promise<unknown>,
   ) {
     if (this.current || this.closing) throw new Error('其他回合正在执行，请等待结束')
     const env = chat.environment
@@ -294,15 +295,19 @@ class ConversationRuntime {
         if (run.stopping) break
         const session = await this.prepare(chat, settings)
         if (run.stopping) break
+        if(Boolean(chat.ontologyThread)!==Boolean(ontology))chat.threadId=null
+        chat.ontologyThread=Boolean(ontology)
+        session.ontology=ontology
         chat.threadId = await session.bindThread(env, chat.threadId)
         if (run.stopping) break
         const archived = files.length ? archiveChatFiles(env.cwd, chat.id, files) : []
         const additionalContext = buildAdditionalContext({
+          interactiveReply: !settings.meeting && !ontology,
           knowledgeBaseLabel: env.knowledgeBaseLabel,
           chatAttachments: archived.join('\n'),
           untrustedSnippets: project ? [{ key: settings.meeting ? 'meeting_transcript' : 'project_context', value: project }] : [],
         })
-        chat.messages.push(createTimelineItem({ id: randomUUID(), kind: 'userText', text: input }))
+        chat.messages.push(createTimelineItem({ id: randomUUID(), kind: 'userText', text: input, paths: archived }))
         if (chat.title === '新对话') chat.title = input.slice(0, 18) + (input.length > 18 ? '…' : '')
         this.changed()
         const response = session.runTurn({

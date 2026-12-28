@@ -1,6 +1,6 @@
 import { validDestination, type Asset } from '@shared/models/project_asset'
-import { AppDialog, ask, notify } from '../AppDialog'
-import { useLayoutEffect, useRef, useState, type DragEvent, type FormEvent, type MouseEvent } from 'react'
+import { ask, notify } from '../AppDialog'
+import { useLayoutEffect, useRef, useState, type DragEvent, type MouseEvent } from 'react'
 import {
   ChevronDown,
   ChevronRight,
@@ -16,17 +16,14 @@ import {
   X,
 } from 'lucide-react'
 import { useAppStore } from '../../stores/app_store'
-import { FileTypeIcon } from '../delivery/MarkdownFileIcon'
+import { FileTypeIcon } from '../preview/FileTypeIcon'
 import { AssetDocument, assetName, assetSize, discardAssetDrafts, hasAssetDraft } from './AssetDocument'
 import type { Project } from '@shared/models/project'
 import { projectDate } from './ProjectDetails'
-import { assetLimit, readDataUrl } from './assetFiles'
+import { accept, CreateAssetDialog, type AssetCreation } from './CreateAssetDialog'
 import './assets.css'
 
-const accept = '.md,.markdown,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.pdf'
-
 type Menu = { item?: Asset; x: number; y: number }
-type Action = 'folder' | 'file' | 'upload'
 type Props = {
   assets: Asset[]
   project: string
@@ -43,13 +40,9 @@ export function ProjectAssets({ assets, project, title, owner, status, conflict 
     () => new Set(assets.filter((a) => a.kind === 'folder').map((a) => a.id)),
   )
   const [query, search] = useState('')
-  const [dialog, setDialog] = useState<{ action: Action; parent: string }>()
-  const action = dialog?.action
-  const [uploads, setUploads] = useState<File[]>([])
-  const [issue, fail] = useState('')
+  const [dialog, setDialog] = useState<AssetCreation>()
   const [busy, setBusy] = useState(false)
   const picker = useRef<HTMLInputElement>(null)
-  const field = useRef<HTMLInputElement>(null)
   const current = assets.find((a) => a.id === selected)
   const parent = current?.kind === 'folder' ? current.id : (current?.parent ?? '')
   const folder = assets.find((a) => a.id === parent)
@@ -230,58 +223,8 @@ export function ProjectAssets({ assets, project, title, owner, status, conflict 
       },
     }
   }
-  function open(action: Action, list: File[] = [], destination = parent) {
-    fail('')
-    setDialog({ action, parent: destination })
-    setUploads(list)
-  }
-  function close() {
-    setDialog(undefined)
-    setUploads([])
-  }
-  async function submit(e: FormEvent) {
-    e.preventDefault()
-    if (busy || !owner || !dialog) return
-    const { parent, action } = dialog
-    if (parent && !assets.some((a) => a.id === parent)) return fail('文件夹已移除，请重新选择')
-    fail('')
-    setBusy(true)
-    try {
-      const create = (fields: Record<string, unknown>) =>
-        window.api.workRequest({ op: 'asset_create', project, parent, ...fields }) as Promise<{ id: string }>
-      let id = ''
-      if (action === 'upload') {
-        for (const file of uploads) {
-          if (!accept.split(',').some((ext) => file.name.toLowerCase().endsWith(ext)))
-            throw Error('不支持的文件格式：' + file.name)
-          if (file.size > assetLimit) throw Error(file.name + ' 超过 10 MB')
-        }
-        for (const file of uploads) {
-          const result = await create({
-            kind: 'file',
-            name: file.name,
-            data: (await readDataUrl(file)).split(',')[1],
-            confirm: true,
-          })
-          if (!id) id = result.id
-          setUploads((rest) => rest.slice(1))
-        }
-      } else {
-        let name = field.current!.value.trim()
-        if (!name) throw Error('请输入名称')
-        if (action === 'file' && !/\.(md|markdown)$/i.test(name)) name += '.md'
-        id = (await create({ kind: action, name })).id
-      }
-      expand(new Set([...opened, parent, id]))
-      search('')
-      select(id)
-      setEditing(action === 'file')
-      close()
-    } catch (error) {
-      fail(String(error))
-    } finally {
-      setBusy(false)
-    }
+  function open(action: AssetCreation['action'], files: File[] = [], destination = parent) {
+    setDialog({ action, parent: destination, files })
   }
   function row(a: Asset, depth: number) {
     const dir = a.kind === 'folder'
@@ -339,7 +282,6 @@ export function ProjectAssets({ assets, project, title, owner, status, conflict 
     const items = children.get(id) ?? []
     return items.length ? <ul>{items.map((a) => row(a, depth))}</ul> : null
   }
-  const heading = action === 'folder' ? '新建文件夹' : action === 'file' ? '新建 Markdown 文档' : '上传到项目'
   return (
     <div className="asset-space">
       <aside className="asset-nav" aria-label="项目文件">
@@ -503,60 +445,18 @@ export function ProjectAssets({ assets, project, title, owner, status, conflict 
           )}
         </div>
       )}
-      {dialog && (
-        <AppDialog title={heading} className="asset-dialog" busy={busy} onClose={close}>
-          <form className="ui-form" onSubmit={submit}>
-            <small>
-              保存到　{title} /{' '}
-              {dialog.parent
-                ? (assets.find((a) => a.id === dialog.parent)?.name ?? '文件夹已移除')
-                : '全部文件'}
-            </small>
-            {action === 'upload' ? (
-              <>
-                <ul>
-                  {uploads.map((f, i) => (
-                    <li key={i}>
-                      <FileTypeIcon path={f.name} size={19} />
-                      <span>{f.name}</span>
-                      <small>{assetSize(f.size)}</small>
-                    </li>
-                  ))}
-                </ul>
-                <p>
-                  确认后先保存到本机，再后台同步给项目成员。支持
-                  Markdown、PDF、Word、Excel、PPT，单个文件不超过 10 MB。
-                </p>
-              </>
-            ) : (
-              <label>
-                {action === 'file' ? '文档名称' : '文件夹名称'}
-                <input
-                  required
-                  disabled={busy}
-                  ref={field}
-                  maxLength={action === 'file' ? 117 : 120}
-                  placeholder={action === 'file' ? '输入名称，自动添加 .md' : '输入文件夹名称'}
-                />
-              </label>
-            )}
-            {issue && <p role="alert">{issue}</p>}
-            <footer>
-              <button type="button" disabled={busy} onClick={() => close()}>
-                取消
-              </button>
-              <button className="ink-btn" disabled={busy}>
-                {busy
-                  ? action === 'upload'
-                    ? '保存中 · 剩余 ' + uploads.length + ' 份'
-                    : '正在保存…'
-                  : action === 'upload'
-                    ? '确认上传'
-                    : '创建'}
-              </button>
-            </footer>
-          </form>
-        </AppDialog>
+      {owner && dialog && (
+        <CreateAssetDialog
+          dialog={dialog} title={title} project={project} assets={assets}
+          close={() => setDialog(undefined)}
+          created={(id) => {
+            expand(new Set([...opened, dialog.parent, id]))
+            search('')
+            select(id)
+            setEditing(dialog.action === 'file')
+            setDialog(undefined)
+          }}
+        />
       )}
     </div>
   )

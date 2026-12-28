@@ -1,3 +1,4 @@
+import { assetKey } from '../../shared/models/library'
 import type { Project, WorkSnapshot } from '../../shared/models/project'
 import type { SessionService } from '../account/session_service'
 import type { SettingsService } from '../settings/settings_service'
@@ -9,6 +10,7 @@ export class ProjectService {
   private team?: TeamClient
   private workRevision = 0
   private assets = new Map<string, ProjectAssetsStore>()
+  private personal?: ProjectAssetsStore
   private assetPoll?: NodeJS.Timeout
   private refreshing = false
 
@@ -25,7 +27,15 @@ export class ProjectService {
     return JSON.stringify([this.settings.cloudBaseUrl, this.settings.cloudWorkspaceId, this.work.me])
   }
 
-  async attach(client: TeamClient, work: WorkSnapshot, offline = false) {
+  get personalAssets() {
+    if (this.personal) return { ...this.personal.snapshot(), ...this.personal.marks() }
+  }
+
+  visit(key: string) {
+    void this.personal?.visit(key).catch((e) => console.warn('记录访问时间失败', e))
+  }
+
+  async attach(client: TeamClient, work: WorkSnapshot, offline = false, syncAssets = true) {
     if (this.team) this.close()
     this.work = work
     this.team = client
@@ -36,6 +46,7 @@ export class ProjectService {
       this.work.error = '登录已失效，请重新登录'
       this.expired()
     }
+    if(!syncAssets)return
     this.assetPoll = setInterval(async () => {
       if (this.refreshing) return
       this.refreshing = true
@@ -46,7 +57,11 @@ export class ProjectService {
       }
     }, 15000)
     this.assetPoll.unref()
-    await this.bindAssets(client, work.projects ?? [], offline ? undefined : new Map())
+    this.personal = new ProjectAssetsStore(this.assetRoot, this.scope, null, null, this.changed)
+    await Promise.all([
+      this.personal.update(true),
+      this.bindAssets(client, work.projects ?? [], offline ? undefined : new Map()),
+    ])
     if (this.team !== client) return
     if (!offline) this.rememberProjects()
   }
@@ -101,6 +116,14 @@ export class ProjectService {
     )
   }
 
+  async ontologyTicket(project:string,thread:string,tool:string,previewId?:string){
+    const team=this.team
+    if(!team||this.settings.cloudBaseUrl.replace(/\/$/,'')!=='http://127.0.0.1:3780'||this.settings.cloudWorkspaceId!==1)throw Error('需要本机登录会话')
+    const response=await team.request({op:'ontology_ticket',project,thread,tool,previewId})
+    if(team!==this.team||!response.ticket)throw Error('会话已失效')
+    return response.ticket
+  }
+
   async currentWork() {
     const client = this.team
     if (!client) throw Error('请登录后再访问项目')
@@ -141,16 +164,20 @@ export class ProjectService {
     }
     if (typeof body.op !== 'string' || !body.op.startsWith('asset_')) throw Error('不支持的项目操作')
     const project = this.work.projects?.find((p) => p.id === body.project)
-    if (!project) throw Error('项目不存在或你已不在项目中')
-    const store = this.assets.get(project.id)
+    if (body.project !== null && !project) throw Error('项目不存在或你已不在项目中')
+    const store = project ? this.assets.get(project.id) : this.personal
+    const personal = this.personal
     if (!store) throw Error('项目资产不可用')
-    if (body.op === 'asset_refresh') {
+    if (project && body.op === 'asset_refresh') {
       Object.assign(project, store.snapshot())
       this.changed()
       void this.refresh()
       return { ok: true }
     }
-    return store.run(body)
+    const result = await store.run(body)
+    if (body.op === 'asset_read' && personal === this.personal)
+      this.visit(assetKey(project?.id ?? null, String(body.id)))
+    return result
   }
 
   logout() {
@@ -163,6 +190,8 @@ export class ProjectService {
     clearInterval(this.assetPoll)
     for (const store of this.assets.values()) store.close()
     this.assets.clear()
+    this.personal?.close()
+    this.personal = undefined
     this.workRevision++
     this.team = undefined
     this.work = { projects: [] }

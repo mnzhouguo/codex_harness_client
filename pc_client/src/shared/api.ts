@@ -1,3 +1,4 @@
+import type { TaskOutput } from './models/library'
 import type { AppSnapshot } from './app_snapshot'
 import type { WorkSnapshot } from './models/project'
 import type { RunTarget } from './models/conversation'
@@ -9,6 +10,7 @@ type Subscribe = (cb: (state: AppSnapshot) => void) => () => void
 
 export function createApi(invoke: Invoke, onState: Subscribe) {
   return {
+    approveOntology:(id:string,confirmed:boolean)=>invoke<void>(IpcChannels.ontologyApprove,id,confirmed),
     getState: () => invoke<AppSnapshot>(IpcChannels.stateGet),
     onState,
     createConversation: (projectId?: string, taskId?: string) => invoke<AppSnapshot>(IpcChannels.conversationCreate, projectId, taskId),
@@ -19,6 +21,7 @@ export function createApi(invoke: Invoke, onState: Subscribe) {
     stop: (target: RunTarget) => invoke<void>(IpcChannels.conversationStop, target),
     answerPrompt: (target: RunTarget, requestId: string, result: unknown) =>
       invoke<void>(IpcChannels.promptAnswer, target, requestId, result),
+    libraryOutputs: () => invoke<TaskOutput[]>(IpcChannels.libraryOutputs),
     listFiles: (id:string,path:string) => invoke<{name:string;directory:boolean}[]>(IpcChannels.fileList,id,path),
     openFile: (id: string | null, path: string, line?: number) => invoke<AppSnapshot>(IpcChannels.fileOpen, id, path, line),
     readFile: (id: string | null, path: string, encoding?: 'utf8' | 'base64') => invoke<string>(IpcChannels.fileRead, id, path, encoding),

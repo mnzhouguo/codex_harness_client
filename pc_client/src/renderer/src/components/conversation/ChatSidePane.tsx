@@ -1,7 +1,16 @@
 import { notify } from '../AppDialog'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Ellipsis, SlidersHorizontal, PanelRight, Search } from 'lucide-react'
+import {
+  Ellipsis,
+  SlidersHorizontal,
+  PanelRight,
+  Search,
+  List,
+  ChevronUp,
+  ChevronDown,
+  X,
+} from 'lucide-react'
 import { activeConversation, useAppStore } from '../../stores/app_store'
 import { ConversationTurnList } from './ConversationTurnList'
 import { ChatComposer } from './ChatComposer'
@@ -21,7 +30,7 @@ export function ChatSidePane() {
   useEffect(() => {
     if (!panel) return
     const close = (event: MouseEvent) => {
-      if (!(event.target as Element).closest('.chat-pop,[aria-label="管理对话"],[title="搜索对话内容"]')) show('')
+      if (!(event.target as Element).closest('.chat-pop,.chat-head-actions')) show('')
     }
     const key = (event: KeyboardEvent) => {
       if (event.key === 'Escape') show('')
@@ -33,12 +42,43 @@ export function ChatSidePane() {
       window.removeEventListener('keydown', key)
     }
   }, [panel])
-  const empty = !conv || conv.messages.length === 0
-  const [outlineHover, setOutlineHover] = useState(false)
+  const empty = !conv?.messages.length
+  const [query, setQuery] = useState('')
+  const [match, setMatch] = useState(0)
+  const [count, setCount] = useState(0)
   const paneRef = useRef<HTMLElement>(null)
   const deliveryVisible = useAppStore((s) => s.deliveryVisible)
   const setDeliveryVisible = useAppStore((s) => s.setDeliveryVisible)
   const prompts = conv?.messages.filter((m) => m.kind === 'userText') ?? []
+
+  useEffect(() => {
+    if (empty) return
+    const find = (event: KeyboardEvent) => {
+      if (event.ctrlKey && event.key.toLowerCase() === 'f' && !document.querySelector('.dialog-mask')) {
+        event.preventDefault()
+        show('find')
+        paneRef.current?.querySelector<HTMLInputElement>('[aria-label="查找消息"]')?.select()
+      }
+    }
+    window.addEventListener('keydown', find)
+    return () => window.removeEventListener('keydown', find)
+  }, [empty])
+
+  useEffect(() => {
+    const key = query.trim().toLowerCase()
+    if (!key || panel !== 'find') {
+      if (count) setCount(0)
+      return
+    }
+    const rows = paneRef.current?.querySelectorAll('.user-bubble,.answer > .md-body,.commentary,.turn-status')
+    const matches = Array.from(rows ?? []).filter((el) => el.textContent?.toLowerCase().includes(key))
+    setCount(matches.length)
+    const current = matches[match] ?? matches[0]
+    current?.classList.add('found-message')
+    current?.scrollIntoView({ block: 'center' })
+    return () => current?.classList.remove('found-message')
+  }, [query, match, panel, conv?.messages])
+  const step = (direction: number) => count && setMatch((match + direction + count) % count)
 
   return (
     <section className="chat-pane" ref={paneRef}>
@@ -58,6 +98,16 @@ export function ChatSidePane() {
           {(!empty || ctx) && <strong title={conv?.title}>{conv?.title || '新建对话'}</strong>}
         </div>
         <div className="chat-head-actions">
+          {prompts.length > 1 && (
+            <button
+              className="ghost"
+              title="对话目录"
+              aria-expanded={panel === 'outline'}
+              onClick={() => show(panel === 'outline' ? '' : 'outline')}
+            >
+              <List size={17} />
+            </button>
+          )}
           {!empty && (
             <button
               className="ghost"
@@ -73,6 +123,7 @@ export function ChatSidePane() {
             aria-label="查看运行环境"
             title="运行环境"
             onClick={() => {
+              show('')
               state.setDeliveryTab('运行环境')
               setDeliveryVisible(true)
             }}
@@ -93,29 +144,61 @@ export function ChatSidePane() {
               className="ghost deliver-btn"
               title="交付成果"
               onClick={() => {
+                show('')
                 state.setDeliveryTab('交付成果')
                 setDeliveryVisible(true)
               }}
             >
               <PanelRight size={16} />
+              <span>交付成果{state.deliveredFiles.length ? ' · ' + state.deliveredFiles.length : ''}</span>
             </button>
           )}
         </div>
       </div>
+      {panel === 'outline' && (
+        <aside className="chat-pop outline-pop" aria-label="对话目录">
+          {prompts.map((item, index) => (
+            <button
+              key={item.id}
+              type="button"
+              aria-label={'跳至第 ' + (index + 1) + ' 轮对话'}
+              onClick={() => {
+                document.getElementById('msg-' + item.id)?.scrollIntoView({ block: 'start' })
+                show('')
+              }}
+            >
+              <span>{index + 1}</span>
+              <span>{item.text.trim() || '附件'}</span>
+            </button>
+          ))}
+        </aside>
+      )}
       {panel === 'find' && (
-        <aside className="chat-pop">
+        <aside className="chat-pop chat-search">
+          <Search size={15} />
           <input
             autoFocus
             placeholder="搜索对话内容"
             aria-label="查找消息"
+            value={query}
             onChange={(e) => {
-              const q = e.target.value.trim().toLowerCase()
-              if (q)
-                Array.from(paneRef.current?.querySelectorAll('.user-bubble,.answer') ?? [])
-                  .find((el) => el.textContent?.toLowerCase().includes(q))
-                  ?.scrollIntoView({ block: 'center' })
+              setQuery(e.target.value)
+              setMatch(0)
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') step(e.shiftKey ? -1 : 1)
             }}
           />
+          <small role="status">{query.trim() && (count ? match + 1 + ' / ' + count : '未找到')}</small>
+          <button disabled={!count} title="上一条" onClick={() => step(-1)}>
+            <ChevronUp size={16} />
+          </button>
+          <button disabled={!count} title="下一条" onClick={() => step(1)}>
+            <ChevronDown size={16} />
+          </button>
+          <button title="关闭查找" onClick={() => show('')}>
+            <X size={15} />
+          </button>
         </aside>
       )}
       {panel === 'edit' && (
@@ -152,46 +235,6 @@ export function ChatSidePane() {
               running={state.turnRunning}
               conversationId={conv.id}
             />
-            {prompts.length > 1 && (
-              <div
-                className={`outline-rail ${outlineHover ? 'open' : ''}`}
-                onMouseEnter={() => setOutlineHover(true)}
-                onMouseLeave={() => setOutlineHover(false)}
-              >
-                {outlineHover ? (
-                  <div className="outline-pop">
-                    {prompts.map((item, index) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        className={index === prompts.length - 1 ? 'active' : ''}
-                        aria-label={'跳至第 ' + (index + 1) + ' 轮对话'}
-                        onClick={() =>
-                          document.getElementById(`msg-${item.id}`)?.scrollIntoView({ block: 'center' })
-                        }
-                      >
-                        <span>{item.text.replace(/\s+/g, ' ').trim()}</span>
-                        <i />
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="outline-ticks">
-                    {prompts.map((item, index) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        className={index === prompts.length - 1 ? 'active' : ''}
-                        aria-label={'跳至第 ' + (index + 1) + ' 轮对话'}
-                        onClick={() =>
-                          document.getElementById(`msg-${item.id}`)?.scrollIntoView({ block: 'center' })
-                        }
-                      />
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
           </div>
           <div className="composer-dock">
             <ChatComposer />
