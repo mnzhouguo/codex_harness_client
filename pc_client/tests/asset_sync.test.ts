@@ -136,7 +136,6 @@ it('restores an offline desktop session and retries the same mutation after a lo
   })
   vi.stubGlobal('fetch', api)
   const first = start()
-  await first.changeService('https://team.example')
   await first.requestWork({ op: 'login' })
   const status = (app: AppStore) => (app.projects.work.projects ?? [])[0]?.assetStatus
   await vi.waitFor(() => expect(status(first)).toBe('已同步'))

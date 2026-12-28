@@ -1,4 +1,4 @@
-import { config, serviceUrl } from '../core/client_config'
+import { config } from '../core/client_config'
 import { modelsForProvider, findProvider } from '../core/llm_providers'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -182,18 +182,6 @@ export class AppStore {
     this.sessions.clear()
     void this.runtime.dispose()
     this.onChanged?.()
-  }
-
-  async changeService(raw: string) {
-    const next = serviceUrl(raw)
-    if (next === this.settings.cloudBaseUrl) return
-    if (this.runtime.runningId || this.ontologyJob) throw Error('请等待正在执行的任务结束')
-    await this.requestWork({ op: 'logout' })
-    this.settings.cloudBaseUrl = next
-    this.settings.cloudWorkspaceId = 0
-    this.settings.jobs = false
-    this.chats.clearActive()
-    this.commit()
   }
 
   async requestWork(body: WorkData) {

@@ -19,7 +19,7 @@ export class SettingsService {
   codexHomePath = this.defaults.home
   autoStartRuntime = false
   documentWidth: number | null = null
-  cloudBaseUrl = ''
+  readonly cloudBaseUrl = config.team.baseUrl
   cloudWorkspaceId = 0
   doubaoAsrApiKey = ''
   private searchPreference = false
@@ -51,7 +51,6 @@ export class SettingsService {
     const provider = findProvider(this.llmProviders, String(data.activeProviderId ?? data.codexModelProvider ?? ''))
     this.activeProviderId = provider?.id ?? ''
     this.selectedModel = provider ? String(data.codexModel || provider.defaultModel) : ''
-    this.cloudBaseUrl = data.cloudBaseUrl ? serviceUrl(String(data.cloudBaseUrl)) : ''
     this.cloudWorkspaceId = Number(data.cloudWorkspaceId) || 0
     this.doubaoAsrApiKey = secrets.voice ?? String(data.doubaoAsrApiKey ?? '').trim()
     this.codexBinaryPath = String(data.codexBinaryPath ?? this.codexBinaryPath)
@@ -149,7 +148,6 @@ export class SettingsService {
       encryptedKeys, webSearch: this.searchPreference, ontology: this.ontology,
       activeProviderId: this.activeProviderId,
       codexModel: this.selectedModel,
-      cloudBaseUrl: this.cloudBaseUrl,
       cloudWorkspaceId: this.cloudWorkspaceId,
       codexBinaryPath: this.codexBinaryPath === this.defaults.binary ? undefined : this.codexBinaryPath,
       codexHomePath: this.codexHomePath === this.defaults.home ? undefined : this.codexHomePath,

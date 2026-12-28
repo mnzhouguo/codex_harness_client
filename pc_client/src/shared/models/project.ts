@@ -54,12 +54,20 @@ export type Project = {
   assetConflict?: { count: number; last: string }
 }
 
+export const planStages = { todo: '待开始', doing: '进行中', review: '待验收', done: '已完成' }
+export type PlanStage = keyof typeof planStages
+
+export function canManageProject(project: Project, me?: string) {
+  return !!me && project.phase !== 'archived' && (project.canManage ?? project.owner === me)
+}
+
 export type Plan = {
   id: string
+  rev?: number
   title: string
-  stage: string
-  assignee?: string
-  due?: string
+  stage: PlanStage | 'paused'
+  assignee?: string | null
+  due?: string | null
   description?: string
 }
 export type WorkSnapshot = {

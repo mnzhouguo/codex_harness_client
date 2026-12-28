@@ -1,5 +1,5 @@
 import { projectKey, type LocalProjects } from '../workspace/local_project'
-import { projectOntology } from '../../shared/models/project'
+import { canManageProject, planStages, projectOntology } from '../../shared/models/project'
 import type { Conversation } from '../../shared/models/conversation'
 import { isProjectMember } from './team_client'
 import { callOntology } from '../conversation/ontology_mcp'
@@ -10,6 +10,28 @@ import type { SessionService } from '../account/session_service'
 import type { SettingsService } from '../settings/settings_service'
 import { ProjectAssetsStore } from './project_assets'
 import type { TeamClient, WorkData } from './team_client'
+
+function planCommand(work: WorkSnapshot, body: WorkData) {
+  const p = work.projects?.find(item => item.id === body.project)
+  if (!p || !isProjectMember(p, work.me) || !canManageProject(p, work.me))
+    throw Error('当前项目不允许修改计划')
+  if (work.error) throw Error('请先刷新项目，确认云端计划已加载')
+  const { op, id, rev, title, stage, description = '', assignee, due } = body
+  const command: WorkData = { op, project: p.id }
+  if (op === 'delete_plan' || id !== undefined || rev !== undefined) {
+    const plan = p.plans?.find(item => item.id === id)
+    if (!plan || !Number.isSafeInteger(rev) || rev !== plan.rev) throw Error('计划已变化，请刷新后重新查看')
+    Object.assign(command, { id, rev })
+  }
+  if (op === 'delete_plan') return command
+  if (typeof title !== 'string' || !title.trim() || title.trim().length > 80) throw Error('计划名称需为 1 至 80 个字')
+  if (typeof description !== 'string' || description.length > 2000) throw Error('计划说明不能超过 2000 个字')
+  if (typeof stage !== 'string' || !Object.hasOwn(planStages, stage)) throw Error('计划状态无效')
+  if (assignee && (typeof assignee !== 'string' || !p.members?.includes(assignee) ||
+      work.people?.some(person => person.id === assignee && person.disabled))) throw Error('请选择有效的项目成员')
+  if (due && (typeof due !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(due))) throw Error('截止日期无效')
+  return { ...command, title: title.trim(), stage, description: description.trim(), assignee: assignee || null, due: due || null }
+}
 
 export class ProjectService {
   work: WorkSnapshot = { projects: [] }
@@ -111,7 +133,7 @@ export class ProjectService {
           )
           this.assets.set(id, store)
         }
-        const writable = p.phase !== 'archived' && (p.canManage ?? p.owner === this.work.me) === true
+        const writable = canManageProject(p, this.work.me)
         Object.assign(p, store.snapshot())
         try {
           await store.update(writable, remote, generations?.get(id))
@@ -185,6 +207,16 @@ export class ProjectService {
 
   async request(body: WorkData) {
     if (!this.team) throw Error('请先登录员工账号')
+    if (body.op === 'save_plan' || body.op === 'delete_plan') {
+      const client = this.team
+      const command = planCommand(this.work, body)
+      try {
+        return await client.request(command)
+      } finally {
+        // 写入成功或版本冲突后均回读云端，保留服务端分配的 ID 和版本。
+        if (client === this.team) await this.refresh()
+      }
+    }
     if (body.op === 'create') {
       const { title, goal } = body
       if (typeof title !== 'string' || !title.trim() || typeof goal !== 'string' || !goal.trim())

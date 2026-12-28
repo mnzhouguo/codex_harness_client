@@ -3,7 +3,6 @@ import { IpcChannels, type IpcChannel } from '../../shared/ipc'
 import type { AppStore } from '../app_store'
 import type { LocalAction } from '../../shared/models/local_workspace'
 import { resolveProject } from '../conversation/environment'
-import { probeTeam } from '../project/team_client'
 import { projectKey } from '../workspace/local_project'
 
 export type Handler = (...args: unknown[]) => unknown
@@ -113,7 +112,6 @@ export function registerHandlers(store: AppStore, handle: (channel: IpcChannel, 
     if (typeof path !== 'string' || typeof contents !== 'string') throw new Error('参数无效')
     return workspace.saveFile(chat, path, contents)
   })
-  handle(IpcChannels.teamProbe, base => probeTeam(String(base)))
   handle(IpcChannels.modelProbe, (input) => settings.probe(input))
   handle(IpcChannels.settingsGet, () => store.snapshot())
   handle(IpcChannels.runtimeDetect, () => settings.detectCodexPaths().binary)
@@ -124,10 +122,7 @@ export function registerHandlers(store: AppStore, handle: (channel: IpcChannel, 
   handle(IpcChannels.settingsSave, async (patch) => {
     if (!patch || typeof patch !== 'object') throw new Error('参数无效')
     const data = patch as Record<string, unknown>
-    if (typeof data.cloudBaseUrl === 'string') {
-      await store.changeService(data.cloudBaseUrl)
-      return store.snapshot()
-    }
+    if ('cloudBaseUrl' in data) throw Error('团队服务地址由部署配置统一管理')
     if ((data.provider || data.ontology || typeof data.webSearch === 'boolean') &&
         (store.runtime.runningId || store.ontologyJob)) throw Error('请等待正在执行的任务结束')
     if (data.conversationId != null) chats.requireActive(data.conversationId)

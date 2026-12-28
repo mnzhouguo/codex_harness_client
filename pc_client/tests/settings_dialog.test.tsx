@@ -150,6 +150,7 @@ it('shows the current cloud connection and refreshes projects only on request', 
   click('账号与团队')
   expect(screen.queryByText('知识库设置')).toBeNull()
   expect(screen.getByDisplayValue('https://team.example').hasAttribute('readonly')).toBe(true)
+  expect(screen.queryByText('更改服务地址')).toBeNull()
   expect(screen.getByText('林晨')).toBeTruthy()
   expect(screen.getByText('设计团队')).toBeTruthy()
   expect(screen.queryByDisplayValue('7')).toBeNull()

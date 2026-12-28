@@ -46,6 +46,7 @@ export async function launchLiveApp(opts: {
       env: {
         ...process.env,
         PC_CLIENT_STORE_ROOT: storeRoot,
+        PC_CLIENT_CONFIG_DIR: storeRoot,
         CODEX_WIRE_LOG: wireLog,
       },
     })

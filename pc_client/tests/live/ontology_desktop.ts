@@ -78,7 +78,6 @@ async function run() {
     store.load()
     store.persist = () => {}
     store.settings.codexHomePath = join(root, 'home')
-    store.settings.cloudBaseUrl = base
     store.settings.update({ ontology: bridge, provider: {
       id: '', name: '模拟服务', baseUrl: 'http://127.0.0.1:' + addr.port, apiKey: 'local-test', defaultModel: 'fixture',
     } })

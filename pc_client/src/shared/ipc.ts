@@ -18,7 +18,6 @@ export const IpcChannels = {
   fileReveal: 'file:reveal',
   dialogOpenFile: 'dialog:openFile',
   dialogOpenDirectory: 'dialog:openDirectory',
-  teamProbe: 'team:probe',
   modelProbe: 'model:probe',
   settingsGet: 'settings:get',
   settingsSave: 'settings:save',

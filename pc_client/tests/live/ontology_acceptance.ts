@@ -6,13 +6,14 @@ import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import { SessionService } from '../../src/main/account/session_service'
 import { AppStore } from '../../src/main/app_store'
+import { config } from '../../src/core/client_config'
 import { loadLiveEnv } from './support/codex_test_env'
 import { projectKey } from '../../src/main/workspace/local_project'
 import { operation } from '../../src/main/conversation/ontology_tools'
 
 async function run() {
   const env = loadLiveEnv()
-  const base = String(env.state.cloudBaseUrl || '')
+  const base = config.team.baseUrl
   const session = new SessionService(safeStorage).restore(base)
   assert(session, '本机登录不可用')
   const work = await session.client.list()
@@ -26,7 +27,6 @@ async function run() {
     store.persist = () => {}
     store.settings.load({ ...env.state, codexBinaryPath: env.binary, codexHomePath: join(root, 'home') })
     store.settings.cloudWorkspaceId = session.space
-    store.settings.cloudBaseUrl = base
     store.workspace.local.update(projectKey(base, session.space, work.me!, p.id), { op: 'ontology', mode: 'team' })
     await store.projects.attach(session.client, work, true, false)
     const chat = store.chats.createConversation(p.id)

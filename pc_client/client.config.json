@@ -1,8 +1,8 @@
 {
   "team": {
+    "baseUrl": "http://127.0.0.1:3780",
     "route": "/api/work/team",
     "timeoutMs": 90000,
-    "probeTimeoutMs": 8000,
     "refreshMs": 15000,
     "retryMs": 15000
   },

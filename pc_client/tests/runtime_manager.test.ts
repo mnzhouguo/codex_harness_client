@@ -184,7 +184,6 @@ it('rechecks project membership before starting Codex and keeps project director
       ],
     }),
   )
-  await store.changeService('https://team.example')
   await store.requestWork({ op: 'login' })
   const task = store.chats.createConversation('p', 't')
   expect(task.environment.cwd).not.toBe(root)

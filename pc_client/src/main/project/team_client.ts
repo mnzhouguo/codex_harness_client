@@ -9,20 +9,6 @@ export type WorkData = Record<string, unknown>
 export function assertWorkBase(base: string): void {
   serviceUrl(base)
 }
-// No login token or credentials are sent when checking a new team address.
-export async function probeTeam(base: string) {
-  const url = serviceUrl(base) + config.team.route
-  try {
-    const res = await fetch(url, {
-      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(config.team.probeTimeoutMs),
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ op: 'list', scope: 'member' }),
-    })
-    if (res.status === 401 && typeof (await res.json()).error === 'string') return
-  } catch {}
-  throw Error('无法识别团队服务，请检查地址和网络连接')
-}
-
 export function isProjectMember(project: WorkData, me: unknown) {
   if (typeof me !== 'string' || !me) return false
   return (

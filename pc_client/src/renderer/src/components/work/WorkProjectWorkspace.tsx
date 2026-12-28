@@ -5,10 +5,6 @@ import {
   RefreshCw,
   Settings2,
   ChevronRight,
-  CircleCheck,
-  CircleDashed,
-  CirclePause,
-  CircleDot,
   Folder,
   ListChecks,
   MessageSquarePlus,
@@ -21,6 +17,8 @@ import {
   Bot,
   X,
 } from 'lucide-react'
+import { canManageProject } from '@shared/models/project'
+import { groupPlans, ProjectPlans } from './ProjectPlans'
 import { ProjectTasks } from './ProjectTasks'
 import { Activity, useEffect, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -28,13 +26,6 @@ import { useAppStore } from '../../stores/app_store'
 import { projectDate, projectPlans } from './ProjectDetails'
 
 const tabs = ['动态', '计划', '任务', '资产']
-
-const stages = [
-  ['todo', '待开始', CircleDashed],
-  ['doing', '进行中', CircleDot],
-  ['paused', '已暂停', CirclePause],
-  ['done', '已完成', CircleCheck],
-] as const
 
 const events: Record<string, string> = {
   archive: '归档项目',
@@ -102,24 +93,16 @@ export function WorkProjectWorkspace() {
     experts = [],
   } = project
   const plans = projectPlans(project)
-  const manage = project.phase !== 'archived' && (project.canManage ?? owner === work.me)
+  const manage = canManageProject(project, work.me)
   const canChat = project.phase !== 'archived'
   const person = (id?: string) => {
     const member = work.people?.find((p) => p.id === id)
     return member?.fullName || member?.name || '未识别成员'
   }
   const agent = (id: string) => work.agents?.find((a) => a.id === id)?.role || '当前不可用'
-  const counts = [feed.length, plans.length, tasks.length, assets.length]
+  const counts = [feed.length, project.plans?.length ?? 0, tasks.length, assets.length]
   const showConfig = config ?? tab === 0
-  const columns = project.plans?.length
-    ? [stages[0], stages[1], ['review', '待验收', CircleDashed] as const, stages[3]]
-    : stages
-  const board = columns.map(([status, label, Icon]) => ({
-    status,
-    label,
-    Icon,
-    items: plans.filter((item) => item.stage === status),
-  }))
+  const board = groupPlans(plans)
   const done = board[3].items.length
   const empty = [
     ['还没有项目动态', '项目变更和执行记录会显示在这里。'],
@@ -186,7 +169,7 @@ export function WorkProjectWorkspace() {
               {plans.length > 0 && (
                 <section className="plan-summary">
                   <header>
-                    <h2>计划进度</h2>
+                    <h2>{project.plans?.length ? '计划进度' : '任务进度'}</h2>
                     <span>
                       已完成 {done} / {plans.length}
                     </span>
@@ -227,29 +210,7 @@ export function WorkProjectWorkspace() {
             </>
           )}
           {tab === 1 && (
-            <div className="project-board">
-              {board.map(({ status, label, Icon, items }) => (
-                <section className="plan-lane" data-stage={status} key={status}>
-                  <h2>
-                    <Icon size={16} />
-                    {label}
-                    <span>{items.length}</span>
-                  </h2>
-                  {items.length === 0 && <p>暂无事项</p>}
-                  {items.map((item) => (
-                    <article key={item.id}>
-                      <strong>{item.title}</strong>
-                      {item.description && <p>{item.description}</p>}
-                      {(item.assignee || item.due) && (
-                        <small>
-                          {[item.assignee && person(item.assignee), item.due].filter(Boolean).join(' · ')}
-                        </small>
-                      )}
-                    </article>
-                  ))}
-                </section>
-              ))}
-            </div>
+            <ProjectPlans project={project} board={board} person={person} manage={manage} />
           )}
           {tasks.length > 0 && (
             <Activity mode={tab === 2 ? 'visible' : 'hidden'}>

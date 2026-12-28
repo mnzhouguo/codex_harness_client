@@ -15,7 +15,7 @@ import { readProjectContext } from '../src/main/conversation/ontology_mcp'
 it.skipIf(process.env.ONTOLOGY_MCP_LIVE !== '1')(
   '独立 MCP 项目发消息时在模型请求中携带实时映射凭据',
   async () => {
-    const { base, bridge } = desktopConnection()
+    const { bridge } = desktopConnection()
     const space = Number(process.env.ONTOLOGY_TEST_SPACE)
     expect(space).toBeGreaterThan(0)
     const id = process.env.ONTOLOGY_TEST_PROJECT
@@ -63,7 +63,6 @@ it.skipIf(process.env.ONTOLOGY_MCP_LIVE !== '1')(
       store.persist = () => {}
       store.settings.codexBinaryPath = 'fake'
       store.settings.codexHomePath = root
-      store.settings.cloudBaseUrl = base
       store.settings.update({ provider: { ...testProviders()[0], id: '', apiKey: 'test-only' }, ontology: bridge })
       store.settings.cloudWorkspaceId = space
       store.workspace.local.update(projectKey(store.settings.cloudBaseUrl, space, state.me, project.id), {op:'ontology',mode:'bridge'})

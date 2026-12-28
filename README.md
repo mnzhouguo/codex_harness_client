@@ -28,11 +28,12 @@ npm ci
 npm run dev
 ```
 
-- **登录与团队** 首次登录需填写团队提供的服务地址，可在「设置 → 账号与团队」更换。切换前可测试连接，切换后需重新登录。仅本机地址支持 HTTP。
+- **登录与团队** 用户只需输入用户名和密码。管理员在 `client.config.json` 设置 `team.baseUrl`，默认 `http://127.0.0.1:3780`，非本机服务需用 HTTPS。更换地址后重启并重新登录。
+- **项目计划** 打开项目的「计划」，管理人员可新建、编辑、拖动换状态和删除。保存后从团队服务刷新。
 - **模型配置** 首次使用从对话框点「配置模型」，填写 Responses 服务地址和密钥，探测或填写模型 ID。首个服务保存后自动启用。切换默认服务只影响新对话，已有对话保留原模型。
 - **工作目录** 分别管理个人默认目录和项目工作空间。项目的「本体能力」默认跟随团队授权，可单独选择团队服务、独立 MCP 或关闭。
 - **高级设置** 管理自动加载、联网搜索、引擎路径和专用 CODEX_HOME。开发时使用同级仓库 codex_harness 自编译的 codex.exe。
-- **开发与部署** [client.config.json](pc_client/client.config.json) 仅管理协议、超时、同步、容量、状态文件名和组织策略。安装版位于 resources 下，修改后重启。policy.allowWebSearch 可禁止联网搜索。模型、团队与 MCP 连接、密钥和使用偏好只在客户端设置，部署文件不读取这些字段。
+- **开发与部署** [client.config.json](pc_client/client.config.json) 管理团队地址、协议、超时、同步、容量、状态文件名和组织策略。安装版位于 resources 下，修改后重启。policy.allowWebSearch 可禁止联网搜索。模型、独立 MCP 连接、密钥和使用偏好只在客户端设置。
 - **浏览器开发** 用 `npm run dev:browser`，模型与语音密钥仅在当前服务进程有效。可用 PC_CLIENT_STORE_ROOT 隔离测试数据。
 
 ## 测试
@@ -41,7 +42,7 @@ npm run dev
 |---|---|
 | `npm test` | 运行单元和组件测试 |
 | `npm run build` | 构建到 `out/`，真实窗口测试前先执行 |
-| `npm run test:browser` | 用终端显示的临时账号在[浏览器](http://localhost:5185/)手动验证登录、建项目和发起对话 |
+| `npm run test:browser` | 用终端显示的临时账号在[浏览器](http://localhost:5185/)手动验证登录、建项目、维护计划和发起对话 |
 | `npm run test:live` | 运行真实窗口测试。只测基础对话可加 `-- codex_conversation_live` |
 
 `test:browser` 和 `test:live` 都模拟团队服务。`test:live` 会调用真实模型、联网和写文件。审批用例会在用户主目录创建临时文件。可用 `npm run test:live -- tests/live/project_chat.spec.ts tests/live/ontology.spec.ts` 验证项目目录与本体查询。

@@ -7,7 +7,8 @@ import { testProviders } from './fixtures/providers'
 import { syncCodexHomeConfig } from '../src/core/llm_providers'
 import { AppStore } from '../src/main/app_store'
 import { projectKey } from '../src/main/workspace/local_project'
-import { probeTeam, TeamClient } from '../src/main/project/team_client'
+import { SessionService } from '../src/main/account/session_service'
+import { TeamClient } from '../src/main/project/team_client'
 import { SettingsService } from '../src/main/settings/settings_service'
 import { operation } from '../src/main/conversation/ontology_tools'
 
@@ -79,26 +80,23 @@ it('discovers and activates a custom model and refuses to send the saved secret 
   expect(request).toHaveBeenCalledTimes(1)
 })
 
-it('probes the team without credentials, validates URLs and only signs out when changing origin', async () => {
-  const app = new AppStore({ storeRoot: temp() })
-  app.load()
-  app.projects.work = { me: 'employee', projects: [] }
-  app.settings.cloudBaseUrl = 'https://initial.example'
-  app.settings.cloudWorkspaceId = 77
-  app.settings.jobs = true
+it('uses only the deployment address and never restores sessions from another team', async () => {
   expect(() => serviceUrl('http://untrusted.example')).toThrow('HTTPS')
-  await expect(app.changeService('https://a:b@team.example')).rejects.toThrow('登录信息')
-  await app.changeService(app.settings.cloudBaseUrl + '/')
-  expect(app.projects.work.me).toBe('employee')
-  const request = vi.fn().mockResolvedValue(Response.json({ error: '未登录' }, { status: 401 }))
+  expect(() => serviceUrl('https://a:b@team.example')).toThrow('登录信息')
+  const sessions = new SessionService(safeStorage, temp())
+  const settings = new SettingsService()
+  const former = 'https://former.example'
+  settings.load({ cloudBaseUrl: former })
+  settings.update({ cloudBaseUrl: former })
+  expect(settings.cloudBaseUrl).toBe(config.team.baseUrl)
+  expect(settings.serialize()).not.toHaveProperty('cloudBaseUrl')
+  const request = vi.fn()
+    .mockResolvedValueOnce(Response.json({ me: 'employee', token: 'sample', workspaceId: 41 }))
+    .mockResolvedValueOnce(Response.json({ me: 'employee', account: { name: 'user' }, projects: [] }))
   vi.stubGlobal('fetch', request)
-  await probeTeam('https://team.example/')
-  expect(request.mock.calls[0][1].headers).toEqual({ 'content-type': 'application/json' })
-  await app.changeService('https://team.example/')
-  expect(app.projects.work.me).toBeUndefined()
-  expect(app.settings.cloudWorkspaceId).toBe(0)
-  expect(app.settings.jobs).toBe(false)
-  expect(app.settings.cloudBaseUrl).toBe('https://team.example')
+  await sessions.login(former, { name: 'user' })
+  expect(sessions.restore(former)).toBeDefined()
+  expect(sessions.restore(settings.cloudBaseUrl)).toBeUndefined()
 })
 
 it('binds the independent service to its own credential and persists the connection', () => {
@@ -116,7 +114,7 @@ it('binds the independent service to its own credential and persists the connect
 it('follows project authorization, checks membership again and isolates project, user, workspace and task', async () => {
   const app = new AppStore({ storeRoot: temp() })
   app.load()
-  const base = 'https://example.test/team'
+  const base = config.team.baseUrl
   const me = 'employee'
   const project = { id: 'random', title: '新项目', members: [me], connectors: ['graph'] }
   const other = { id: 'second', title: '另一个项目', members: [me] }
@@ -124,7 +122,7 @@ it('follows project authorization, checks membership again and isolates project,
   const client = new TeamClient(base, 42)
   const list = vi.spyOn(client, 'list').mockResolvedValue(work)
   const request = vi.spyOn(client, 'request').mockResolvedValueOnce({ ticket: 'sample' }).mockResolvedValueOnce({ ok: true })
-  Object.assign(app.settings, { cloudBaseUrl: base, cloudWorkspaceId: 42, connectorId: 'graph', bridgeUrl: 'https://bridge.example', keyFile: join(temp(), 'test.key') })
+  Object.assign(app.settings, { cloudWorkspaceId: 42, connectorId: 'graph', bridgeUrl: 'https://bridge.example', keyFile: join(temp(), 'test.key') })
   await app.projects.attach(client, work, true, false)
   const a = app.chats.createConversation(project.id)
   const b = app.chats.createConversation(other.id)
@@ -174,13 +172,13 @@ it('updates owned TOML settings without removing custom providers, features, use
 
 it('ships no model, personal default, account, or independent connection in deployment settings', () => {
   expect(config).not.toHaveProperty('models')
-  expect(config.team).not.toHaveProperty('baseUrl')
+  expect(config.team.baseUrl).toBeTruthy()
   for (const field of ['bridgeUrl', 'keyFile', 'jobs', 'connectorId'])
     expect(config.ontology).not.toHaveProperty(field)
   const settings = new SettingsService()
   settings.load({})
   expect(settings.llmProviders).toEqual([])
-  expect(settings.cloudBaseUrl).toBe('')
+  expect(settings.cloudBaseUrl).toBe(config.team.baseUrl)
   expect(settings.activeProviderId).toBe('')
   expect(settings.selectedModel).toBe('')
   expect(settings.ontology).toEqual({ bridgeUrl: '', keyFile: '', jobs: false, connectorId: '' })

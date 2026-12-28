@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { DialogHost } from '../src/renderer/src/components/AppDialog'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { WorkProjectWorkspace } from '../src/renderer/src/components/work/WorkProjectWorkspace'
@@ -45,6 +46,7 @@ function open(path: string, projects = [project], canCreate = false) {
   })
   render(
     <MemoryRouter initialEntries={[path]}>
+      <DialogHost />
       <Routes>
         <Route path="/projects" element={<WorkProjectsHome />} />
         <Route path="/projects/:id" element={<WorkProjectWorkspace />} />
@@ -131,13 +133,70 @@ it('shows only the project grants even when the employee has other catalog entri
 })
 
 it('uses stage tasks for progress when the project has no separate plans', () => {
-  open('/projects/pc', [{ ...project, plans: [] }])
+  open('/projects/pc', [{ ...project, canManage: true, plans: [] }])
   expect(screen.getByText('已完成 0 / 2')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: '查看计划' }))
   expect(screen.getByRole('region', { name: '计划' }).textContent).toContain('生成周报')
+  expect(screen.getByRole('button', { name: /生成周报/ }).hasAttribute('disabled')).toBe(true)
+  expect(screen.getByRole('button', { name: '新建计划' })).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: /^任务/ }))
   expect(screen.getByRole('heading', { name: '项目任务' })).toBeTruthy()
   expect(screen.getByText('周报可导出')).toBeTruthy()
+})
+
+it('creates in the selected lane and preserves the form if the server rejects the change', async () => {
+  open('/projects/pc', [{ ...project, canManage: true, plans: [], tasks: [] }])
+  fireEvent.click(screen.getByRole('button', { name: '计划' }))
+  fireEvent.click(screen.getByTitle('新建待验收计划'))
+  const title = screen.getByLabelText('计划名称') as HTMLInputElement
+  fireEvent.change(title, { target: { value: ' ' } })
+  fireEvent.click(screen.getByText('创建计划'))
+  expect(window.api.workRequest).not.toHaveBeenCalled()
+  fireEvent.change(title, { target: { value: '演示验收' } })
+  vi.mocked(window.api.workRequest).mockRejectedValueOnce(Error('计划名称重复'))
+  fireEvent.click(screen.getByText('创建计划'))
+  expect(await screen.findByText('计划名称重复')).toBeTruthy()
+  expect(title.value).toBe('演示验收')
+  expect(window.api.workRequest).toHaveBeenCalledWith({
+    op: 'save_plan', project: 'pc', title: '演示验收', stage: 'review', description: '', assignee: '', due: '',
+  })
+})
+
+it('keeps unsaved text when the version changes and stops further updates', () => {
+  const plan = { ...project.plans![0], rev: 0 }
+  const editable = { ...project, canManage: true, plans: [plan] }
+  open('/projects/pc', [editable])
+  fireEvent.click(screen.getByText('查看计划'))
+  fireEvent.click(screen.getByText(plan.title))
+  fireEvent.change(screen.getByLabelText('计划名称'), { target: { value: '本地编辑' } })
+  const { work } = useAppStore.getState()
+  act(() => useAppStore.setState({ work: { ...work, projects: [{ ...editable, plans: [{ ...plan, rev: 1 }] }] } }))
+  expect(screen.getByRole('alert').textContent).toContain('修改或删除')
+  expect(screen.getByDisplayValue('本地编辑').hasAttribute('readonly')).toBe(true)
+  expect(screen.queryByText('保存更改')).toBeNull()
+  expect(screen.queryByText('删除计划')).toBeNull()
+  expect(window.api.workRequest).not.toHaveBeenCalled()
+})
+
+it('requires explicit confirmation to delete a cloud plan', async () => {
+  open('/projects/pc', [{ ...project, canManage: true, plans: [{ ...project.plans![0], rev: 0 }] }])
+  fireEvent.click(screen.getByText('查看计划'))
+  fireEvent.click(screen.getByText('导出周报'))
+  fireEvent.click(screen.getByText('删除计划'))
+  expect(window.api.workRequest).not.toHaveBeenCalled()
+  const dialog = within(screen.getByRole('dialog', { name: '删除计划？' }))
+  await act(async () => { fireEvent.click(dialog.getByText('确认删除')) })
+  expect(window.api.workRequest).toHaveBeenCalledWith({ op: 'delete_plan', project: 'pc', id: '1', rev: 0 })
+})
+
+it.each([{ canManage: false }, { canManage: true, phase: 'archived' }])('provides read-only plan details for %o', patch => {
+  open('/projects/pc', [{ ...project, ...patch, plans: [{ ...project.plans![0], rev: 1 }] }])
+  fireEvent.click(screen.getByText('查看计划'))
+  expect(screen.queryByText('新建计划')).toBeNull()
+  fireEvent.click(screen.getByText('导出周报'))
+  expect(screen.getByRole('dialog', { name: '计划详情' })).toBeTruthy()
+  expect(screen.queryByText('删除计划')).toBeNull()
+  expect(screen.queryByText('保存更改')).toBeNull()
 })
 
 it('does not expose a project via a direct link after membership ends', () => {

@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
+import { config } from '../src/core/client_config'
 import { AppStore } from '../src/main/app_store'
 import { createTimelineItem } from '../src/shared/models/message'
 import { startTestTeam } from './live/support/team'
@@ -28,11 +29,13 @@ it('preserves unreadable state when closing the startup error window', async () 
 it('creates an ordinary project and restores its messages without old execution permissions', async () => {
   const root = mkdtempSync(join(tmpdir(), 'project-'))
   const team = await startTestTeam()
+  const previous = config.team.baseUrl
+  config.team.baseUrl = team.base
   const options = { storeRoot: root, safeStorage }
   let store = new AppStore(options)
   try {
     const file = join(root, 'mvp_chat_state_v2.json')
-    writeFileSync(file, JSON.stringify({ cloudBaseUrl: team.base, workDirectory: root }))
+    writeFileSync(file, JSON.stringify({ cloudBaseUrl: 'https://ignored.example', workDirectory: root }))
     store.load()
     await store.requestWork({ op: 'login', name: 'tester', password: 'local-test' })
     await expect(store.requestWork({ op: 'create', title: ' ', goal: '目标' })).rejects.toThrow('名称')
@@ -78,6 +81,7 @@ it('creates an ordinary project and restores its messages without old execution 
     expect(JSON.stringify(restored)).not.toContain('obsolete')
   } finally {
     await store.dispose()
+    config.team.baseUrl = previous
     team.close()
     rmSync(root, { recursive: true, force: true })
   }
@@ -93,7 +97,6 @@ it('requires a verified employee session and allows re-login after expiry', asyn
       return app
     }
     let store = restart()
-    await store.changeService('https://team.example')
     expect(store.snapshot().work.account).toBeUndefined()
     await store.projects.refresh()
     await expect(store.requestWork({ op:'asset_read', project:'p' })).rejects.toThrow('登录')

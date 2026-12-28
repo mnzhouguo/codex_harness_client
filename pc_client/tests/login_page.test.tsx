@@ -16,6 +16,8 @@ function submit(getState: () => Promise<unknown>) {
   render(<LoginPage />)
   fireEvent.click(screen.getByRole('button', { name: '登录' }))
   const dialog = within(screen.getByRole('dialog'))
+  expect(dialog.queryByLabelText('团队服务地址')).toBeNull()
+  expect(screen.getByRole('dialog').querySelectorAll('input')).toHaveLength(2)
   fireEvent.change(dialog.getByLabelText('用户名'), { target: { value: 'example' } })
   fireEvent.change(dialog.getByLabelText('密码'), { target: { value: 'test-password' } })
   fireEvent.click(dialog.getByRole('button', { name: '登录' }))

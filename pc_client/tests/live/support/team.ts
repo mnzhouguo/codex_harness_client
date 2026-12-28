@@ -1,13 +1,14 @@
 import { createServer } from 'node:http'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
+import type { Project } from '../../../src/shared/models/project'
 
 // 只隔离团队账号与项目，Codex、文件读写和进程通信仍走真实实现。
 export async function startTestTeam(space = 1) {
   const token = randomUUID()
   const me = 'tester'
   const account = { name: '林晨', workspaceName: '测试空间', canCreate: true, admin: false }
-  const projects: { id: string; [key: string]: unknown }[] = []
+  const projects: Project[] = []
   const releaseCode = 'RC-' + randomUUID().slice(0, 8)
   const tickets = new Map<string, string>()
   const calls: string[] = []
@@ -40,6 +41,19 @@ export async function startTestTeam(space = 1) {
     if (body.op === 'list' && body.scope === 'member')
       return reply({ me, account, people: [{ id: me, name: account.name }], projects })
     if (body.op === 'logout') return reply({ ok: true })
+    if (body.op === 'save_plan' || body.op === 'delete_plan') {
+      const plans = projects.find(p => p.id === body.project)?.plans
+      if (!plans) return reply({ error: '找不到项目' }, 404)
+      const old = plans.find(p => p.id === body.id)
+      if ((body.id || body.op === 'delete_plan') && (!old || old.rev !== body.rev))
+        return reply({ error: '计划已变化，请刷新' }, 400)
+      if (old) plans.splice(plans.indexOf(old), 1)
+      if (body.op === 'save_plan') {
+        const { title, description, stage, due, assignee } = body
+        plans.unshift({ title, description, stage, due, assignee, id: old?.id ?? randomUUID(), rev: (old?.rev ?? -1) + 1 })
+      }
+      return reply({ receipt: randomUUID() })
+    }
     if (body.op === 'create' && Object.keys(body).sort().join() === 'goal,op,title') {
       const id = randomUUID()
       projects.push({
@@ -49,6 +63,7 @@ export async function startTestTeam(space = 1) {
         phase: 'draft',
         owner: me,
         members: [me],
+        plans: [],
         events: [{ op: 'create', actor: me, rev: 0, created: Date.now() }],
       })
       return reply({ id })

@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { useAppStore } from '../../stores/app_store'
-import { ask } from '../AppDialog'
 import { SettingsField } from './SettingsField'
 import { PathField } from './PathField'
 
@@ -8,40 +7,12 @@ export function CloudSettingsPanel() {
   const url = useAppStore(s => s.cloudBaseUrl)
   const account = useAppStore(s => s.work.account)
   const [status, setStatus] = useState<'idle' | 'busy' | 'done' | 'error'>('idle')
-  const [address, setAddress] = useState<string>()
-  const [error, fail] = useState('')
-  const [busy, wait] = useState(false)
   async function refresh() {
     setStatus('busy')
     try {
       const work = await window.api.workList()
       setStatus(work.error ? 'error' : 'done')
     } catch { setStatus('error') }
-  }
-  const [connected, markConnected] = useState(false)
-  async function check() {
-    if (!address) return
-    wait(true)
-    fail('')
-    markConnected(false)
-    try {
-      await window.api.probeTeam(address)
-      markConnected(true)
-    } catch (e) { fail(e instanceof Error ? e.message : String(e)) }
-    finally { wait(false) }
-  }
-  async function switchTeam() {
-    if (!address || !await ask({ title: '切换团队服务？',
-      message: '将退出当前账号并返回登录页。项目和历史记录保留在原服务下，未保存的设置将丢失。',
-      action: '切换并重新登录' })) return
-    wait(true)
-    fail('')
-    try {
-      const snapshot = await window.api.saveSettings({ cloudBaseUrl: address.trim() })
-      useAppStore.getState().hydrate(snapshot)
-      useAppStore.getState().setSettingsOpen(false)
-    } catch (e) { fail(String(e)) }
-    finally { wait(false) }
   }
   return <>
     <div className="settings-card">
@@ -50,7 +21,7 @@ export function CloudSettingsPanel() {
           <h2>账号与团队</h2>
           <p>登录后自动获取团队信息。可随时刷新团队项目列表。</p>
         </div>
-        <button type="button" className="outline-btn" disabled={status === 'busy' || busy} onClick={refresh}>
+        <button type="button" className="outline-btn" disabled={status === 'busy'} onClick={refresh}>
           {status === 'busy' ? '正在刷新…' : '刷新项目'}
         </button>
       </header>
@@ -58,19 +29,9 @@ export function CloudSettingsPanel() {
         <div><dt>当前账号</dt><dd>{account?.name || '未登录'}</dd></div>
         <div><dt>所属团队</dt><dd>{account?.workspaceName?.trim() || '暂未获取团队名称'}</dd></div>
       </dl>
-      <SettingsField label="团队服务地址" description="用于登录和同步项目。切换地址需要重新登录。"
-        value={address ?? url} disabled={busy} readOnly={address === undefined} onChange={e => { setAddress(e.target.value); markConnected(false); fail('') }} />
-      {address && connected && <p className="settings-notice" role="status">团队服务可连接，切换后请重新登录。</p>}
-      {error && <p role="alert" className="settings-error">{error}</p>}
+      <SettingsField label="团队服务地址" description="由管理员统一配置，用于登录和同步项目。" value={url} readOnly />
       {status === 'error' && <p className="settings-error" role="alert">项目刷新失败，请检查网络和登录状态。</p>}
       {status === 'done' && <p role="status">项目列表已刷新。</p>}
-      <footer className="settings-actions">
-        {address === undefined ? <button className="outline-btn" onClick={() => { setAddress(url); markConnected(false) }}>更改服务地址</button> : <>
-          <button className="outline-btn" disabled={busy} onClick={() => { setAddress(undefined); fail('') }}>取消</button>
-          <button className="outline-btn" disabled={busy || !address.trim()} onClick={check}>测试连接</button>
-          <button className="accent-btn" disabled={busy || !address.trim() || address.trim() === url} onClick={switchTeam}>切换服务</button>
-        </>}
-      </footer>
     </div>
     <OntologySettings />
   </>

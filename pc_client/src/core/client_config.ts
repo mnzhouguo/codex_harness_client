@@ -5,9 +5,11 @@ import type Template from '../../client.config.json'
 // Packaged asset workers can run without Electron's process.resourcesPath.
 const root = typeof __dirname !== 'undefined' && /[\\/]app\.asar[\\/]/.test(__dirname)
   ? process.resourcesPath || join(__dirname, '../../..')
-  : process.cwd()
+  : process.env.PC_CLIENT_CONFIG_DIR || process.cwd()
 const path = join(root, 'client.config.json')
 export const config: typeof Template = JSON.parse(readFileSync(path, 'utf8'))
+try { config.team.baseUrl = serviceUrl(config.team.baseUrl) }
+catch { throw Error('请检查 client.config.json 的 team.baseUrl，非本机服务须使用 HTTPS') }
 if (typeof config.policy.allowWebSearch !== 'boolean' || new Set(Object.values(config.storage)).size !== 3)
   throw Error('请检查 client.config.json 中的联网策略和状态文件名')
 for (const section of [config.team, config.transport, config.ontology]) {

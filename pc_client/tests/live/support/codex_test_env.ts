@@ -33,6 +33,9 @@ export function loadLiveEnv(): LiveEnv {
 
 export function prepareStore(cwd: string, env: LiveEnv, cloudBaseUrl: string): string {
   const root = mkdtempSync(join(tmpdir(), 'pc_live_store_'))
+  writeFileSync(join(root, 'client.config.json'), JSON.stringify({
+    ...config, team: { ...config.team, baseUrl: cloudBaseUrl },
+  }))
   const state = {
     llmProviders: (env.state.llmProviders as Record<string, unknown>[]).map(p => ({ ...p, apiKey: '' })),
     activeProviderId: env.state.activeProviderId ?? env.state.codexModelProvider,
@@ -40,7 +43,6 @@ export function prepareStore(cwd: string, env: LiveEnv, cloudBaseUrl: string): s
     codexBinaryPath: env.binary,
     codexHomePath: join(root, 'test-codex-home'),
     autoStartRuntime: false,
-    cloudBaseUrl,
     conversations: [],
     activeId: null,
     workDirectory: cwd,
