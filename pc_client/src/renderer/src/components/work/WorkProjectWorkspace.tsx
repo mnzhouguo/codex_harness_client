@@ -20,10 +20,10 @@ import { ProjectPlans } from './ProjectPlans'
 import { ProjectTasks } from './ProjectTasks'
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { useAppStore } from '../../stores/app_store'
+import { openNewConversation, useAppStore } from '../../stores/app_store'
 import { ProjectActivity } from './ProjectActivity'
 
-const tabs = ['动态', '计划', '任务', '资产']
+const tabs = ['动态', '目标计划', '任务', '资产']
 
 export function WorkProjectWorkspace() {
   const { id } = useParams()
@@ -54,8 +54,7 @@ export function WorkProjectWorkspace() {
   const startChat = async (taskId?: string) => {
     if (!id || !project) return
     try {
-      const snapshot = await window.api.createConversation(id, taskId)
-      useAppStore.getState().hydrate(snapshot)
+      await openNewConversation(id, taskId)
       navigate('/')
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))

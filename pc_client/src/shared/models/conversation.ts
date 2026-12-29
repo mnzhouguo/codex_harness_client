@@ -1,5 +1,15 @@
 import type { TimelineItem } from './message'
 
+export const approvalModes = {
+  ask: { name: '请求批准', hint: '写入工作区外的文件或联网前询问你' },
+  auto: { name: '帮我批准', hint: '由模型评估风险，自动批准或拒绝操作' },
+  full: { name: '完全访问权限', hint: '可直接修改工作区外的文件并访问网络' },
+}
+export type ApprovalMode = keyof typeof approvalModes
+export function isApprovalMode(mode: unknown): mode is ApprovalMode {
+  return typeof mode === 'string' && Object.hasOwn(approvalModes, mode)
+}
+
 export type ProjectContext = {
   projectId: string
   projectTitle: string
@@ -32,11 +42,13 @@ export type Conversation = {
   origin: string
   environment: ConversationEnvironment
   title: string
+  approvalMode?: ApprovalMode
   pinned?: boolean
   archived?: boolean
   updatedAt: string
   messages: TimelineItem[]
   ontologyThread?: boolean
+  ontologyProtocol?: number
   ontologyOptOut?: boolean
   threadId: string | null
   engine: 'codex'

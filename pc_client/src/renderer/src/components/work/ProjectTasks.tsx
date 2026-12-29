@@ -70,20 +70,20 @@ export function ProjectTasks({ project, startChat, person, filter, focusId, onFi
       <ProjectToolbar kind="任务" groups={groups} scope={scope} setScope={setScope} query={query} search={search}>
         {!!plans.length && <label className="task-picker" data-active={!!selected}>
           <ListFilter size={15} />
-          <select aria-label="按计划筛选" value={selected} title={planNames.get(selected)}
+          <select aria-label="按目标计划筛选" value={selected} title={planNames.get(selected)}
             onChange={e => onFilter(e.target.value)}>
-            <option value="">全部计划</option>
+            <option value="">全部目标计划</option>
             {plans.map(plan => <option key={plan.id} value={plan.id}>{plan.title}</option>)}
           </select>
           <ChevronDown size={14} />
         </label>}
         {manage && (plans.length
           ? <button className="project-btn primary" onClick={() => edit({})}><Plus size={16} />新建任务</button>
-          : <button className="project-btn" onClick={onPlans}>前往计划<ChevronRight size={15} /></button>)}
+          : <button className="project-btn" onClick={onPlans}>前往目标计划<ChevronRight size={15} /></button>)}
       </ProjectToolbar>
       {offline ? <p role="status">项目刷新失败，请联网后刷新项目。</p>
         : !manage ? <p role="status">{project.phase === 'archived' ? '项目已归档，任务仅供查看。' : '仅项目管理人员可维护任务。'}</p>
-        : !plans.length && !!tasks.length && <p role="status">当前展示流程步骤。请先创建项目计划，再添加独立任务。</p>}
+        : !plans.length && !!tasks.length && <p role="status">当前展示流程步骤。请先创建目标计划，再添加独立任务。</p>}
 
       {!empty && <div className="task-grid">
         <table aria-label="任务列表">
@@ -94,7 +94,7 @@ export function ProjectTasks({ project, startChat, person, filter, focusId, onFi
           <thead>
             <tr>
               <th scope="col">任务名称</th>
-              <th scope="col" className="task-plan">关联计划</th>
+              <th scope="col" className="task-plan">关联目标计划</th>
               <th scope="col">负责人</th>
               <th scope="col">
                 <label className="task-picker" data-active={!!stage}>
@@ -142,8 +142,8 @@ export function ProjectTasks({ project, startChat, person, filter, focusId, onFi
       </div>}
       {empty && <div className="project-empty">
         <span><ListChecks size={25} /></span>
-        <strong>{selected ? '此计划还没有任务' : '暂无项目任务'}</strong>
-        {manage && <p>{!plans.length ? '请先在「计划」中创建项目计划，再为它添加任务。'
+        <strong>{selected ? '此目标计划还没有任务' : '暂无项目任务'}</strong>
+        {manage && <p>{!plans.length ? '请先创建目标计划，再为它添加任务。'
           : '新建任务，安排负责人、工期和验收标准。'}</p>}
       </div>}
       {editor && <TaskDialog project={project} task={editor.task} person={person} planId={selected}

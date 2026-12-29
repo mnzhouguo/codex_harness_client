@@ -94,7 +94,7 @@ export function ProjectPlans({ project, list, setList, person, manage, onTasks }
         ? '暂时无法确认云端结果，请刷新项目核对后再试。'
         : message.replace(/^.*Error: /, '')
       if (editor) fail(reason)
-      else notify(reason, '计划状态更新失败')
+      else notify(reason, '目标计划状态更新失败')
     } finally {
       setMoving(undefined)
       saving(false)
@@ -105,13 +105,13 @@ export function ProjectPlans({ project, list, setList, person, manage, onTasks }
     event.preventDefault()
     if (readOnly || (plan && !dirty)) return
     const fields = Object.fromEntries(new FormData(event.currentTarget))
-    if (!String(fields.title).trim()) return fail('请填写计划名称')
+    if (!String(fields.title).trim()) return fail('请填写目标计划名称')
     void change(fields, plan)
   }
 
   async function remove() {
     if (plan && await ask({
-      title: '删除计划？', message: '将从云端删除「' + plan.title + '」，所有成员都将无法查看。此操作无法撤销。',
+      title: '删除目标计划？', message: '将从云端删除「' + plan.title + '」，所有成员都将无法查看。此操作无法撤销。',
       action: '确认删除', danger: true,
     })) await change({}, plan, true)
   }
@@ -137,7 +137,7 @@ export function ProjectPlans({ project, list, setList, person, manage, onTasks }
     late: !!item.due && item.stage !== 'done' && item.due < today,
   })).filter(({ item, name }) => !term ||
     [item.title, name, item.description, labels[item.stage]].some(text => text?.toLowerCase().includes(term)))
-  const kind = tasksOnly ? '任务' : '计划'
+  const kind = tasksOnly ? '任务' : '目标计划'
   const groups = {
     ['全部' + kind]: rows,
     我负责的: rows.filter(({ item }) => !!me && item.assignee === me),
@@ -211,24 +211,24 @@ export function ProjectPlans({ project, list, setList, person, manage, onTasks }
   }
 
   const warning = offline ? '项目刷新失败，当前显示的可能是旧数据。请刷新项目后再操作。'
-    : project.phase === 'archived' ? '项目已归档，计划仅供查看。'
-    : !manage ? '仅项目管理人员可维护计划。' : ''
+    : project.phase === 'archived' ? '项目已归档，目标计划仅供查看。'
+    : !manage ? '仅项目管理人员可维护目标计划。' : ''
   const empty = !source.length
   return (
-    <section className="project-tasks plan-view" aria-label="项目计划" aria-busy={busy}>
-      <h2 className="sr-only">项目计划</h2>
+    <section className="project-tasks plan-view" aria-label="目标计划管理" aria-busy={busy}>
+      <h2 className="sr-only">目标计划</h2>
       <ProjectToolbar kind={kind} groups={groups} scope={active} setScope={setScope} query={query} search={search}>
-        <div role="group" aria-label="计划视图" className="task-scopes plan-switch">
+        <div role="group" aria-label="目标计划视图" className="task-scopes plan-switch">
           <button aria-pressed={!list} title="看板视图" onClick={() => setList(false)}><Columns3 size={15} />看板</button>
           <button aria-pressed={list} title="列表视图" onClick={() => setList(true)}><List size={16} />列表</button>
         </div>
         {writable && <button className="project-btn primary" disabled={busy} onClick={() => open({ stage: 'todo' })}>
-          <Plus size={16} />新建计划
+          <Plus size={16} />新建目标计划
         </button>}
       </ProjectToolbar>
       {warning && <p role="status">{warning}</p>}
       {moving && <span className="sr-only" role="status">正在更新「{moving.title}」</span>}
-      {tasksOnly && <p>暂无独立计划，以下为任务进度。</p>}
+      {tasksOnly && <p>暂无独立目标计划，以下为任务进度。</p>}
       {list && !!shown.length && (
         <div className="task-grid plan-list">
           <table aria-label={kind + '列表'}>
@@ -238,7 +238,7 @@ export function ProjectPlans({ project, list, setList, person, manage, onTasks }
             </colgroup>
             <thead>
               <tr>
-                <th scope="col">{tasksOnly ? '任务名称' : '计划名称'}</th>
+                <th scope="col">{tasksOnly ? '任务名称' : '目标计划名称'}</th>
                 <th scope="col">负责人</th>
                 <th scope="col">状态</th>
                 {heading}
@@ -277,7 +277,7 @@ export function ProjectPlans({ project, list, setList, person, manage, onTasks }
                 <div className="plan-stack">
                   <h2>
                     <Icon size={16} />{labels[status]}<span>{items.length}</span>
-                    {add && <button className="project-btn icon-only" title={'新建' + labels[status] + '计划'} disabled={busy}
+                    {add && <button className="project-btn icon-only" title={'新建' + labels[status] + '目标计划'} disabled={busy}
                       onClick={() => open({ stage: status })}><Plus size={16} /></button>}
                   </h2>
                   {items.map(renderItem)}
@@ -289,18 +289,18 @@ export function ProjectPlans({ project, list, setList, person, manage, onTasks }
       )}
       {!shown.length && <div className="project-empty" role="status">
         <span>{empty ? <Columns3 size={24} /> : <Search size={22} />}</span>
-        <strong>{empty ? '暂无项目计划' : '没有符合条件的' + kind}</strong>
-        {empty && writable && <p>新建计划，安排负责人和截止日期，再关联具体任务。</p>}
+        <strong>{empty ? '暂无目标计划' : '没有符合条件的' + kind}</strong>
+        {empty && writable && <p>新建目标计划，安排负责人和截止日期，再关联具体任务。</p>}
         {!empty && <button className="project-btn" onClick={resetFilters}><X size={14} />清除筛选</button>}
       </div>}
       {editor && (
-        <AppDialog title={!plan ? '新建计划' : readOnly ? '计划详情' : '编辑计划'} className="plan-editor" busy={busy} onClose={close}>
+        <AppDialog title={!plan ? '新建目标计划' : readOnly ? '目标计划详情' : '编辑目标计划'} className="plan-editor" busy={busy} onClose={close}>
           <form className="ui-form" onSubmit={submit} onChange={() => { mark(true); fail('') }}>
             <fieldset disabled={busy}>
-              <label>计划名称
+              <label>目标计划名称
                 <input required readOnly={readOnly} name="title" maxLength={80} defaultValue={plan?.title} placeholder="要完成什么工作？" />
               </label>
-              <div className="plan-stages" role="group" aria-label="计划状态">
+              <div className="plan-stages" role="group" aria-label="目标计划状态">
                 {(editor.stage === 'paused' ? columns : stages).map(stage => {
                   const Icon = icons[stage]
                   return <label key={stage} data-stage={stage}>
@@ -320,23 +320,23 @@ export function ProjectPlans({ project, list, setList, person, manage, onTasks }
                 </label>
                 <label>截止日期<input type="date" readOnly={readOnly} name="due" defaultValue={plan?.due ?? ''} /></label>
               </div>
-              <label>计划说明
+              <label>目标计划说明
                 <textarea rows={4} readOnly={readOnly} name="description" maxLength={2000} defaultValue={plan?.description}
                   placeholder="补充工作范围、交付物或验收要求" />
               </label>
             </fieldset>
-            {stale ? <p role="alert">这条计划已被其他人修改或删除。请保留需要的内容，关闭后重新查看。</p>
+            {stale ? <p role="alert">这条目标计划已被其他人修改或删除。请保留需要的内容，关闭后重新查看。</p>
               : warning ? <p role="status">{warning}</p>
               : plan && plan.rev == null ? <p role="status">缺少云端版本信息，请刷新项目。</p>
               : error ? <p role="alert">{error}</p>
-              : plan && progress.has(plan.id) && <p>此计划已关联任务。如需删除，请先将任务移至其他计划。</p>}
+              : plan && progress.has(plan.id) && <p>此目标计划已关联任务。如需删除，请先将任务移至其他目标计划。</p>}
             <footer>
               {plan && !readOnly && !progress.has(plan.id) && <button type="button" className="plan-delete" onClick={remove} disabled={busy}>
-                <Trash2 size={15} />删除计划
+                <Trash2 size={15} />删除目标计划
               </button>}
               <button type="button" onClick={close} disabled={busy}>{readOnly ? '关闭' : '取消'}</button>
               {!readOnly && <button className="ink-btn" disabled={busy || (!!plan && !dirty)}>
-                {busy ? '提交中…' : plan ? '保存更改' : '创建计划'}
+                {busy ? '提交中…' : plan ? '保存更改' : '创建目标计划'}
               </button>}
             </footer>
           </form>

@@ -26,7 +26,7 @@ async function run() {
     context.projectId,
     session.space, bridge,
   )
-  if (!result || !('verifiedPlans' in result) || !result.verifiedPlans?.length) return 'plan unverified'
+  if (!result?.mappingVersion) return 'context unavailable'
   const root = mkdtempSync(join(tmpdir(), 'ontology-desktop-'))
   const store = new AppStore({ storeRoot: root })
   let received = false
@@ -36,10 +36,9 @@ async function run() {
     req.setEncoding('utf8')
     for await (const chunk of req) input += chunk
     received ||= [
-      result.helixVersion,
-      'verifiedPlans',
-      'verifiedAssignments',
-      result.requirements[0]?.text.slice(0, 12),
+      context.projectId,
+      'mappingVersion',
+      'modelVersion',
     ].every((v) => v && input.includes(v))
     const item = {
       type: 'message',
@@ -95,9 +94,6 @@ async function run() {
       ok: received && answered,
       received,
       answered,
-      plans: result.verifiedPlans.length,
-      assignments: result.verifiedAssignments.length,
-      requirements: result.requirements.length,
       revision: result.mappingVersion,
     })
   } finally {

@@ -151,7 +151,7 @@ class _BrainstormSessionPageState extends State<BrainstormSessionPage> {
                     const Text('确认入库', style: AppTheme.headline),
                     const SizedBox(height: 4),
                     const Text(
-                      '确认后：会议纪要写入知识库，勾选的待办写入项目计划，并登记项目资产。',
+                      '确认后：会议纪要写入知识库，勾选的待办写入目标计划，并登记项目资产。',
                       style: TextStyle(color: AppTheme.inkMuted, fontSize: 13),
                     ),
                     const SizedBox(height: 12),
@@ -224,7 +224,7 @@ class _BrainstormSessionPageState extends State<BrainstormSessionPage> {
         await store.commitActiveBrainstorm(host.node);
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('已写入知识库与项目计划')),
+            const SnackBar(content: Text('已写入知识库与目标计划')),
           );
           store.selectBrainstorm(null);
         }

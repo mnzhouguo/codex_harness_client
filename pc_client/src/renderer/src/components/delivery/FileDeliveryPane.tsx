@@ -1,4 +1,5 @@
 import { Reader } from './Reader'
+import { approvalModes } from '@shared/models/conversation'
 import { notify, requestText } from '../AppDialog'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Copy, FilePlus2, FolderOpen, Minimize2, Plus, SlidersHorizontal } from 'lucide-react'
@@ -22,6 +23,7 @@ export function FileDeliveryPane() {
   const tab = useAppStore((s) => s.deliveryTab)
   const setTab = useAppStore((s) => s.setDeliveryTab)
   const chat = useAppStore(activeConversation)
+  const restricted = useAppStore(s => s.ontologyAvailable) && !chat?.ontologyOptOut
   const env = chat?.environment
   const ctx = env?.project
   const work = useAppStore((s) => s.work)
@@ -312,7 +314,7 @@ export function FileDeliveryPane() {
           <dl>
             {Object.entries({
               模型: env?.model,
-              执行权限: '工作区写入，按需审批',
+              执行权限: restricted ? '项目本体模式，本地文件只读' : approvalModes[chat?.approvalMode ?? 'ask'].name,
               [ctx ? '项目工作目录' : '个人对话工作目录']: cwd,
               专家: env?.localExpert ? env.localExpert + ' · 本机' : env?.expertRole,
               ...(local && { 本机资料: local.paths.documents, 交付成果: local.paths.outputs,

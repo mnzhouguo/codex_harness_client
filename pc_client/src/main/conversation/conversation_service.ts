@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { clearResidualRunning } from '../../core/local_store'
-import type { Conversation, ConversationEnvironment } from '../../shared/models/conversation'
+import { isApprovalMode, type Conversation, type ConversationEnvironment } from '../../shared/models/conversation'
 import { createTimelineItem } from '../../shared/models/message'
 import type { ProjectService } from '../project/project_service'
 import type { RuntimeManager } from '../runtime/runtime_manager'
@@ -195,6 +195,14 @@ export class ConversationService {
   }
 
   update(data: Record<string, unknown>) {
+    if ('approvalMode' in data) {
+      const chat = this.requireActive(data.conversationId)
+      const mode = data.approvalMode
+      if (!isApprovalMode(mode)) throw Error('无效的审批模式')
+      if (this.runtime.targetFor(chat.id)) throw Error('请等待当前对话执行完成')
+      if (this.projects.ontologyMode(chat)) throw Error('项目本体模式下不能更改文件权限')
+      chat.approvalMode = mode
+    }
     if (typeof data.ontologyOptOut === 'boolean') {
       const chat = this.requireActive(data.conversationId)
       if (this.runtime.targetFor(chat.id)) throw Error('请等待当前对话执行完成')
@@ -219,7 +227,13 @@ export class ConversationService {
         if (this.runtime.targetFor(chat.id)) throw new Error('请等待本轮完成')
         const env = chat.environment
         const selected = this.projects.work.agents?.find((a) => a.id === expert)
-        if (expert && (!selected || !env.project?.expertIds.includes(selected.id))) throw new Error('专家未授权')
+        if (expert) {
+          const ref = env.project
+          if (!ref || !selected) throw Error('专家未授权')
+          const { context } = resolveProject(this.projects.work, chat.ownerId, ref.projectId, ref.taskId)
+          if (!context.expertIds.includes(selected.id)) throw Error('专家未授权')
+          env.project = context
+        }
         if (localExpert && (expert || !this.workspace.local.forChat(chat)?.items.some(
           i => i.kind === 'experts' && i.name === localExpert))) throw Error('本地专家不可用')
         env.localExpert = typeof localExpert === 'string' ? localExpert : undefined
@@ -237,15 +251,8 @@ export class ConversationService {
     if (!project) return
     const work = await this.projects.currentWork()
     const current = resolveProject(work, chat.ownerId, project.projectId, project.taskId)
-    project.projectTitle = current.context.projectTitle
-    project.taskTitle = current.context.taskTitle
-    const otherConnectors = (ids: string[]) => ids.filter(id => id !== this.settings.connectorId)
-    if (!project.taskId && JSON.stringify(otherConnectors(project.connectorIds)) === JSON.stringify(otherConnectors(current.context.connectorIds)))
-      project.connectorIds = current.context.connectorIds
-    if (JSON.stringify(current.context) !== JSON.stringify(project)) {
-      throw new Error('项目配置已变更，请从项目中重新发起对话')
-    }
     const env = chat.environment
+    env.project = current.context
     if (env.expertEmployeeId) {
       const expert = work.agents?.find((a) => a.id === env.expertEmployeeId)
       if (!expert || !current.context.expertIds.includes(expert.id)) throw Error('专家未授权，请重新选择')
@@ -255,13 +262,17 @@ export class ConversationService {
       }
     }
     const mode = this.projects.ontologyMode(chat, work)
-    if (mode) enable?.()
-    const ontology = mode && await ontologyContext(work, project.projectId, chat.workspaceId,
-      mode === 'bridge' ? this.settings.ontology : undefined)
-    const previous=chat.messages.filter(m=>m.kind==='status'&&m.text.startsWith('本体预览 ')&&m.detail).at(-1)
-    const previousDraft=previous?.detail&&ontology?JSON.parse(previous.detail).input:undefined
+    if (mode) {
+      enable?.()
+      const previous = chat.messages.slice().reverse().find(m => m.kind === 'status' && m.text.startsWith('本体预览 ') && m.detail)
+      const draft = previous?.detail && JSON.parse(previous.detail)
+      const ontology = await ontologyContext(work, project.projectId, chat.workspaceId,
+        this.settings.ontology)
+      return JSON.stringify({ project: current.context.projectTitle, ontology,
+        previousDraft: draft?.project === project.projectId ? draft.input : undefined })
+    }
     const local = this.workspace.local.context(chat, text)
-    return JSON.stringify({ ...JSON.parse(current.description), ...(ontology ? { ontology, previousDraft } : {}), local })
+    return JSON.stringify({ ...JSON.parse(current.description), local })
   }
 
   async sendUserMessage(text: string, attachments: string[] = []): Promise<void> {

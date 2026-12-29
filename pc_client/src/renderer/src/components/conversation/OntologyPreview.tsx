@@ -30,14 +30,7 @@ export function OntologyPreview({
   }
   const project = work.projects?.find(p => p.id === chat?.environment.project?.projectId)
   const blocked = !project || !available || chat?.ontologyOptOut || (details.project && details.project !== project.id)
-  const name = (v: string) =>
-    rows.find((r) => r.id === v)?.after?.title ||
-    project?.plans?.find((p) => p.id === v)?.title ||
-    project?.tasks?.find((p) => p.id === v)?.title ||
-    work.people?.find((p) => p.id === v)?.fullName ||
-    work.agents?.find((p) => p.id === v)?.role ||
-    v ||
-    '未分配'
+  const label = (row: Change) => details.presentation?.labels?.[row.id] || row.after?.title || row.before?.title || row.kind
   const expired = !details.expires || details.expires < Date.now()
   async function submit(mode: string) {
     set(true)
@@ -51,7 +44,7 @@ export function OntologyPreview({
             '将提交下列 ' +
             rows.length +
             ' 项变更，影响真实业务数据。\n' +
-            rows.map((row) => row.after?.title || row.before?.title || row.kind).join('、'),
+            rows.map(label).join('、'),
           action: '确认写入',
         }))
       )
@@ -70,35 +63,16 @@ export function OntologyPreview({
         <span>{done ? '已提交' : expired ? '需重新预览' : '待确认'}</span>
       </header>
       {rows.map((row) => {
-        const a = row.after ?? row.before
         return (
           <details key={row.id}>
             <summary>
-              {!row.after ? '删除' : !row.before ? '新增' : '调整'} · {a.title || a.name || row.kind}{' '}
-              {a.days ? ' · ' + a.days + ' 天' : ''} {a.assignee ? ' · ' + name(a.assignee) : ''}
+              {!row.after ? '删除' : !row.before ? '新增' : '调整'} · {label(row)}
             </summary>
-            {row.kind === 'ExpertGrant' && (
-              <p>仅向 {name(a.member)} 授权该项目专家，不新增工具和技能权限。</p>
-            )}
-            {a.requirements?.map((r: any) => (
-              <p key={r.asset + ':' + r.paragraph}>
-                需求来源　{project?.assets?.find((v) => v.id === r.asset)?.name || r.asset} · V{r.version} 第{' '}
-                {r.paragraph} 段
-              </p>
-            ))}
-            {a.plan && <p>所属计划　{name(a.plan)}</p>}
-            {a.criteria && <p>验收　{a.criteria}</p>}
-            {a.dependencies?.length > 0 && <p>依赖　{a.dependencies.map(name).join('、')}</p>}
-            {a.experts && <p>专家　{a.experts.map(name).join('、') || '待匹配'}</p>}
             <pre>{JSON.stringify(row, null, 2)}</pre>
           </details>
         )
       })}
-      {details.after && (
-        <p>
-          关键路径 {details.after.minimumDays} 天 · 资源冲突 {details.after.conflicts.length} 项
-        </p>
-      )}
+      {details.presentation?.summary && <p>{details.presentation.summary}</p>}
       <small>预览编号 {id}</small>
       {!done && blocked && <small>项目未启用本体或当前无权限</small>}
       {!done && !blocked && (

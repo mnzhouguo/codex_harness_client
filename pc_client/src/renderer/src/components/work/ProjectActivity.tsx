@@ -76,7 +76,7 @@ function Progress({ title, items, onOpen }: { title: string; items: string[]; on
       </span>
       <span className="activity-breakdown">
         {[...counts].map(([key, count]) => <span key={key} data-stage={key}>
-          {title === '计划' ? labels[key] : phaseName(key)} {count}
+          {title === '目标计划' ? labels[key] : phaseName(key)} {count}
         </span>)}
       </span>
     </button>
@@ -99,7 +99,7 @@ export function ProjectActivity({ project, person, offline, onPlans, onTasks }: 
     <div className="project-activity">
       {(!!plans.length || !!activeTasks.length) && <div className="activity-summary-panel">
         <section className="activity-stats" aria-label="进度概览">
-          {!!plans.length && <Progress title="计划" items={plans.map(p => p.stage)} onOpen={onPlans} />}
+          {!!plans.length && <Progress title="目标计划" items={plans.map(p => p.stage)} onOpen={onPlans} />}
           {!!activeTasks.length && <Progress title="任务" items={activeTasks.map(t => t.status)} onOpen={() => onTasks()} />}
         </section>
         {!!upcoming.length && project.phase !== 'archived' && <section className="activity-upcoming">
@@ -127,7 +127,7 @@ export function ProjectActivity({ project, person, offline, onPlans, onTasks }: 
         {!shown.length && !offline && <div className="project-empty">
           <span><History size={24} /></span>
           <strong>还没有项目动态</strong>
-          <p>计划更新、成员变更和交付记录会显示在这里。</p>
+          <p>目标计划更新、成员变更和交付记录会显示在这里。</p>
         </div>}
         <ol>
           {shown.slice(0, limit).map((item, i) => (

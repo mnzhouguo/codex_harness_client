@@ -4,10 +4,10 @@ import { JsonRpcClient } from '../src/core/json_rpc_client'
 import { AppServerSession } from '../src/main/runtime/app_server_session'
 import type { TimelineItem } from '../src/shared/models/message'
 
-function harness() {
+function harness(meeting = false) {
   const writes: Record<string, unknown>[] = []
   const rpc = new JsonRpcClient(line => writes.push(JSON.parse(line)))
-  const session = new AppServerSession(rpc, join(process.cwd(), 'src/assets/prompts/protocol.txt'))
+  const session = new AppServerSession(rpc, join(process.cwd(), 'src/assets/prompts/protocol.txt'), meeting)
   const messages: TimelineItem[] = []
   const push = (...objects: unknown[]) => rpc.push(objects.map(o => JSON.stringify(o)).join('\n') + '\n')
   const start = () => session.runTurn({ threadId: 'A', cwd: 'root', userText: 'test', messages,
@@ -19,6 +19,30 @@ function harness() {
 }
 
 describe('AppServerSession', () => {
+  it.each([
+    ['ask', 'chat', 'on-request', 'user', 'workspace-write', 'workspaceWrite'],
+    ['auto', 'chat', 'on-request', 'auto_review', 'workspace-write', 'workspaceWrite'],
+    ['full', 'chat', 'never', 'user', 'danger-full-access', 'dangerFullAccess'],
+    ['full', 'meeting', 'never', 'user', 'read-only', 'readOnly'],
+    ['full', 'ontology', 'never', 'user', 'read-only', 'readOnly'],
+  ] as const)('applies %s permissions consistently for %s', async (mode, context, approvalPolicy, approvalsReviewer, sandbox, type) => {
+    const h = harness(context === 'meeting')
+    if (context === 'ontology') h.session.ontology = async () => ({})
+    h.session.approvalMode = mode
+    const env = { cwd: 'root', providerId: 'test', model: 'test', knowledgeBaseLabel: '', expertSkillRoots: [] }
+    for (const [i, method] of ['thread/start', 'thread/resume'].entries()) {
+      const pending = h.session.bindThread(env, i ? 'A' : null)
+      expect(h.writes[i]).toMatchObject({ method, params: { approvalPolicy, approvalsReviewer, sandbox } })
+      h.push({ id: i + 1, result: { thread: { id: 'A' } } })
+      await pending
+    }
+    const response = h.start()
+    const sandboxPolicy = type === 'dangerFullAccess' ? { type } : { type, networkAccess: false }
+    expect(h.writes[2]).toMatchObject({ method: 'turn/start', params: { approvalPolicy, approvalsReviewer, sandboxPolicy } })
+    h.push({ ...h.reply, id: 3 }, h.done())
+    await expect(response).resolves.toBe('completed')
+  })
+
   it.each([true, false])('checks enabled expert skills before binding the thread (enabled=%s)', async enabled => {
     const h = harness()
     const cwd = process.cwd()

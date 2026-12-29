@@ -134,8 +134,41 @@
 .composer-bar { justify-content: space-between; }
 .composer-right { display: flex; align-items: center; gap: 10px; }
 .composer-options { display: flex; align-items: center; gap: 12px; margin: 8px 0 0 3px; }
-.permission { font-size: 13px; color: var(--ink-muted); white-space: nowrap; padding: 5px; border-radius: 7px; }
-.permission:hover, .attach-wrap > button:hover, .attach-wrap > button[aria-expanded=true] { background: #f1f3f5; }
+.permission { anchor-name: --approval; font-size: 13px; color: var(--ink-muted); white-space: nowrap; padding: 5px; border-radius: 7px; }
+.permission:hover, .permission:has(+ .approval-menu:popover-open), .attach-wrap > button:hover, .attach-wrap > button[aria-expanded=true] { background: #f1f3f5; }
+.approval-menu {
+  position: fixed;
+  position-anchor: --approval;
+  inset: auto;
+  left: clamp(8px, anchor(left), 100vw - 324px);
+  bottom: calc(anchor(top) + 6px);
+  position-try-fallbacks: flip-block;
+  margin: 0;
+  width: 316px;
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+  padding: 5px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 5px 22px #00000014, 0 1px 4px #00000008;
+  font-size: 13px;
+}
+.approval-menu header, .approval-menu [role=menuitemradio] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+}
+.approval-menu header, .approval-menu small { color: var(--ink-faint); }
+.approval-menu header button { text-decoration: underline; text-underline-offset: 3px; }
+.approval-menu header button:hover { color: var(--ink); }
+.approval-menu p { margin: 4px 10px; line-height: 1.5; }
+.approval-menu [role=menuitemradio] { width: 100%; border-radius: 9px; text-align: left; line-height: 1.45; }
+.approval-menu [role=menuitemradio]:enabled:is(:hover, :focus-visible) { background: var(--accent-soft); }
+.approval-menu small { display: block; font-size: 12px; }
+.permission[data-full=true], .approval-menu [data-full=true], .approval-menu [data-full=true] small { color: #be470e; }
 .attach-wrap > button, .send, .jump-latest {
   width: 34px;
   height: 34px;

@@ -42,6 +42,27 @@ function setup() {
   return { root, store, handlers, calls, push, rpc }
 }
 
+it('scopes approvals to the active chat, rejects in-flight edits and resets full access on restart', async () => {
+  const { store, handlers } = setup()
+  const chat = store.chats.active()!
+  const set = (approvalMode: string) => handlers.get(IpcChannels.settingsSave)!({ conversationId: chat.id, approvalMode })
+  await expect(set('unexpected')).rejects.toThrow('无效的审批模式')
+  await set('auto')
+  expect(chat.approvalMode).toBe('auto')
+  const running = store.chats.sendUserMessage('测试')
+  await expect(set('full')).rejects.toThrow('请等待当前对话执行完成')
+  await store.runtime.stop(store.snapshot().runTarget!)
+  await running
+  await set('full')
+  const next = store.chats.createConversation()
+  expect(next.approvalMode ?? 'ask').toBe('ask')
+  await expect(set('ask')).rejects.toThrow('已切换对话')
+  expect(chat.approvalMode).toBe('full')
+  store.load()
+  store.chats.selectConversation(chat.id)
+  expect(store.chats.active()?.approvalMode).toBe('ask')
+})
+
 it('restores the draft when stopping before the first turn starts', async () => {
   const { store, calls } = setup()
   const running = store.chats.sendUserMessage('保留这条草稿')
@@ -236,6 +257,57 @@ function localSetup() {
     handlers.get(IpcChannels.localWorkspace)!(id, action) as WorkspaceDetails
   return { ...env, local }
 }
+
+it('uses current project grants for an old chat, including when choosing and sending with an expert', async () => {
+  const { store, handlers, calls, push } = localSetup()
+  const work = store.projects.work
+  const project = work.projects![0]
+  project.experts = []
+  const chat = store.chats.createConversation('a')
+  chat.messages.push(createTimelineItem({ id: 'old', kind: 'userText', text: '之前的消息' }))
+  const view = () => store.snapshot().conversations.find(c => c.id === chat.id)!.environment
+  const select = () => handlers.get(IpcChannels.settingsSave)!({ conversationId: chat.id, chatEdit: { expert: 'agent' } })
+  await expect(select()).rejects.toThrow('专家未授权')
+  project.experts = [{ id: 'agent' }]
+  project.skills = ['report']
+  project.connectors = ['docs']
+  expect(view().project).toMatchObject({ expertIds: ['agent'], skillIds: ['report'], connectorIds: ['docs'] })
+  await select()
+  expect(view().expertRole).toBe('研发')
+  vi.spyOn(store.projects, 'currentWork').mockResolvedValue(work)
+  project.skills = ['review']
+  const running = store.chats.sendUserMessage('继续之前的工作')
+  await vi.waitFor(() => expect(calls).toContain('turn/start'))
+  push({ method: 'turn/completed', params: { threadId: 'thread-A', turn: { id: 'turn-A', status: 'completed' } } })
+  await running
+  expect(chat.messages.map(m => m.text)).toEqual(['之前的消息', '继续之前的工作'])
+  expect(chat.environment.project?.skillIds).toEqual(['review'])
+  project.experts = []
+  expect(view().expertRole).toBeUndefined()
+  await expect(select()).rejects.toThrow('专家未授权')
+  await expect(store.chats.sendUserMessage('越权')).rejects.toThrow('专家未授权')
+  expect(calls.filter(method => method === 'turn/start')).toHaveLength(1)
+})
+
+it('respects task overrides, reassignment and offline state even when history lists an expert', async () => {
+  const { store, handlers } = localSetup()
+  const work = store.projects.work
+  const task = work.projects![0].tasks![0]
+  const chat = store.chats.createConversation('a', 't')
+  chat.environment.project!.expertIds = ['agent']
+  const ids = () => store.snapshot().conversations.find(c => c.id === chat.id)!.environment.project!.expertIds
+  expect(ids()).toEqual([])
+  await expect(handlers.get(IpcChannels.settingsSave)!({
+    conversationId: chat.id, chatEdit: { expert: 'agent' },
+  })).rejects.toThrow('专家未授权')
+  delete task.experts
+  expect(ids()).toEqual(['agent'])
+  task.assignee = 'other'
+  expect(ids()).toEqual([])
+  task.assignee = 'me'
+  work.error = '离线'
+  expect(ids()).toEqual([])
+})
 
 it('keeps bindings local to the account and project, including across renames and restarts', () => {
   const { store, root, local } = localSetup()

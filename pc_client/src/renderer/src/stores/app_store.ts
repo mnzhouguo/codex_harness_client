@@ -77,6 +77,23 @@ export function activeConversation(state: AppSnapshot): Conversation | undefined
   return state.conversations.find((c) => c.id === state.activeId)
 }
 
+export function hasUserMessage(chat: Conversation): boolean {
+  return chat.messages.some((message) => message.kind === 'userText')
+}
+
+export async function openNewConversation(projectId?: string, taskId?: string) {
+  const { conversations, drafts, runStates, hydrate } = useAppStore.getState()
+  // 未发送的草稿没有历史入口，回到同一项目或任务时继续编辑。
+  const pending = conversations.find(({ id, messages, environment: { project } }) => {
+    const draft = drafts[id]
+    return !messages.length && !runStates[id] && project?.projectId === projectId && project?.taskId === taskId &&
+      (draft?.text.trim() || draft?.files.length || draft?.quotes?.length)
+  })
+  hydrate(pending
+    ? await window.api.selectConversation(pending.id)
+    : await window.api.createConversation(projectId, taskId))
+}
+
 export function openSnippet(path: string, snippet: string) {
   useAppStore.setState({ deliveryVisible: true, deliveryTab: '交付成果', reading: { path, snippet } })
 }

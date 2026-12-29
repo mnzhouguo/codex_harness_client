@@ -2,7 +2,7 @@ import { AppDialog } from '../AppDialog'
 import { useEffect, useRef, useState } from 'react'
 import { Search } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
-import { useAppStore } from '../../stores/app_store'
+import { hasUserMessage, useAppStore } from '../../stores/app_store'
 
 export function GlobalSearch({ close }: { close: () => void }) {
   const dialog = useRef<HTMLDivElement>(null)
@@ -14,7 +14,7 @@ export function GlobalSearch({ close }: { close: () => void }) {
   const tabs = ['全部', '对话', '项目', '任务']
   const rows = [
     ...conversations
-      .filter((c) => !c.archived)
+      .filter((c) => !c.archived && hasUserMessage(c))
       .map((c) => ({
         tab: 1,
         name: c.title,

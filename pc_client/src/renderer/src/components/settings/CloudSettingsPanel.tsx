@@ -57,7 +57,7 @@ function OntologySettings() {
   }
   return <div className="settings-card">
     <header><div><h2>项目本体</h2>
-      <p>在「项目工作空间 → 本体能力」选择接入方式。使用团队服务时无需填写 MCP 凭证。</p></div></header>
+      <p>填写本体 MCP 地址和凭证文件，再到「项目工作空间 → 本体能力」启用。</p></div></header>
     <SettingsField label="团队本体连接器 ID" description="项目授权此连接器时自动启用。留空则仅按项目开关判断。"
       value={draft.connectorId} disabled={busy} onChange={e => change({ connectorId: e.target.value })} />
     <details className="bridge-settings">

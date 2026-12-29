@@ -98,8 +98,8 @@ const projectStarters = [
   {
     icon: ChartColumn,
     title: '项目复盘',
-    detail: '对比计划和实际进度',
-    prompt: '根据当前项目资料，对比计划与实际进度，标明延期风险和待确认项。',
+    detail: '对比目标计划和实际进度',
+    prompt: '根据当前项目资料，对比目标计划与实际进度，标明延期风险和待确认项。',
   },
   {
     icon: NotebookPen,

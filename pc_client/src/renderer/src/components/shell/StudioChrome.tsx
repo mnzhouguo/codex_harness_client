@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { GlobalSearch } from './GlobalSearch'
 import { Minus, Square, X, Search, Funnel, Check } from 'lucide-react'
-import { useAppStore } from '../../stores/app_store'
+import { openNewConversation, useAppStore } from '../../stores/app_store'
 import { WorkspaceIcon } from '../ui/WorkspaceIcon'
 
 export function StudioChrome({
@@ -36,9 +36,7 @@ export function StudioChrome({
   const navigate = useNavigate()
   const inChat = useLocation().pathname === '/'
   const newChat = useCallback(async () => {
-    const snapshot = await window.api.createConversation()
-    useAppStore.getState().hydrate(snapshot)
-
+    await openNewConversation()
     navigate('/')
     requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus())
   }, [navigate])

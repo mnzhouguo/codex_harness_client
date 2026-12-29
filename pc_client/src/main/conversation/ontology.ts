@@ -1,21 +1,6 @@
-import { config } from '../../core/client_config'
 import { isProjectMember } from '../project/team_client'
 import { readProjectContext } from './ontology_mcp'
 import type { WorkSnapshot } from '../../shared/models/project'
-
-type Context = {
-  project: string
-  space: number
-  stamp: string
-  modelVersion?: number
-  mappingVersion?: number
-  helixVersion?: string
-  plans?: { id: string; stage: string; due: string; rev: string }[]
-  limited?: string[]
-  requirements: { asset: string; version: number; paragraph: string; text: string }[]
-  members: { id: string }[]
-  assignments: { plan: string; member: string }[]
-}
 
 export async function ontologyContext(
   work: WorkSnapshot,
@@ -25,77 +10,19 @@ export async function ontologyContext(
 ) {
   const p = work.projects?.find(item => item.id === projectId)
   if (!p || p.phase === 'archived' || work.error || !work.me || !isProjectMember(p, work.me)) return
-  const members = new Set([p.owner, ...(p.members ?? [])])
-  const people = work.people?.filter((m) => members.has(m.id) && !m.disabled) ?? []
-  const name = (id?: string) =>
-    people.find((m) => m.id === id)?.fullName || people.find((m) => m.id === id)?.name
-  const current = {
-    source: '当前项目服务，只读。新排期和分工属于草案，尚未提交。',
-    plans: p.plans?.slice(0, config.ontology.plans).map((a) => ({
-      title: a.title,
-      stage: a.stage,
-      due: a.due,
-      assignee: a.assignee ? name(a.assignee) || '姓名不可见' : '未指派',
-    })),
-    members: people.map((m) => ({ name: name(m.id), position: m.position })),
+  const scope = {
+    project: projectId, space, member: work.me, today: new Date().toLocaleDateString('sv-SE'),
+    context: undefined, mappingVersion: undefined,
   }
-  if (!bridge) return current
+  if (!bridge) return scope
   try {
-    const projection: Context = await readProjectContext(
-      p.id,
-      work.me,
-      space,
-      true, bridge,
-    )
-    if (
-      projection.project !== p.id ||
-      projection.space !== space ||
-      !projection.members.some((m) => m.id === work.me)
-    )
-      return current
-    const requirements = projection.requirements
-      .flatMap((r) => {
-        const asset = p.assets?.find(
-          (a) => a.id === r.asset && a.version === r.version && a.available !== false,
-        )
-        return asset
-          ? [
-              {
-                asset: asset.id,
-                source: asset.name,
-                version: r.version,
-                paragraph: r.paragraph,
-                text: r.text.slice(0, config.ontology.excerptLength),
-              },
-            ]
-          : []
-      })
-      .slice(0, config.ontology.requirements)
-    const verifiedAssignments = projection.assignments.flatMap((a) => {
-      const plan = p.plans?.find((t) => t.id === a.plan && t.assignee === a.member)
-      return plan && name(a.member) ? [{ plan: plan.title, member: name(a.member) }] : []
-    })
-    return {
-      ...current,
-      source: '已核对的计划和分工是业务记录，只有新建议尚未提交。资料仅供引用。未加载或不可见不等于不存在。',
-      queriedAt: projection.stamp,
-      mappingVersion: projection.mappingVersion,
-      helixVersion: projection.helixVersion,
-      limited: projection.limited,
-      verifiedPlans: projection.plans?.flatMap((row) => {
-        const plan = p.plans?.find(
-          (t) => t.id === row.id && t.stage === row.stage && (t.due || '') === row.due,
-        )
-        return plan
-          ? [{ id: row.id, title: plan.title, stage: row.stage, due: row.due, revision: row.rev }]
-          : []
-      }),
-      modelVersion: projection.modelVersion,
-      requirementsStatus: requirements.length ? '已读取可见段落' : '没有可核对的可见段落',
-      requirements,
-      verifiedAssignments,
-    }
+    const result = await readProjectContext(projectId, work.me, space, true, bridge)
+    if (result.project !== projectId || result.space !== space ||
+        !result.members?.some((m: { id: string }) => m.id === work.me)) return scope
+    return { ...scope, ontology: result.ontology, modelVersion: result.modelVersion,
+      mappingVersion: result.mappingVersion, limited: result.limited, context: result.context }
   } catch {
-    return { ...current, ontology: '本体实时查询不可用，仅有当前项目资料' }
+    // Discovery tools still use independently authorized calls.
+    return scope
   }
 }

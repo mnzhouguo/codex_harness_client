@@ -36,14 +36,14 @@ export type Task = {
   experts?: { id: string }[]
 }
 
-export type OntologyMode = 'auto' | 'off' | 'team' | 'bridge'
+export type OntologyMode = 'auto' | 'off' | 'bridge'
 
 export function projectOntology(project: Project | undefined, mode: OntologyMode = 'auto', connector?: string) {
   if (!project || project.phase === 'archived' || mode === 'off') return
   const enabled = project.ontology?.enabled ?? project.ontologyEnabled
   if (enabled === false) return
-  if (mode === 'bridge' || mode === 'team') return mode
-  if (enabled || (connector && project.connectors?.includes(connector))) return 'team'
+  if (mode === 'bridge') return mode
+  if (enabled || (connector && project.connectors?.includes(connector))) return 'bridge' as const
 }
 
 export type Project = {

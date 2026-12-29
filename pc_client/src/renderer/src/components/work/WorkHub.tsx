@@ -79,7 +79,7 @@ export function WorkHub() {
             <input
               type="search"
               aria-label="搜索任务"
-              placeholder="搜索任务、项目或计划"
+              placeholder="搜索任务、项目或目标计划"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />

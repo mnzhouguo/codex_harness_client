@@ -44,6 +44,7 @@ export function restoreConversation(
   return {
     id: chat.id,
     title: chat.title,
+    approvalMode: chat.approvalMode === 'auto' ? 'auto' : 'ask',
     messages: chat.messages,
     updatedAt: chat.updatedAt,
     pinned: chat.pinned,
@@ -67,7 +68,7 @@ export function restoreConversation(
   }
 }
 
-export function resolveProject(work: WorkSnapshot, owner: string, projectId: string, taskId?: string) {
+function projectScope(work: WorkSnapshot, owner: string, projectId: string, taskId?: string) {
   if (work.error || !owner || work.me !== owner) throw new Error('无法确认项目身份，请刷新项目后重试')
   const project = work.projects?.find((p) => p.id === projectId)
   if (!project || !isProjectMember(project, owner)) throw new Error('项目不存在或你已不在项目中')
@@ -84,6 +85,28 @@ export function resolveProject(work: WorkSnapshot, owner: string, projectId: str
     skillIds: [...(task?.skills ?? project.skills ?? [])],
     connectorIds: [...(task?.connectors ?? project.connectors ?? [])],
   }
+  return { context, project, task }
+}
+
+// 历史对话只提供项目、任务和已选专家的标识。展示时按当前成员权限重新取值。
+export function projectChatView(chat: Conversation, work: WorkSnapshot): Conversation {
+  const env = chat.environment
+  const ref = env.project
+  if (!ref) return chat
+  let project: ProjectContext
+  try {
+    project = projectScope(work, chat.ownerId, ref.projectId, ref.taskId).context
+  } catch {
+    project = { ...ref, expertIds: [], skillIds: [], connectorIds: [] }
+  }
+  const selected = env.expertEmployeeId
+  const expertRole = selected && project.expertIds.includes(selected)
+    ? work.agents?.find(agent => agent.id === selected)?.role : undefined
+  return { ...chat, environment: { ...env, project, expertRole } }
+}
+
+export function resolveProject(work: WorkSnapshot, owner: string, projectId: string, taskId?: string) {
+  const { context, project, task } = projectScope(work, owner, projectId, taskId)
   const description = JSON.stringify({
     project: project.title,
     goal: project.goal,

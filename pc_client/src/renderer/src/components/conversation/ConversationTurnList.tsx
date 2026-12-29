@@ -292,12 +292,8 @@ export function ConversationTurnList({
                 if (r.rolledBack)
                   return (
                     <details className="ontology-preview" key={i}>
-                      <summary>事务验证通过 · 已回滚 · 未写入正式计划</summary>
-                      <p>
-                        事务内共 {r.simulation.plans} 条计划、{r.simulation.tasks} 条任务、
-                        {r.simulation.events.length} 条事件。关键路径 {r.simulation.analysis.minimumDays} 天。
-                      </p>
-                      <p>{r.simulation.analysis.criticalPath.join(' → ')}</p>
+                      <summary>事务验证通过 · 已回滚 · 未写入业务数据</summary>
+                      <pre>{JSON.stringify(r.simulation, null, 2)}</pre>
                       <small>预览编号 {r.previewId}</small>
                     </details>
                   )

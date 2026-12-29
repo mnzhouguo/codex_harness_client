@@ -41,7 +41,7 @@ export function TaskDialog({ project, task, planId, person, onClose, startChat }
     const fields = Object.fromEntries(form)
     if (!String(fields.title).trim()) return fail('请填写任务名称')
     if (!String(fields.criteria).trim()) return fail('请填写验收标准')
-    if (!plans.some(p => p.id === plan)) return fail('请选择关联计划')
+    if (!plans.some(p => p.id === plan)) return fail('请选择关联目标计划')
     if (cancelling && !await ask({ title: '取消这条任务？', message: '保留任务记录，之后可恢复为待处理。',
       action: '确认取消任务', danger: true })) return
     setBusy(true)
@@ -98,9 +98,9 @@ export function TaskDialog({ project, task, planId, person, onClose, startChat }
             <input required readOnly={readOnly} name="title" maxLength={160} defaultValue={task?.title} placeholder="要完成什么工作？" />
           </label>
           <div className="task-fields">
-            <label>关联计划
+            <label>关联目标计划
               <select required disabled={readOnly} name="plan" value={plan} onChange={e => setPlan(e.target.value)}>
-                <option value="">选择项目计划</option>
+                <option value="">选择目标计划</option>
                 {plans.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
               </select>
             </label>

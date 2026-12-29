@@ -56,7 +56,7 @@ function describe({ op, detail: d }: Event, project: Project): Pick<Entry, 'acti
   }
 }
 
-// 动态仅使用团队服务能确认的时间和内容。计划只有最后一次更新时间，任务快照没有操作时间。
+// 动态仅使用团队服务能确认的时间和内容。目标计划只有最后一次更新时间，任务快照没有操作时间。
 export function projectActivity(project: Project) {
   const entries: Entry[] = []
   const events = [...(project.events ?? [])].sort((a, b) => b.created - a.created || b.rev - a.rev)
@@ -75,7 +75,7 @@ export function projectActivity(project: Project) {
   for (const plan of project.plans ?? []) {
     if (!plan.updated || !Number.isFinite(new Date(plan.updated).getTime())) continue
     entries.push({ key: 'plan-' + plan.id, time: plan.updated, day: dateKey(plan.updated), kind: 'plan',
-      action: plan.rev === 0 ? '新建计划' : '更新计划', note: plan.title })
+      action: plan.rev === 0 ? '新建目标计划' : '更新目标计划', note: plan.title })
   }
   return entries.sort((a, b) => b.time - a.time)
 }

@@ -134,17 +134,16 @@ export function LocalWorkspaceDialog({ id, onClose }: { id: string; onClose: () 
             <small>留空使用默认路径，保存时创建缺少的目录。历史对话沿用原工作目录。<br />设置仅对本机当前账号生效。相关路径和选用的内容会发送给当前模型。</small>
           </> : section === 'ontology' ? <>
             <h3>项目本体能力</h3>
-            <small>查询项目计划、成员和风险，预览变更后再确认写入。仅影响本机当前账号的项目对话，任务对话保持原有权限。</small>
+            <small>项目对话通过 MCP 查询和预览。目标计划和任务表单也需要连接本体 MCP。</small>
             {denied && <small>团队已停用此项目的本体能力。</small>}
             {([
-              ['auto', '跟随项目配置', automatic ? '已获项目授权，将使用团队服务。' : '当前未启用。团队下发本体开关或授权连接器后自动启用。'],
-              ['team', '使用团队服务', '使用当前登录身份。每次调用均由团队服务核验项目权限。'],
+              ['auto', '跟随项目配置', automatic ? '已获项目授权，需连接本体 MCP 服务。' : '当前未启用。团队下发本体开关或授权连接器后自动启用。'],
               ['bridge', '使用独立 MCP 服务', bridgeReady ? '使用本机已设置的独立服务，服务须支持此项目。' : '请先在「设置 → 账号与团队」填写独立服务地址和凭证文件。'],
               ['off', '关闭', '仅使用常规对话和文件工具。'],
             ] as const).map(([mode, label, desc]) =>
               <label className="ontology-choice" key={mode}>
                 <input type="radio" name="ontology" checked={mode === (data.ontologyMode ?? 'auto')}
-                  disabled={busy || (mode === 'bridge' && !bridgeReady) || (denied && (mode === 'team' || mode === 'bridge'))}
+                  disabled={busy || (mode === 'bridge' && !bridgeReady) || (denied && mode === 'bridge')}
                   onChange={() => void update({ op: 'ontology', mode })} />
                 <span><strong>{label}</strong><small>{desc}</small></span>
               </label>)}

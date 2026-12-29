@@ -108,7 +108,7 @@ export function WorkProjectsHome() {
             <span>
               项目名称 <b>{projects.length}</b>
             </span>
-            <span>计划进度</span>
+            <span>目标计划进度</span>
             <span>成员</span>
             <span>任务</span>
             <span>最近更新</span>

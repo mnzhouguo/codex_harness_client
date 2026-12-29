@@ -27,35 +27,18 @@ afterEach(() => {
   vi.resetAllMocks()
 })
 
-it('only adds receipts from visible assets and live assignments', async () => {
-  vi.mocked(readProjectContext).mockResolvedValue({
-    project: 'p',
-    space: 1,
-    stamp: '2026-12-24',
-    members: [{ id: 'm' }],
-    requirements: [
-      { asset: 'doc', version: 5, text: '可见需求' },
-      { asset: 'doc', version: 4, text: '过期内容' },
-    ],
-    assignments: [
-      { plan: 'plan', member: 'm' },
-      { plan: 'plan', member: 'other' },
-    ],
-  })
-  const result = await ontologyContext(work, 'p', 1, bridge)
-  expect(result).toMatchObject({
-    requirements: [{ text: '可见需求' }],
-    verifiedAssignments: [{ plan: '知识库', member: '甲' }],
-  })
-  expect(JSON.stringify(result)).not.toMatch(/过期内容|乙/)
+it('uses only scoped context supplied by the server, including unfamiliar domains', async () => {
+  const context = { equipment: [{ serial: 'demo' }] }
+  vi.mocked(readProjectContext).mockResolvedValue({ project: 'p', space: 1, members: [{ id: 'm' }], context })
+  expect(await ontologyContext(work, 'p', 1, bridge)).toMatchObject({ context })
+  for (const patch of [{project:'q'}, {space:2}, {members:[]}]) {
+    vi.mocked(readProjectContext).mockResolvedValue({ project:'p', space:1, members:[{id:'m'}], context, ...patch })
+    expect((await ontologyContext(work, 'p', 1, bridge))?.context).toBeUndefined()
+  }
 })
-it('does not send prompts or credentials and fails back to project data', async () => {
-  const request = vi.fn().mockRejectedValue(new Error('offline'))
-  vi.mocked(readProjectContext).mockImplementation(request)
-  expect(await ontologyContext(work, 'p', 1, bridge)).toMatchObject({
-    plans: [{ title: '知识库' }],
-  })
-  expect(JSON.stringify(request.mock.calls)).not.toMatch(/制定计划|authorization/i)
+it('does not substitute local records when discovery fails', async () => {
+  vi.mocked(readProjectContext).mockRejectedValue(new Error('offline'))
+  expect(JSON.stringify(await ontologyContext(work,'p',1,bridge))).not.toMatch(/知识库|原始需求/)
 })
 it('does not contact the bridge in native mode, after revocation or for archived projects', async () => {
   expect(() => resolveProject(work, 'other', 'p')).toThrow()
@@ -63,4 +46,20 @@ it('does not contact the bridge in native mode, after revocation or for archived
   await ontologyContext({ ...work, me: 'other' }, 'p', 7, bridge)
   await ontologyContext({ ...work, projects: [{...work.projects![0], phase: 'archived'}] }, 'p', 7, bridge)
   expect(readProjectContext).not.toHaveBeenCalled()
+})
+
+it('forwards discovered actions unchanged and rejects execution from the model', async () => {
+  const { dynamicOntology, ontologyTool } = await import('../src/main/conversation/ontology_tools')
+  expect(ontologyTool.description).not.toMatch(/ApplyProjectPlan|KnowledgeBase|assignee/)
+  const ontologyRequest = vi.fn().mockResolvedValue({ previewId:'demo', committed:false, changes:[] })
+  const service = { work, ontologyRequest } as any
+  const chat = { ownerId:'m', messages:[], environment:{ project:{projectId:'p'} } } as any
+  const input = {action:'InspectEquipment',serial:'a'}
+  await dynamicOntology(service,chat,{tool:'preview_action',inputJson:JSON.stringify(input)})
+  expect(ontologyRequest).toHaveBeenCalledWith(chat,'preview_action',input,undefined)
+  expect(chat.messages).toHaveLength(1)
+  for (const tool of ['execute_action','verify_action']) {
+    await expect(dynamicOntology(service,chat,{tool,inputJson:'{}'})).rejects.toThrow()
+  }
+  expect(ontologyRequest).toHaveBeenCalledTimes(1)
 })

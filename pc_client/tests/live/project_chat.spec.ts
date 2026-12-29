@@ -4,6 +4,35 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { launchLiveApp, sendTask, waitTurnDone } from './support/launch'
 
+test('旧项目对话可以选择新增授权的专家，撤权后发送前拦截', async () => {
+  const live = await launchLiveApp({})
+  const { page, team } = live
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  try {
+    await page.getByRole('link', { name: '项目', exact: true }).click()
+    await button('新建项目').click()
+    await page.getByLabel('项目名称').fill('授权验证')
+    await page.getByLabel('项目目标').fill('核对授权变化')
+    await button('创建项目').click()
+    await button('发起项目对话').click()
+    const picker = page.getByTitle('选择本对话专家（能力随专家隔离）')
+    await expect(picker).toContainText('选择专家')
+    const id = randomUUID()
+    team.agents.push({ id, role: '交付专家' })
+    team.projects[0].experts = [{ id }]
+    await picker.click()
+    await button('交付专家').click()
+    await expect(picker).toContainText('交付专家')
+    team.projects[0].experts = []
+    await page.getByLabel('对话消息').fill('验证撤权')
+    await page.getByLabel('对话消息').press('Enter')
+    await expect(page.getByText(/专家未授权/)).toBeVisible()
+    await expect(page.getByLabel('对话消息')).toHaveValue('验证撤权')
+  } finally {
+    await live.close()
+  }
+})
+
 test('首次发起项目对话可直接发送，产物保存在项目独立目录', async () => {
   const live = await launchLiveApp({})
   const { page } = live
@@ -30,7 +59,7 @@ test('首次发起项目对话可直接发送，产物保存在项目独立目�
   }
 })
 
-test('手工建立计划和任务，真实模型从任务对话获取关联计划与验收标准', async () => {
+test('手工建立目标计划和任务，真实模型从任务对话获取关联目标计划与验收标准', async () => {
   const live = await launchLiveApp({ space: 76 })
   const { page, team } = live
   const button = (name: string) => page.getByRole('button', { name, exact: true })
@@ -42,10 +71,10 @@ test('手工建立计划和任务，真实模型从任务对话获取关联计�
     await page.getByLabel('项目名称').fill('交付平台')
     await page.getByLabel('项目目标').fill('验收新接口')
     await button('创建项目').click()
-    await button('计划').click()
-    await button('新建计划').click()
-    await page.getByLabel('计划名称').fill(plan)
-    await button('创建计划').click()
+    await button('目标计划').click()
+    await button('新建目标计划').click()
+    await page.getByLabel('目标计划名称').fill(plan)
+    await button('创建目标计划').click()
     await button('查看「' + plan + '」的任务').click()
     await button('新建任务').click()
     await page.getByLabel('任务名称').fill('复核交付')
@@ -54,8 +83,8 @@ test('手工建立计划和任务，真实模型从任务对话获取关联计�
     await button('创建任务').click()
     await button('复核交付').click()
     await button('发起任务对话').click()
-    expect(team.calls).toEqual(['preview_action', 'execute_action'])
-    await sendTask(page, '请根据当前任务上下文，逐字告诉我关联计划的名称和验收标准。')
+    expect(team.calls).toEqual(['list_actions', 'preview_action', 'execute_action', 'list_actions', 'preview_action', 'execute_action'])
+    await sendTask(page, '请根据当前任务上下文，逐字告诉我关联目标计划的名称和验收标准。')
     await waitTurnDone(page)
     for (const code of [plan, criteria]) await expect(page.getByText(code, { exact: false }).last()).toBeVisible()
   } finally {

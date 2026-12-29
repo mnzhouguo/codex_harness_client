@@ -148,7 +148,7 @@ it('follows project authorization, checks membership again and isolates project,
   const a = app.chats.createConversation(project.id)
   const b = app.chats.createConversation(other.id)
   const mode = app.projects.ontologyMode.bind(app.projects)
-  expect(mode(a)).toBe('team')
+  expect(mode(a)).toBe('bridge')
   expect(mode({ ...a, workspaceId: 2 })).toBeUndefined()
   expect(mode({ ...a, ownerId: 'someone' })).toBeUndefined()
   expect(mode({ ...a, ontologyOptOut: true })).toBeUndefined()
@@ -161,14 +161,17 @@ it('follows project authorization, checks membership again and isolates project,
   app.workspace.local.update(key, { op: 'ontology', mode: 'off' })
   expect(mode(b, { me, projects: [{ ...other, ontologyEnabled: true }] })).toBeUndefined()
   project.title = '改名后'
+  const transport = await import('../src/main/conversation/ontology_mcp')
+  const send = vi.spyOn(transport,'callOntology').mockResolvedValueOnce({ok:true})
   await expect(operation(app.projects, a, 'query_objects', {})).resolves.toEqual({ ok: true })
   const scope = { project: project.id, thread: a.id, tool: 'query_objects' }
   expect(request).toHaveBeenNthCalledWith(1, expect.objectContaining({ op: 'ontology_ticket', ...scope }))
-  expect(request).toHaveBeenNthCalledWith(2, expect.objectContaining({ op: 'ontology', ...scope, ticket: 'sample' }))
+  expect(send).toHaveBeenCalledWith(scope.tool,expect.objectContaining({project:scope.project,thread:a.id,input:{},ticket:'sample'}),app.settings.ontology)
+  send.mockRestore()
   await expect(operation(app.projects, a, 'execute_action', {})).rejects.toThrow('不允许')
   list.mockResolvedValue({ me, projects: [other] })
   await expect(operation(app.projects, a, 'query_objects', {})).rejects.toThrow('授权')
-  expect(request).toHaveBeenCalledTimes(2)
+  expect(request).toHaveBeenCalledTimes(1)
 })
 
 it('updates owned TOML settings without removing custom providers, features, user trust or tuning', () => {

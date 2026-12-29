@@ -13,7 +13,7 @@ test('非默认空间的新项目可按本机配置调用本体，真实模型�
     await button('创建项目').click()
     await button('项目工作空间').click()
     await button('本体能力').click()
-    await page.getByText('使用团队服务', { exact: true }).click()
+    await page.getByText('使用独立 MCP 服务', { exact: true }).click()
     await expect(page.getByText('已保存到本机')).toBeVisible()
     await button('完成').click()
     await button('发起项目对话').click()

@@ -1,5 +1,5 @@
+import { callOntology } from '../conversation/ontology_mcp'
 import { randomUUID } from 'node:crypto'
-import { config } from '../../core/client_config'
 import { canManageProject, taskPriority, taskStatuses, type WorkSnapshot } from '../../shared/models/project'
 import { isProjectMember, type TeamClient, type WorkData } from './team_client'
 
@@ -14,6 +14,7 @@ export async function saveProjectTask(
   work: WorkSnapshot,
   body: WorkData,
   current: () => boolean,
+  bridge: { bridgeUrl: string; keyFile: string },
 ) {
   const project = work.projects?.find(p => p.id === body.project)
   if (!project || !isProjectMember(project, work.me) || !canManageProject(project, work.me))
@@ -23,7 +24,7 @@ export async function saveProjectTask(
   const old = project.tasks?.find(t => t.id === id)
   if ((id !== undefined || rev !== undefined) && (!old || !Number.isSafeInteger(rev) || old.rev !== rev))
     throw Error('任务已变化，请刷新后重新查看')
-  if (!project.plans?.some(p => p.id === plan)) throw Error('请选择本项目的计划')
+  if (!project.plans?.some(p => p.id === plan)) throw Error('请选择本项目的目标计划')
   if (typeof status !== 'string' || !taskStatuses(old).some(s => s === status)) throw Error('不允许的任务状态转换')
   if (typeof priority !== 'string' || !Object.hasOwn(taskPriority, priority)) throw Error('优先级无效')
   if (typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > 365) throw Error('工期须为 1 至 365 天')
@@ -40,23 +41,41 @@ export async function saveProjectTask(
   const task = { id, title, plan, status, criteria, days, priority, assignee: assignee || null,
     due: due || null, description, dependencies }
 
-  // 手工表单只提交单条任务。预览和执行必须使用同一身份、项目和操作会话。
+  return submitForm(team, project.id, 'save_task', task, rev, current, bridge)
+}
+
+export async function submitForm(
+  team: TeamClient, project: string, operation: string, record: WorkData, rev: unknown,
+  current: () => boolean, bridge: { bridgeUrl: string; keyFile: string },
+) {
+  if (!bridge.bridgeUrl || !bridge.keyFile) throw Error('请先配置本体 MCP 服务')
   const thread = randomUUID()
-  const version = project.ontology?.version ?? config.ontology.teamVersion
   async function call(tool: string, input: WorkData) {
-    const scope = { project: body.project, thread, tool }
+    if (!current()) throw Error('项目本体未启用或登录身份已变化')
+    const scope = { project, thread, tool }
     const { ticket } = await team.request({ op: 'ontology_ticket', ...scope, previewId: input.previewId })
     if (!ticket || !current()) throw Error('登录身份已变化，请重新打开项目')
-    return team.request({ op: 'ontology', ...scope, input, ticket, version })
+    const result = await callOntology(tool, { project, thread, input, ticket }, bridge)
+    if (!current()) throw Error('登录身份已变化，请重新打开项目')
+    return result
   }
 
-  const preview = await call('preview_action', { action: 'ApplyProjectPlan', tasks: [task] })
-  const { previewId, changes } = preview
+  const capabilities = await call('list_actions', {})
+  const binding = capabilities.guide?.bindings?.[operation]
+  if (!binding || !binding.action || !binding.kind || !Object.hasOwn(capabilities.actions ?? {}, binding.action))
+    throw Error('当前本体未提供表单动作')
+  const { collection, action, kind } = binding
+  const remove = operation === 'delete_plan'
+  if (!remove && (typeof collection !== 'string' || !/^[A-Za-z][A-Za-z0-9_]*$/.test(collection) || collection === 'action'))
+    throw Error('本体表单绑定无效')
+  const input = remove ? { action, id: record.id } : { action, [collection]: [record] }
+  const { previewId, changes, committed, version } = await call('preview_action', input)
   const change = Array.isArray(changes) && changes.length === 1 && changes[0]
-  if (!current() || typeof previewId !== 'string' || !previewId || change?.kind !== 'Task' ||
-      !change.id || change.after?.id !== change.id || change.after.plan !== plan ||
-      (old ? change.id !== old.id || change.before?.rev !== rev : change.before != null))
-    throw Error('云端任务已变化，请刷新后重新查看')
+  if (committed !== false || version !== capabilities.version || typeof previewId !== 'string' || !previewId ||
+      change?.kind !== kind || !change.id ||
+      (record.id ? change.id !== record.id || change.before?.rev !== rev : change.before != null) ||
+      (remove ? change.after !== null : change.after?.id !== change.id || change.after.plan !== record.plan))
+    throw Error('云端数据已变化，请刷新后重新查看')
   const result = await call('execute_action', { previewId })
   if (result.receipt !== previewId) throw Error('无法确认云端结果，请刷新项目后核对')
   return { id: change.id }

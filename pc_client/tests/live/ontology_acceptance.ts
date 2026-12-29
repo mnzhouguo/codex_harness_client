@@ -27,7 +27,7 @@ async function run() {
     store.persist = () => {}
     store.settings.load({ ...env.state, codexBinaryPath: env.binary, codexHomePath: join(root, 'home') })
     store.settings.cloudWorkspaceId = session.space
-    store.workspace.local.update(projectKey(base, session.space, work.me!, p.id), { op: 'ontology', mode: 'team' })
+    store.workspace.local.update(projectKey(base, session.space, work.me!, p.id), { op: 'ontology', mode: 'bridge' })
     await store.projects.attach(session.client, work, true, false)
     const chat = store.chats.createConversation(p.id)
     store.workspace.setWorkDirectory(chat, root, true)

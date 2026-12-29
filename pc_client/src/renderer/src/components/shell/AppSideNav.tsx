@@ -14,7 +14,7 @@ import {
 import { ask, notify, requestText } from '../AppDialog'
 import { useRef, useState } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { useAppStore } from '../../stores/app_store'
+import { hasUserMessage, openNewConversation, useAppStore } from '../../stores/app_store'
 import { WorkspaceIcon } from '../ui/WorkspaceIcon'
 import defaultAvatar from '../../assets/default-avatar.svg'
 
@@ -44,6 +44,7 @@ export function AppSideNav({ filter }: { filter: string }) {
   const conversations = chats
     .filter(
       (c) =>
+        hasUserMessage(c) &&
         !!c.archived === archive &&
         (filter !== '执行中' || runs?.[c.id]) &&
         (filter !== '已置顶' || c.pinned),
@@ -130,7 +131,7 @@ export function AppSideNav({ filter }: { filter: string }) {
       }}
       key={chat.id}
       type="button"
-      className={`recent-row ${home && chat.messages.length > 0 && chat.id === activeId ? 'selected' : ''}`}
+      className={`recent-row ${home && chat.id === activeId ? 'selected' : ''}`}
       onClick={() => {
         navigate('/')
         void window.api
@@ -176,11 +177,10 @@ export function AppSideNav({ filter }: { filter: string }) {
         type="button"
         aria-label="新建对话"
         className={
-          'nav-row ' + (home && !chats.find((c) => c.id === activeId)?.messages.length ? 'selected' : '')
+          'nav-row ' + (home && !chats.some((c) => c.id === activeId && hasUserMessage(c)) ? 'selected' : '')
         }
         onClick={async () => {
-          const snap = await window.api.createConversation()
-          useAppStore.getState().hydrate(snap)
+          await openNewConversation()
           navigate('/')
         }}
       >

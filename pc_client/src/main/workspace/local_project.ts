@@ -79,6 +79,7 @@ export class LocalProjects {
     const data: LocalWorkspace = saved ? JSON.parse(saved) : {
       configured: false, suggestedRoot, overrides: {}, paths: directoryDefaults(suggestedRoot, {}), items: [],
     }
+    if (!['auto', 'off', 'bridge'].includes(data.ontologyMode ?? 'auto')) data.ontologyMode = 'auto'
     this.cache.set(key, data)
     return data
   }
@@ -125,7 +126,7 @@ export class LocalProjects {
     let next: LocalWorkspace = { ...old }
     if (action.op === 'configure') next = configure(action.paths, old.suggestedRoot, old)
     else if (action.op === 'ontology') {
-      if (!['auto', 'off', 'team', 'bridge'].includes(action.mode)) throw Error('无效的本体模式')
+      if (!['auto', 'off', 'bridge'].includes(action.mode)) throw Error('无效的本体模式')
       next.ontologyMode = action.mode
     } else if (action.op === 'reset') {
       next = { ontologyMode: old.ontologyMode, configured: false, suggestedRoot: old.suggestedRoot, paths: directoryDefaults(old.suggestedRoot, {}), overrides: {}, items: [] }

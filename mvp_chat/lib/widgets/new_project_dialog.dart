@@ -455,8 +455,8 @@ class WorkProjectsTemplates {
     (
       id: 'delivery',
       title: '项目交付',
-      goal: '管理客户需求、计划、风险和周报，按节点验收交付成果。',
-      blurb: '管理客户需求、计划、风险和周报',
+      goal: '管理客户需求、目标计划、风险和周报，按节点验收交付成果。',
+      blurb: '管理客户需求、目标计划、风险和周报',
     ),
     (
       id: 'bug-qa',

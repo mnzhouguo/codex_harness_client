@@ -12,7 +12,7 @@ String _assetKindLabel(WorkData asset) {
   return '文件';
 }
 
-/// 选中项目后的商业级工作台：动态 / 计划 / 任务 / 资产 + 右侧项目配置。
+/// 选中项目后的商业级工作台：动态 / 目标计划 / 任务 / 资产 + 右侧项目配置。
 class WorkProjectWorkspace extends StatefulWidget {
   const WorkProjectWorkspace({
     super.key,
@@ -60,7 +60,7 @@ class _WorkProjectWorkspaceState extends State<WorkProjectWorkspace> {
 
   static const _tabs = [
     (Icons.forum_outlined, '动态'),
-    (Icons.view_kanban_outlined, '计划'),
+    (Icons.view_kanban_outlined, '目标计划'),
     (Icons.checklist_rtl_outlined, '任务'),
     (Icons.folder_open_outlined, '资产'),
   ];
@@ -185,7 +185,7 @@ class _WorkProjectWorkspaceState extends State<WorkProjectWorkspace> {
         _ => assets.length,
       };
 
-  /// 输入框顶部上下文：优先进行中计划，否则项目名。
+  /// 输入框顶部上下文：优先进行中目标计划，否则项目名。
   String get _composerContext {
     for (final item in plans) {
       if (item['status'] == 'doing') {
@@ -355,7 +355,7 @@ class _WorkProjectWorkspaceState extends State<WorkProjectWorkspace> {
       children: [
         _Toolbar(
           leading: Text(
-            plans.isEmpty ? '计划看板' : '${plans.length} 项计划',
+            plans.isEmpty ? '目标计划看板' : '${plans.length} 项目标计划',
             style: AppTheme.caption,
           ),
           actions: [

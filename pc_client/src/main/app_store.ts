@@ -7,6 +7,7 @@ import { collectDeliveredFiles } from '../core/file_delivery'
 import type { AppSnapshot } from '../shared/app_snapshot'
 import { SessionService, type SessionStorage } from './account/session_service'
 import { ConversationService } from './conversation/conversation_service'
+import { projectChatView } from './conversation/environment'
 import { Brainstorms } from './meeting/brainstorms'
 import { summarizeMeeting } from './meeting/meeting_service'
 import { ProjectService } from './project/project_service'
@@ -122,7 +123,7 @@ export class AppStore {
     const conversations = chats.visible
     return {
       ontologyJob:this.ontologyJob?{id:this.ontologyJob.id,message:this.ontologyJob.message}:undefined,
-      conversations,
+      conversations: conversations.map(chat => chat === active ? projectChatView(chat, this.projects.work) : chat),
       activeId: chats.activeId,
       workDirectory: workspace.workDirectory,
       groups: workspace.listGroups(conversations, active),

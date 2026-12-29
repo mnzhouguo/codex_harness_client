@@ -9,25 +9,25 @@ import type { Project, WorkSnapshot } from '../../shared/models/project'
 import type { SessionService } from '../account/session_service'
 import type { SettingsService } from '../settings/settings_service'
 import { ProjectAssetsStore } from './project_assets'
-import { saveProjectTask } from './project_task'
+import { saveProjectTask, submitForm } from './project_task'
 import type { TeamClient, WorkData } from './team_client'
 
 function planCommand(work: WorkSnapshot, body: WorkData) {
   const p = work.projects?.find(item => item.id === body.project)
   if (!p || !isProjectMember(p, work.me) || !canManageProject(p, work.me))
-    throw Error('当前项目不允许修改计划')
-  if (work.error) throw Error('请先刷新项目，确认云端计划已加载')
+    throw Error('当前项目不允许修改目标计划')
+  if (work.error) throw Error('请先刷新项目，确认云端目标计划已加载')
   const { op, id, rev, title, stage, description = '', assignee, due } = body
   const command: WorkData = { op, project: p.id }
   if (op === 'delete_plan' || id !== undefined || rev !== undefined) {
     const plan = p.plans?.find(item => item.id === id)
-    if (!plan || !Number.isSafeInteger(rev) || rev !== plan.rev) throw Error('计划已变化，请刷新后重新查看')
+    if (!plan || !Number.isSafeInteger(rev) || rev !== plan.rev) throw Error('目标计划已变化，请刷新后重新查看')
     Object.assign(command, { id, rev })
   }
   if (op === 'delete_plan') return command
-  if (typeof title !== 'string' || !title.trim() || title.trim().length > 80) throw Error('计划名称需为 1 至 80 个字')
-  if (typeof description !== 'string' || description.length > 2000) throw Error('计划说明不能超过 2000 个字')
-  if (typeof stage !== 'string' || !Object.hasOwn(planStages, stage)) throw Error('计划状态无效')
+  if (typeof title !== 'string' || !title.trim() || title.trim().length > 80) throw Error('目标计划名称需为 1 至 80 个字')
+  if (typeof description !== 'string' || description.length > 2000) throw Error('目标计划说明不能超过 2000 个字')
+  if (typeof stage !== 'string' || !Object.hasOwn(planStages, stage)) throw Error('目标计划状态无效')
   if (assignee && (typeof assignee !== 'string' || !p.members?.includes(assignee) ||
       work.people?.some(person => person.id === assignee && person.disabled))) throw Error('请选择有效的项目成员')
   if (due && (typeof due !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(due))) throw Error('截止日期无效')
@@ -167,13 +167,10 @@ export class ProjectService {
     const scope = { project, thread: chat.id, tool }
     const connection = this.settings.ontology
     const valid = () => team === this.team && this.ontologyMode(chat, work) === mode &&
-      (mode !== 'bridge' || (connection.bridgeUrl === this.settings.bridgeUrl && connection.keyFile === this.settings.keyFile))
+      connection.bridgeUrl === this.settings.bridgeUrl && connection.keyFile === this.settings.keyFile
     const { ticket } = await team.request({ op: 'ontology_ticket', ...scope, previewId })
     if (!ticket || !valid()) throw Error('本体授权已失效')
-    const version = work.projects?.find(p => p.id === project)?.ontology?.version ?? config.ontology.teamVersion
-    const result = mode === 'team'
-      ? await team.request({ op: 'ontology', ...scope, input, ticket, version })
-      : await callOntology(tool, { project, thread: chat.id, input, ticket }, connection)
+    const result = await callOntology(tool, { project, thread: chat.id, input, ticket }, connection)
     if (!valid()) throw Error('本体会话已变更')
     return result
   }
@@ -212,8 +209,14 @@ export class ProjectService {
       const client = this.team
       const command = body.op === 'save_task' ? null : planCommand(this.work, body)
       try {
-        return command ? await client.request(command)
-          : await saveProjectTask(client, this.work, body, () => client === this.team)
+        const { cloudBaseUrl, cloudWorkspaceId, ontology } = this.settings
+        const key = projectKey(cloudBaseUrl, cloudWorkspaceId, this.work.me!, String(body.project))
+        const valid = () => client === this.team && this.local.get(key).ontologyMode !== 'off' &&
+          this.work.projects?.some(p => p.id === body.project && projectOntology(p, 'bridge') === 'bridge') === true &&
+          ontology.bridgeUrl === this.settings.bridgeUrl && ontology.keyFile === this.settings.keyFile
+        if (!command) return await saveProjectTask(client, this.work, body, valid, ontology)
+        const { op, project, rev, ...record } = command
+        return await submitForm(client, String(project), String(op), record, rev, valid, ontology)
       } finally {
         // 写入成功或版本冲突后均回读云端，保留服务端分配的 ID 和版本。
         if (client === this.team) await this.refresh()

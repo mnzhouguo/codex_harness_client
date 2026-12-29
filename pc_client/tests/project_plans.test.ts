@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { writeFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -21,6 +21,9 @@ beforeEach(async () => {
   config.team.baseUrl = team.base
   app = new AppStore({ storeRoot: root })
   app.load()
+  const keyFile = join(root, 'mcp.key')
+  writeFileSync(keyFile, team.key)
+  app.settings.update({ontology:{bridgeUrl:team.base,keyFile}})
   await app.requestWork({ op: 'login', name: 'tester', password: 'local-test' })
   await app.requestWork({ op: 'create', title: '交付', goal: '完成验收' })
   project = current().id
@@ -37,7 +40,9 @@ afterEach(async () => {
 it('round-trips plan fields via the signed-in team, including revision zero and clearing optional fields', async () => {
   const request = vi.spyOn(TeamClient.prototype, 'request')
   await app.requestWork({ ...save, project, tool: 'untrusted', arbitrary: true })
-  expect(request).toHaveBeenNthCalledWith(1, { ...save, title: '接口评审', project, description: '' })
+  expect(team.calls).toEqual(['list_actions','preview_action','execute_action'])
+  expect(current().plans![0]).toMatchObject({title:'接口评审',description:''})
+  expect(current().plans![0]).not.toHaveProperty('arbitrary')
   const { id, rev } = current().plans![0]
   expect(id).toBeTruthy()
   expect(rev).toBe(0)
@@ -49,7 +54,7 @@ it('round-trips plan fields via the signed-in team, including revision zero and 
   expect(readFileSync(join(root, config.storage.desktop), 'utf8')).not.toContain('接口评审')
   const remove = { op: 'delete_plan', id, project, rev: 1 }
   await app.requestWork({ ...remove, title: 'ignore' })
-  expect(request).toHaveBeenCalledWith(remove)
+  expect(request.mock.calls.some(([body])=>['delete_plan','save_plan','ontology'].includes(String(body.op)))).toBe(false)
   expect(current().plans).toEqual([])
 })
 
@@ -59,9 +64,9 @@ it('refreshes rejected writes without overwriting concurrent changes', async () 
   const second = new TeamClient(team.base)
   await second.request({ op: 'login', name: 'tester', password: 'local-test' })
   await second.request({ ...save, project, id, rev, title: '其他人的修改' })
-  await expect(app.requestWork({ ...save, project, id, rev })).rejects.toThrow('计划已变化')
+  await expect(app.requestWork({ ...save, project, id, rev })).rejects.toThrow('云端数据已变化')
   expect(current().plans![0]).toMatchObject({ title: '其他人的修改', rev: 1 })
-  await expect(app.requestWork({ op: 'delete_plan', project, id, rev })).rejects.toThrow('计划已变化')
+  await expect(app.requestWork({ op: 'delete_plan', project, id, rev })).rejects.toThrow('目标计划已变化')
   expect(current().plans).toHaveLength(1)
 })
 

@@ -9,7 +9,6 @@
   "ontology": {
     "mcpRoute": "/mcp",
     "jobsRoute": "/desktop",
-    "teamVersion": "1",
     "protocol": "2025-06-18",
     "clientName": "enterprise-desktop",
     "clientVersion": "1.0",

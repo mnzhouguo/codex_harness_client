@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown, Search } from 'lucide-react'
 import './project-tasks.css'
 
 type ToolbarProps = {
-  kind: '任务' | '计划'
+  kind: '任务' | '目标计划'
   groups: Record<string, unknown[]>
   scope: string
   setScope: (scope: string) => void

@@ -97,19 +97,25 @@ it('shows local settings even when the new project has not arrived through state
   expect(await screen.findByRole('button', { name: '项目工作空间' }, { timeout: 5000 })).toBeTruthy()
 })
 
+it('shows the new plan label without rewriting a saved title', () => {
+  open('/projects/pc', [{ ...project, plans: [{ id: '1', stage: 'doing', title: '原有计划书' }] }])
+  fireEvent.click(screen.getByRole('button', { name: '查看目标计划' }))
+  expect(within(screen.getByRole('region', { name: '目标计划' })).getByText('原有计划书')).toBeTruthy()
+})
+
 it('keeps project access and plan progress consistent from directory to board', () => {
   open('/projects')
   expect(screen.getByRole('button', { name: '新建项目' }).hasAttribute('disabled')).toBe(true)
   fireEvent.click(screen.getByText('1 / 2'))
   expect(Array.from(document.querySelectorAll('.project-tabs button span'), (el) => el.textContent)).toEqual([
     '动态',
-    '计划',
+    '目标计划',
     '任务',
     '资产',
   ])
   expect(screen.getByText('创建项目')).toBeTruthy()
   expect(screen.getByText('已完成 1 / 2')).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: '查看计划' }))
+  fireEvent.click(screen.getByRole('button', { name: '查看目标计划' }))
   expect(screen.getByText('导出周报').closest('section')?.dataset.stage).toBe('doing')
   expect(screen.getByText('汇总任务').closest('section')?.dataset.stage).toBe('done')
   expect(screen.queryByRole('complementary')).toBeNull()
@@ -142,10 +148,10 @@ it('summarizes project events by day and operator and filters progress independe
   expect(screen.queryByText('更新项目设置')).toBeNull()
   expect(document.querySelector('.activity-row')?.textContent).toContain('导出周报')
   fireEvent.click(screen.getByText('团队变更'))
-  expect(screen.queryByText('更新计划')).toBeNull()
+  expect(screen.queryByText('更新目标计划')).toBeNull()
   fireEvent.click(screen.getByText('项目进展'))
   expect(screen.queryByText('添加了成员')).toBeNull()
-  expect(screen.getByText('更新计划')).toBeTruthy()
+  expect(screen.getByText('更新目标计划')).toBeTruthy()
 })
 
 it('shows verifiable delivery details and keeps long reports expandable', () => {
@@ -198,11 +204,11 @@ it('shows only the project grants even when the employee has other catalog entri
 it('uses stage tasks for progress when the project has no separate plans', () => {
   open('/projects/pc', [{ ...project, canManage: true, plans: [] }])
   expect(screen.getByText('已完成 0 / 2')).toBeTruthy()
-  expect(screen.queryByText('计划进度')).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: '计划' }))
-  expect(screen.getByRole('region', { name: '计划' }).textContent).toContain('生成周报')
+  expect(screen.queryByText('目标计划进度')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '目标计划' }))
+  expect(screen.getByRole('region', { name: '目标计划' }).textContent).toContain('生成周报')
   expect(screen.getByRole('button', { name: /生成周报/ }).hasAttribute('disabled')).toBe(true)
-  expect(screen.getByRole('button', { name: '新建计划' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: '新建目标计划' })).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: /^任务/ }))
   expect(screen.getByRole('heading', { name: '项目任务' })).toBeTruthy()
   expect(screen.queryByText('周报可导出')).toBeNull()
@@ -216,19 +222,19 @@ it('keeps plan search and scope across views and restores the complete board on 
     { ...project.plans![1], assignee: 'a', due: '2000-01-01' },
     { id: '3', title: '发布预告', stage: 'todo', assignee: 'b' },
   ] }])
-  fireEvent.click(screen.getByRole('button', { name: '查看计划' }))
+  fireEvent.click(screen.getByRole('button', { name: '查看目标计划' }))
   expect(screen.queryByText('发起项目对话')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '我负责的 2' }))
   expect(screen.queryByText('发布预告')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '已逾期 1' }))
-  const search = screen.getByLabelText('搜索项目计划')
+  const search = screen.getByLabelText('搜索项目目标计划')
   fireEvent.change(search, { target: { value: '研发' } })
   fireEvent.click(screen.getByText('列表'))
-  expect(screen.getByRole('table', { name: '计划列表' }).textContent).toContain('导出周报')
+  expect(screen.getByRole('table', { name: '目标计划列表' }).textContent).toContain('导出周报')
   expect(screen.getByRole('button', { name: '已逾期 1' }).getAttribute('aria-pressed')).toBe('true')
   fireEvent.change(search, { target: { value: '汇总' } })
   fireEvent.click(screen.getByText('看板'))
-  expect(screen.getByText('没有符合条件的计划')).toBeTruthy()
+  expect(screen.getByText('没有符合条件的目标计划')).toBeTruthy()
   fireEvent.click(screen.getByText('清除筛选'))
   expect(screen.getByText('发布预告').closest('section')?.dataset.stage).toBe('todo')
   expect(screen.getByText('汇总任务')).toBeTruthy()
@@ -244,7 +250,7 @@ it('sorts the plan list with undated plans last, preserves versions and keeps ta
     { ...project.plans![0], due: '2027-12-01', rev: 5 },
     { ...project.plans![1], due: '2027-01-01', rev: 4 },
   ] }])
-  fireEvent.click(screen.getByRole('button', { name: '查看计划' }))
+  fireEvent.click(screen.getByRole('button', { name: '查看目标计划' }))
   const progress = () => screen.getByRole('button', { name: '查看「导出周报」的任务' })
   expect(progress().textContent).toContain('1 / 2')
   fireEvent.click(screen.getByText('列表'))
@@ -256,18 +262,18 @@ it('sorts the plan list with undated plans last, preserves versions and keeps ta
   fireEvent.click(screen.getByText('截止日期'))
   expect(titles()).toEqual(['未排期', '导出周报', '汇总任务'])
   fireEvent.click(screen.getByText('导出周报'))
-  expect(screen.queryByText('删除计划')).toBeNull()
-  fireEvent.change(screen.getByLabelText('计划名称'), { target: { value: '导出文档' } })
+  expect(screen.queryByText('删除目标计划')).toBeNull()
+  fireEvent.change(screen.getByLabelText('目标计划名称'), { target: { value: '导出文档' } })
   await act(async () => { fireEvent.click(screen.getByText('保存更改')) })
   expect(window.api.workRequest).toHaveBeenCalledWith(expect.objectContaining({
     op: 'save_plan', id: '1', rev: 5, title: '导出文档', stage: 'doing',
   }))
   expect(progress().textContent).toContain('1 / 2')
   fireEvent.click(progress())
-  expect((screen.getByLabelText('按计划筛选') as HTMLSelectElement).value).toBe('1')
+  expect((screen.getByLabelText('按目标计划筛选') as HTMLSelectElement).value).toBe('1')
   expect(screen.queryByRole('dialog')).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: /^计划\s*3$/ }))
-  expect(screen.getByRole('table', { name: '计划列表' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: /^目标计划\s*3$/ }))
+  expect(screen.getByRole('table', { name: '目标计划列表' })).toBeTruthy()
 })
 
 it('shows paused and review plans together and keeps offline changes read-only in both views', () => {
@@ -275,14 +281,14 @@ it('shows paused and review plans together and keeps offline changes read-only i
     { id: '1', title: '已提测', stage: 'review', rev: 2 },
     { id: '2', title: '暂停发布', stage: 'paused', rev: 1 },
   ] }])
-  fireEvent.click(screen.getByRole('button', { name: '查看计划' }))
+  fireEvent.click(screen.getByRole('button', { name: '查看目标计划' }))
   act(() => useAppStore.setState({ work: { ...useAppStore.getState().work, error: '离线' } }))
   expect(screen.getByText('已提测').closest('section')?.dataset.stage).toBe('review')
   expect(screen.getByText('暂停发布').closest('section')?.dataset.stage).toBe('paused')
-  expect(screen.queryByText('新建计划')).toBeNull()
+  expect(screen.queryByText('新建目标计划')).toBeNull()
   fireEvent.click(screen.getByText('列表'))
   fireEvent.click(screen.getByText('已提测'))
-  expect(screen.getByRole('dialog', { name: '计划详情' })).toBeTruthy()
+  expect(screen.getByRole('dialog', { name: '目标计划详情' })).toBeTruthy()
   expect(screen.queryByText('保存更改')).toBeNull()
 })
 
@@ -290,14 +296,14 @@ it('moves a dropped card immediately without a banner and keeps it in place when
   const plan = { ...project.plans![0], rev: 4 }
   const editable = { ...project, canManage: true, plans: [plan] }
   open('/projects/pc', [editable])
-  fireEvent.click(screen.getByRole('button', { name: '查看计划' }))
+  fireEvent.click(screen.getByRole('button', { name: '查看目标计划' }))
   const state = useAppStore.getState()
   window.api.getState = vi.fn().mockResolvedValue({ ...state, work: {
     ...state.work, projects: [{ ...editable, plans: [{ ...plan, stage: 'review', rev: 5 }] }],
   } })
   const stage = () => screen.getByText(plan.title).closest('section')?.dataset.stage
   const source = screen.getByText(plan.title).closest('button')!
-  const target = screen.getByTitle('新建待验收计划').closest('section')!
+  const target = screen.getByTitle('新建待验收目标计划').closest('section')!
   fireEvent.dragStart(source, { dataTransfer: { setData: vi.fn() } })
   fireEvent.dragOver(target)
   expect(target.dataset.target).toBe('true')
@@ -315,9 +321,9 @@ it('moves a dropped card immediately without a banner and keeps it in place when
 it('leaves cancelled drags alone and rolls back a rejected move without inserting a board row', async () => {
   const plan = { ...project.plans![0], rev: 3 }
   open('/projects/pc', [{ ...project, canManage: true, plans: [plan] }])
-  fireEvent.click(screen.getByRole('button', { name: '查看计划' }))
+  fireEvent.click(screen.getByRole('button', { name: '查看目标计划' }))
   const source = screen.getByText(plan.title).closest('button')!
-  const target = screen.getByTitle('新建已完成计划').closest('section')!
+  const target = screen.getByTitle('新建已完成目标计划').closest('section')!
   const dataTransfer = { setData: vi.fn() }
   fireEvent.dragStart(source, { dataTransfer })
   fireEvent.dragOver(target)
@@ -328,7 +334,7 @@ it('leaves cancelled drags alone and rolls back a rejected move without insertin
   fireEvent.dragStart(source, { dataTransfer })
   fireEvent.drop(target)
   expect(screen.getByText(plan.title).closest('section')?.dataset.stage).toBe('done')
-  expect((await screen.findByRole('dialog', { name: '计划状态更新失败' })).textContent).toContain('云端拒绝更新')
+  expect((await screen.findByRole('dialog', { name: '目标计划状态更新失败' })).textContent).toContain('云端拒绝更新')
   fireEvent.click(screen.getByRole('button', { name: '知道了' }))
   expect(screen.getByText(plan.title).closest('section')?.dataset.stage).toBe('doing')
   expect(screen.queryByRole('status')).toBeNull()
@@ -336,16 +342,16 @@ it('leaves cancelled drags alone and rolls back a rejected move without insertin
 
 it('creates in the selected lane and preserves the form if the server rejects the change', async () => {
   open('/projects/pc', [{ ...project, canManage: true, plans: [], tasks: [] }])
-  fireEvent.click(screen.getByRole('button', { name: '计划' }))
-  fireEvent.click(screen.getByTitle('新建待验收计划'))
-  const title = screen.getByLabelText('计划名称') as HTMLInputElement
+  fireEvent.click(screen.getByRole('button', { name: '目标计划' }))
+  fireEvent.click(screen.getByTitle('新建待验收目标计划'))
+  const title = screen.getByLabelText('目标计划名称') as HTMLInputElement
   fireEvent.change(title, { target: { value: ' ' } })
-  fireEvent.click(screen.getByText('创建计划'))
+  fireEvent.click(screen.getByText('创建目标计划'))
   expect(window.api.workRequest).not.toHaveBeenCalled()
   fireEvent.change(title, { target: { value: '演示验收' } })
-  vi.mocked(window.api.workRequest).mockRejectedValueOnce(Error('计划名称重复'))
-  fireEvent.click(screen.getByText('创建计划'))
-  expect(await screen.findByText('计划名称重复')).toBeTruthy()
+  vi.mocked(window.api.workRequest).mockRejectedValueOnce(Error('目标计划名称重复'))
+  fireEvent.click(screen.getByText('创建目标计划'))
+  expect(await screen.findByText('目标计划名称重复')).toBeTruthy()
   expect(title.value).toBe('演示验收')
   expect(window.api.workRequest).toHaveBeenCalledWith({
     op: 'save_plan', project: 'pc', title: '演示验收', stage: 'review', description: '', assignee: '', due: '',
@@ -356,36 +362,36 @@ it('keeps unsaved text when the version changes and stops further updates', () =
   const plan = { ...project.plans![0], rev: 0 }
   const editable = { ...project, canManage: true, plans: [plan] }
   open('/projects/pc', [editable])
-  fireEvent.click(screen.getByRole('button', { name: '查看计划' }))
+  fireEvent.click(screen.getByRole('button', { name: '查看目标计划' }))
   fireEvent.click(screen.getByText(plan.title))
-  fireEvent.change(screen.getByLabelText('计划名称'), { target: { value: '本地编辑' } })
+  fireEvent.change(screen.getByLabelText('目标计划名称'), { target: { value: '本地编辑' } })
   const { work } = useAppStore.getState()
   act(() => useAppStore.setState({ work: { ...work, projects: [{ ...editable, plans: [{ ...plan, rev: 1 }] }] } }))
   expect(screen.getByRole('alert').textContent).toContain('修改或删除')
   expect(screen.getByDisplayValue('本地编辑').hasAttribute('readonly')).toBe(true)
   expect(screen.queryByText('保存更改')).toBeNull()
-  expect(screen.queryByText('删除计划')).toBeNull()
+  expect(screen.queryByText('删除目标计划')).toBeNull()
   expect(window.api.workRequest).not.toHaveBeenCalled()
 })
 
 it('requires explicit confirmation to delete a cloud plan', async () => {
   open('/projects/pc', [{ ...project, canManage: true, plans: [{ ...project.plans![0], rev: 0 }] }])
-  fireEvent.click(screen.getByRole('button', { name: '查看计划' }))
+  fireEvent.click(screen.getByRole('button', { name: '查看目标计划' }))
   fireEvent.click(screen.getByText('导出周报'))
-  fireEvent.click(screen.getByText('删除计划'))
+  fireEvent.click(screen.getByText('删除目标计划'))
   expect(window.api.workRequest).not.toHaveBeenCalled()
-  const dialog = within(screen.getByRole('dialog', { name: '删除计划？' }))
+  const dialog = within(screen.getByRole('dialog', { name: '删除目标计划？' }))
   await act(async () => { fireEvent.click(dialog.getByText('确认删除')) })
   expect(window.api.workRequest).toHaveBeenCalledWith({ op: 'delete_plan', project: 'pc', id: '1', rev: 0 })
 })
 
 it.each([{ canManage: false }, { canManage: true, phase: 'archived' }])('provides read-only plan details for %o', patch => {
   open('/projects/pc', [{ ...project, ...patch, plans: [{ ...project.plans![0], rev: 1 }] }])
-  fireEvent.click(screen.getByRole('button', { name: '查看计划' }))
-  expect(screen.queryByText('新建计划')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '查看目标计划' }))
+  expect(screen.queryByText('新建目标计划')).toBeNull()
   fireEvent.click(screen.getByText('导出周报'))
-  expect(screen.getByRole('dialog', { name: '计划详情' })).toBeTruthy()
-  expect(screen.queryByText('删除计划')).toBeNull()
+  expect(screen.getByRole('dialog', { name: '目标计划详情' })).toBeTruthy()
+  expect(screen.queryByText('删除目标计划')).toBeNull()
   expect(screen.queryByText('保存更改')).toBeNull()
 })
 
@@ -420,7 +426,7 @@ it('filters overdue work, combines owner, plan, status and search, and restores 
   fireEvent.click(screen.getByRole('button', { name: '已逾期 1' }))
   expect(rows()).toEqual(['生成周报'])
   fireEvent.click(screen.getByRole('button', { name: '我负责的 3' }))
-  fireEvent.change(screen.getByLabelText('按计划筛选'), { target: { value: '1' } })
+  fireEvent.change(screen.getByLabelText('按目标计划筛选'), { target: { value: '1' } })
   fireEvent.change(screen.getByLabelText('按状态筛选'), { target: { value: '已完成' } })
   expect(rows()).toEqual(['已签字'])
   fireEvent.change(screen.getByLabelText('搜索项目任务'), { target: { value: '周报以外' } })
@@ -436,19 +442,19 @@ it('guides managers to create a plan before adding tasks and keeps workflow step
   open('/projects/pc?task=mine', [{ ...project, canManage: true, plans: [] }])
   expect(screen.queryByText('新建任务')).toBeNull()
   expect(screen.queryByText('编辑任务')).toBeNull()
-  fireEvent.click(screen.getByText('前往计划'))
-  expect(screen.getByText('新建计划')).toBeTruthy()
+  fireEvent.click(screen.getByText('前往目标计划'))
+  expect(screen.getByText('新建目标计划')).toBeTruthy()
 })
 
 it('filters tasks from a plan and preselects that plan when creating a dependent task', async () => {
   open('/projects/pc', [{ ...project, canManage: true, tasks: [cloudTask] }])
-  fireEvent.click(screen.getByRole('button', { name: '查看计划' }))
+  fireEvent.click(screen.getByRole('button', { name: '查看目标计划' }))
   const link = screen.getByRole('button', { name: '查看「汇总任务」的任务' })
   expect(link.textContent).toContain('关联任务 0')
   fireEvent.click(link)
-  expect(screen.getByText('此计划还没有任务')).toBeTruthy()
+  expect(screen.getByText('此目标计划还没有任务')).toBeTruthy()
   fireEvent.click(screen.getByText('新建任务'))
-  expect((screen.getByRole('combobox', { name: '关联计划' }) as HTMLSelectElement).value).toBe('2')
+  expect((screen.getByRole('combobox', { name: '关联目标计划' }) as HTMLSelectElement).value).toBe('2')
   fireEvent.change(screen.getByLabelText('任务名称'), { target: { value: '验收' } })
   fireEvent.change(screen.getByLabelText('验收标准'), { target: { value: '签字' } })
   fireEvent.click(screen.getByText('前置任务'))
@@ -477,7 +483,7 @@ it('reads the saved task once when the state event has not arrived', async () =>
 it('keeps the original revision on reassignment and requires confirmation before cancelling', async () => {
   open('/projects/pc?task=mine', [{ ...project, canManage: true, tasks: [cloudTask] }])
   fireEvent.click(screen.getByRole('button', { name: '生成周报' }))
-  fireEvent.change(screen.getByRole('combobox', { name: '关联计划' }), { target: { value: '2' } })
+  fireEvent.change(screen.getByRole('combobox', { name: '关联目标计划' }), { target: { value: '2' } })
   fireEvent.change(screen.getByRole('combobox', { name: '任务状态' }), { target: { value: 'cancelled' } })
   fireEvent.click(screen.getByText('取消任务'))
   expect(window.api.workRequest).not.toHaveBeenCalled()

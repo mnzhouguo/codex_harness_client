@@ -2,7 +2,7 @@ import { _electron as electron, type Page } from '@playwright/test'
 import { once } from 'node:events'
 import { config } from '../../../src/core/client_config'
 import { startTestTeam } from './team'
-import { mkdirSync, rmSync } from 'node:fs'
+import { mkdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { loadLiveEnv, prepareStore, tempCwd } from './codex_test_env'
 
@@ -33,6 +33,10 @@ export async function launchLiveApp(opts: {
   }
   const team = await startTestTeam(opts.space)
   const storeRoot = prepareStore(cwd, env, team.base)
+  const keyFile = join(storeRoot,'mcp.key')
+  writeFileSync(keyFile, team.key)
+  const profile = join(storeRoot,config.storage.desktop)
+  writeFileSync(profile,JSON.stringify({...JSON.parse(readFileSync(profile,'utf8')),ontology:{bridgeUrl:team.base,keyFile}}))
   const wireLog = join(storeRoot, 'wire.log')
   const cleanup = () => {
     team.close()

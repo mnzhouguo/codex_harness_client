@@ -299,9 +299,11 @@ class ConversationRuntime {
         const session = await this.prepare(chat, settings)
         if (run.stopping) break
         const ontology = getOntology?.()
-        if(Boolean(chat.ontologyThread)!==Boolean(ontology))chat.threadId=null
+        if (Boolean(chat.ontologyThread) !== Boolean(ontology) || (ontology && chat.ontologyProtocol !== 2)) chat.threadId = null
+        chat.ontologyProtocol = ontology ? 2 : undefined
         chat.ontologyThread=Boolean(ontology)
         session.ontology=ontology
+        session.approvalMode = chat.approvalMode ?? 'ask'
         chat.threadId = await session.bindThread(env, chat.threadId)
         if (run.stopping) break
         const archived = files.length ? archiveChatFiles(env.cwd, chat.id, files) : []

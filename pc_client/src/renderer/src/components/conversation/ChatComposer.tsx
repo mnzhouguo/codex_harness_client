@@ -1,4 +1,5 @@
-import { Paperclip, Folder, Bot, Hammer, Link2, X, ShieldCheck, ChevronDown } from 'lucide-react'
+import { Paperclip, Folder, Bot, Hammer, Link2, X } from 'lucide-react'
+import { ApprovalPicker } from './ApprovalPicker'
 import { useEffect, useMemo, useState } from 'react'
 import { activeConversation, blankDraft, useAppStore } from '../../stores/app_store'
 import { cn } from '../../lib/utils'
@@ -28,6 +29,7 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
   const message = [...quotes, text].filter(Boolean).join('\n\n')
   const [menu, setMenu] = useState(false)
   const [expertMenu, setExpertMenu] = useState(false)
+  const [checkingExperts, setCheckingExperts] = useState(false)
   const tokens = useMemo(() => contextTokens(conv?.messages ?? [], message), [conv?.messages, message])
 
   useEffect(() => {
@@ -58,6 +60,8 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
   const query = text.match(/(?:^|\s)([@/])([^\s]*)$/)
   const current = state.work.projects?.find((p) => p.id === project?.projectId)
   const experts = state.work.agents?.filter((a) => project?.expertIds.includes(a.id)) ?? []
+  const selectedExpert = conv?.environment.expertEmployeeId
+  const unavailable = selectedExpert && !experts.some(a => a.id === selectedExpert)
   const local = project ? state.localWorkspace : undefined
   const localExperts = local?.items.filter(i => i.kind === 'experts') ?? []
   const localSkills = local?.items.filter(i => i.kind === 'skills') ?? []
@@ -92,28 +96,22 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
     })
     setIndex(0)
   }
+  const toggleExperts = () => {
+    setMenu(false)
+    setExpertMenu(!expertMenu)
+    if (expertMenu || !project || checkingExperts || experts.length) return
+    setCheckingExperts(true)
+    void window.api.workList()
+      .catch(error => editDraft(id, { error: String(error) }))
+      .finally(() => setCheckingExperts(false))
+  }
   const chooseExpert = (expert: string, localExpert?: string) => {
     setExpertMenu(false)
     void window.api
       .saveSettings({ conversationId: id, chatEdit: { expert, localExpert } })
       .catch((e) => editDraft(id, { error: String(e) }))
   }
-  const permissions = (
-    <button
-      type="button"
-      className="permission"
-      aria-label="运行环境"
-      title="运行环境"
-      onClick={() => {
-        state.setDeliveryTab('运行环境')
-        state.setDeliveryVisible(true)
-      }}
-    >
-      <ShieldCheck size={15} />
-      按需审批
-      <ChevronDown size={12} />
-    </button>
-  )
+  const permissions = conv && <ApprovalPicker key={id} chat={conv} />
   if (prompt) return <TurnPromptPanel key={id + prompt.requestId} />
 
   const submit = async () => {
@@ -290,10 +288,7 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
                     </button>
                     <hr />
                     <button
-                      onClick={() => {
-                        setMenu(false)
-                        setExpertMenu(true)
-                      }}
+                      onClick={toggleExperts}
                       disabled={running}
                     >
                       <Bot size={16} />
@@ -329,14 +324,12 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
                     className="expert-chip"
                     title="选择本对话专家（能力随专家隔离）"
                     disabled={running}
-                    onClick={() => {
-                      setMenu(false)
-                      setExpertMenu(!expertMenu)
-                    }}
+                    aria-expanded={expertMenu}
+                    onClick={toggleExperts}
                   >
                     <MaterialIcon name="badgeOutlined" size={16} />
                     <span className="expert-label">
-                      {conv?.environment.localExpert || conv?.environment.expertRole?.trim() || '选择专家'}
+                      {unavailable ? '请重新选择专家' : conv?.environment.localExpert || conv?.environment.expertRole?.trim() || '选择专家'}
                     </span>
                     <WorkspaceIcon name="chevronDown" size={16} />
                   </button>
@@ -361,7 +354,12 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
                         {i.name} · 本机
                       </button>
                     ))}
-                    {!experts.length && !localExperts.length && <small>项目尚未授权专家</small>}
+                    {!experts.length && !localExperts.length && <small>
+                      {checkingExperts ? '正在核对专家授权…'
+                        : state.work.error ? '暂时无法核对授权，请刷新项目'
+                        : project?.taskId ? '当前任务没有可用专家'
+                        : project ? '当前账号在此项目中没有可用专家' : '请在项目对话中选择专家'}
+                    </small>}
                   </div>
                 )}
               </div>
