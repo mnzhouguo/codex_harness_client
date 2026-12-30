@@ -363,7 +363,10 @@ export class AppServerSession {
     this.stopRequested = false
     this.early = []
     this.cancelApprovals()
-    for (const item of this.cards.values()) item.running = false
+    for (const item of this.cards.values()) {
+      if (item.kind === 'command' && item.running && status === 'interrupted') item.commandStatus = 'interrupted'
+      item.running = false
+    }
     this.cards.clear()
     this.messages = []
     if (error) pending.reject(error)
@@ -383,6 +386,12 @@ export class AppServerSession {
       const card = this.ensureCard(id, 'command')
       card.title = String(item.command ?? card.title ?? '命令')
       card.text = String(item.aggregatedOutput ?? item.output ?? card.text)
+      if (completed) {
+        if (typeof item.durationMs === 'number') card.elapsedSeconds = Math.floor(item.durationMs / 1000)
+        if (item.status === 'declined' || item.status === 'interrupted') card.commandStatus = item.status
+        else if (item.status === 'failed' || (typeof item.exitCode === 'number' && item.exitCode !== 0))
+          card.commandStatus = 'failed'
+      }
       card.running = !completed
     } else if (type === 'fileChange') {
       const card = this.ensureCard(id, 'fileChange')

@@ -62,12 +62,7 @@ const clock = new Intl.DateTimeFormat('zh-CN', {
   minute: '2-digit',
 }).format
 const shortTime = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit' }).format
-function messageTime(value: number) {
-  const today = new Date()
-  if (value >= today.setHours(0, 0, 0, 0)) return shortTime(value)
-  if (value >= today.setDate(today.getDate() - 1)) return '昨天 ' + shortTime(value)
-  return clock(value)
-}
+const messageDate = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'long' }).format
 const size = (bytes: number) => (bytes < 1024 ? bytes + ' B' : (bytes / 1024).toFixed(1) + ' KB')
 const empty: Outgoing[] = []
 function encode(file: File) {
@@ -502,18 +497,25 @@ export function ProjectRoom({ project, person, inbox, target, hidden, onOpen }: 
   }
   const messages = useMemo(() => {
     const byId = new Map(items.map((row) => [row.id, row]))
-    return items.map((m, i) => {
+    let previousDate = messageDate(Date.now())
+    return items.map((m) => {
+      const date = messageDate(m.created)
+      const showDate = date !== previousDate
+      previousDate = date
       const own = m.sender === me
       const original = m.reply && byId.get(m.reply)
       return (
         <div key={m.id} data-id={m.id}>
-          {(!i || m.created - items[i - 1].created > 300000) && <time>{messageTime(m.created)}</time>}
+          {showDate && <time className="room-divider">{date}</time>}
           {m.recalled ? (
-            <time>{own ? '你' : person(m.sender)}撤回了一条消息</time>
+            <div className="room-divider">{own ? '你' : person(m.sender)}撤回了一条消息</div>
           ) : (
             <div className={'room-row' + (own ? ' own' : '')}>
               <div className="room-content">
-                {!own && <small>{person(m.sender)}</small>}
+                <small className="room-meta">
+                  {!own && person(m.sender)}
+                  <time>{shortTime(m.created)}</time>
+                </small>
                 <div className="room-bubble" title={clock(m.created)}>
                   {!!m.reply && (
                     <button className="room-quote" onClick={() => locate(m.reply!)}>

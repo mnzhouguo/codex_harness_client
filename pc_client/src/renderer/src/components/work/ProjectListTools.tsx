@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useState, type CSSProperties, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, ArrowUpDown, Search } from 'lucide-react'
 import './project-tasks.css'
 
@@ -18,7 +18,7 @@ export function ProjectToolbar({ kind, groups, scope, setScope, query, search, c
       <div className="task-scopes" role="group" aria-label={kind + '范围'}>
         {Object.entries(groups).map(([label, items]) => (
           <button key={label} aria-pressed={scope === label} onClick={() => setScope(label)}>
-            {label} <span>{items.length}</span>
+            {label} <span className={label === '已逾期' && items.length ? 'task-late-count' : undefined}>{items.length}</span>
           </button>
         ))}
       </div>
@@ -35,9 +35,10 @@ export function ProjectToolbar({ kind, groups, scope, setScope, query, search, c
 }
 
 export function Assignee({ name, assigned, mine }: { name: string; assigned: boolean; mine: boolean }) {
+  const color = { '--hue': (name.codePointAt(0) ?? 0) * 137 % 360 } as CSSProperties
   return (
     <span className="task-person" title={name}>
-      {assigned && <i aria-hidden="true" data-me={mine}>{Array.from(name)[0]}</i>}
+      {assigned && <i aria-hidden="true" data-me={mine} style={color}>{Array.from(name)[0]}</i>}
       <span>{name}</span>
     </span>
   )

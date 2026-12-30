@@ -70,8 +70,9 @@ export function ChatSidePane() {
       if (count) setCount(0)
       return
     }
-    const rows = paneRef.current?.querySelectorAll('.user-bubble,.answer > .md-body,.commentary,.turn-status')
-    const matches = Array.from(rows ?? []).filter((el) => el.textContent?.toLowerCase().includes(key))
+    const rows = paneRef.current?.querySelectorAll('.user-bubble,.answer > .md-body,.commentary,.turn-status,[data-activity-text]')
+    const matches = Array.from(rows ?? []).filter((el) =>
+      el.textContent?.toLowerCase().includes(key) || el.getAttribute('data-activity-text')?.toLowerCase().includes(key))
     setCount(matches.length)
     const current = matches[match] ?? matches[0]
     current?.classList.add('found-message')

@@ -218,6 +218,32 @@ describe('AppServerSession', () => {
     expect(h.messages).toMatchObject([{ text: 'A', running: false }])
   })
 
+  it('records command duration and failures independently of the answer', async () => {
+    const h = harness()
+    const pending = h.start()
+    const command = (id: string, result: object) => ({ method: 'item/completed',
+      params: { threadId: 'A', turnId: 't', item: { id, type: 'commandExecution', command: 'dir', ...result } } })
+    h.push(h.reply, command('c1', { durationMs: 1620, exitCode: 0 }),
+      command('c2', { durationMs: 90, exitCode: 1 }), command('c3', { status: 'declined' }), h.done())
+    await pending
+    expect(h.messages).toMatchObject([
+      { title: 'dir', elapsedSeconds: 1 },
+      { elapsedSeconds: 0, commandStatus: 'failed' },
+      { commandStatus: 'declined' },
+    ])
+    expect(h.messages[0].commandStatus).toBeUndefined()
+  })
+
+  it('does not report a stopped command as completed', async () => {
+    const h = harness()
+    const pending = h.start()
+    h.push(h.reply, { method: 'item/started', params: {
+      threadId: 'A', turnId: 't', item: { id: 'cmd', type: 'commandExecution', command: 'dir' },
+    } }, h.done('A', 't', 'interrupted'))
+    await pending
+    expect(h.messages[0]).toMatchObject({ running: false, commandStatus: 'interrupted' })
+  })
+
   it('includes time before the first answer token in the completed turn', async () => {
     const h = harness()
     vi.useFakeTimers()

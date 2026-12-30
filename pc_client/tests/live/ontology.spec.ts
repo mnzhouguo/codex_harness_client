@@ -6,6 +6,8 @@ test('非默认空间的新项目可独立使用项目连接器，真实模型�
   const { page, team } = live
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   try {
+    if (process.env.MCP_TEST_KERNEL === 'installed')
+      await page.evaluate(() => window.api.saveSettings({ codexKernel: 'installed' }))
     await page.getByRole('link', { name: '项目', exact: true }).click()
     await button('新建项目').click()
     await page.getByLabel('项目名称').fill('交付验收')
@@ -21,6 +23,11 @@ test('非默认空间的新项目可独立使用项目连接器，真实模型�
     await waitTurnDone(page)
     expect(team.calls).toContain('query_objects')
     await expect(page.getByText(team.releaseCode, { exact: false }).last()).toBeVisible()
+    await expect(page.locator('.turn-status').filter({ hasText: '已调用连接器' })).toHaveCount(0)
+    const group = page.getByRole('button', { name: /已调用连接器 \d+ 次/ }).first()
+    await expect(group).toHaveAttribute('aria-expanded', 'false')
+    await group.click()
+    await expect(page.locator('.activity-l2').filter({ hasText: '本体 · query_objects' }).first()).toBeVisible()
   } finally {
     await live.close()
   }

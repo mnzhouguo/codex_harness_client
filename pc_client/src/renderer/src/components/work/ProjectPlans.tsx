@@ -209,7 +209,7 @@ export function ProjectPlans({ initialId, onReturn, project, list, setList, pers
           }}
           onDragEnd={endDrag}>
           <strong title={title}>{title}</strong>
-          {description && <span className="plan-description">{description}</span>}
+          <span className="plan-description">{description}</span>
           <small>{owner}{date}</small>
         </button>
         {tasks}
@@ -281,14 +281,12 @@ export function ProjectPlans({ initialId, onReturn, project, list, setList, pers
                   const { title, description, due, assignee } = drag
                   void change({ title, description, due, assignee, stage: status }, drag)
                 }}>
-                <div className="plan-stack">
-                  <h2>
-                    <Icon size={16} />{labels[status]}<span>{items.length}</span>
-                    {add && <button className="project-btn icon-only" title={'新建' + labels[status] + '目标计划'} disabled={busy}
-                      onClick={() => open({ stage: status })}><Plus size={16} /></button>}
-                  </h2>
-                  {items.map(renderItem)}
-                </div>
+                <h2>
+                  <Icon size={16} />{labels[status]}<span>{items.length}</span>
+                  {add && <button className="project-btn icon-only" title={'新建' + labels[status] + '目标计划'} disabled={busy}
+                    onClick={() => open({ stage: status })}><Plus size={16} /></button>}
+                </h2>
+                {items.map(renderItem)}
               </section>
             )
           })}

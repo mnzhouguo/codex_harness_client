@@ -141,7 +141,7 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
         : project ? '当前账号在此项目中没有可用专家' : '请在项目对话中选择专家'}
     </small>}
   </>
-  const permissions = conv && <ApprovalPicker key={id} chat={conv} />
+  const permissions = conv && <ApprovalPicker key={'approval:' + id} chat={conv} />
   if (prompt) return <TurnPromptPanel key={id + prompt.requestId} />
 
   const submit = async () => {

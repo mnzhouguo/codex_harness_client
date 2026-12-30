@@ -288,17 +288,6 @@ button { cursor: pointer; }
   &.danger-btn { color: var(--danger); }
   &:is(.icon-only, .ghost[title]) { width: 32px; padding: 0; color: var(--ink-muted); }
 }
-.activity-note { margin: 8px 0 4px; }
-.activity-note .md-body, .activity-summary { color: #737373; font-size: 13px; line-height: 21px; }
-.activity-l1, .working { display: flex; align-items: center; gap: 5px; background: none; border: 0; padding: 0; font-size: 14px; line-height: 22px; color: #757575; }
-.activity-l1[aria-expanded=true] svg { transform: rotate(90deg); }
-.activity-summary { margin: 6px 0 2px; }
-.activity-l2-wrap { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
-.activity-l2 { flex: 1; display: flex; align-items: center; gap: 8px; height: 28px; min-width: 0; text-align: left; padding: 0; background: none; border: 0; color: #666; }
-.activity-l2 span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.activity-l2 svg { flex: none; }
-.activity button:enabled:hover { color: #191919; }
-.activity-l3 { flex-basis: 100%; margin: 0 0 6px; padding: 10px 12px; border-radius: 8px; background: #f7f7f7; font: 12px/1.6 Consolas, monospace; color: var(--ink-muted); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 280px; overflow: auto; }
 .ws-icon {
   font-family: "Workspace UI Icons";
   font-style: normal;

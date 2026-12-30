@@ -1,0 +1,104 @@
+.turn-stage { anchor-name: --turn-stage; }
+.turn-navigator {
+  position: fixed;
+  position-anchor: --turn-stage;
+  left: calc(anchor(left) + 8px);
+  /* 以窗口中线对称，上下都避开标题栏和输入区，给预览保留 108px 和两侧各 8px。 */
+  top: clamp(anchor(top), 100vh - anchor(bottom), anchor(bottom) - 124px);
+  bottom: clamp(anchor(bottom), 100vh - anchor(top), anchor(top) - 124px);
+  padding-block: 8px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+  color: #8e9193;
+}
+.turn-marks {
+  position: relative;
+  max-height: 100%;
+  overflow: auto;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+}
+.turn-marks button {
+  display: flex;
+  align-items: center;
+  width: 44px;
+  height: 10px;
+  padding-left: 9px;
+  outline-offset: -2px;
+}
+.turn-marks button::before {
+  content: "";
+  width: 6px;
+  height: 2px;
+  background: #d1d3d3;
+  transition: width .12s, background .12s;
+}
+.turn-marks button[aria-current]:not([data-distance])::before { width: 14px; background: #777a7c; }
+.turn-marks button[data-bookmarked]::before { width: 18px; background: #1a1c1f; }
+.turn-marks:has(:nth-child(10)) { mask-image: linear-gradient(#0003, #000 40px); }
+.turn-marks:has(:nth-child(-n+4):is(:hover, :focus-visible, [aria-current]:not([data-distance]))) { mask-image: none; }
+.turn-marks button[data-distance="2"]::before { width: 14px; }
+.turn-marks button[data-distance="1"]::before { width: 20px; }
+.turn-marks button[data-distance="0"] { anchor-name: --turn-mark; }
+.turn-marks button[data-distance="0"]::before { width: 26px; background: #1a1c1f; }
+.turn-preview {
+  position: absolute;
+  position-anchor: --turn-mark;
+  top: clamp(54px, anchor(center), 100% - 54px);
+  left: 100%;
+  transform: translateY(-50%);
+  width: min(322px, 100cqw - 68px);
+  border: 1px solid #e4e5e5;
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: 0 8px 16px #00000012, 0 2px 4px #00000005;
+  pointer-events: auto;
+  overflow: hidden;
+}
+.turn-excerpt {
+  display: block;
+  width: 100%;
+  padding: 8px;
+  text-align: left;
+  font-size: 13px;
+  line-height: 21px;
+}
+.turn-excerpt strong {
+  display: block;
+  padding-right: 24px;
+  color: #1a1c1f;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.turn-excerpt > div:not(:empty) {
+  margin-top: 3px;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  max-height: 66px;
+}
+.turn-excerpt ul, .turn-excerpt ol { margin-top: 3px; padding-left: 26px; list-style: disc; }
+.turn-excerpt ol { list-style: decimal; }
+.turn-bookmark {
+  position: absolute;
+  right: 4px;
+  top: 6px;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+}
+.turn-bookmark:hover { background: #f4f4f4; }
+.turn-bookmark:is(:hover, [aria-pressed=true]) { color: #1a1c1f; }
+@container (max-width: 630px) {
+  .turn-navigator { left: anchor(left); }
+  .turn-marks button { width: 36px; }
+}

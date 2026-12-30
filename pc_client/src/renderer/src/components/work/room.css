@@ -160,13 +160,11 @@
   scrollbar-width: thin;
   scrollbar-color: #bec4cb transparent;
 }
-.room small,
-.room time,
-.room-empty {
+.room small {
   color: #66758b;
   font-size: 12px;
 }
-.room time,
+.room-divider,
 .room-empty {
   display: block;
   margin: 13px auto 15px;
@@ -179,6 +177,8 @@
   font-size: 14px;
 }
 .room-row {
+  --meta-height: 16px;
+  --meta-gap: 4px;
   display: flex;
   gap: 7px;
   align-items: flex-start;
@@ -189,14 +189,22 @@
 }
 .room-sent {
   color: #acb6c2;
-  align-self: center;
   display: flex;
+}
+.room-meta {
+  display: flex;
+  gap: 8px;
+  line-height: var(--meta-height);
+}
+.room-meta time {
+  color: #748196;
+  font-size: 11px;
 }
 .room-content {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 5px;
+  gap: var(--meta-gap);
   max-width: min(74%, 800px, calc(100% - 108px));
 }
 .own .room-content {
@@ -216,10 +224,14 @@
 .own .room-bubble {
   background: #c8e6ff;
 }
+.room-sent,
+.room-actions {
+  align-self: center;
+  margin-top: calc(var(--meta-height) + var(--meta-gap));
+}
 .room-actions {
   display: flex;
   opacity: 0;
-  align-self: center;
 }
 .room-row:hover .room-actions,
 .room-actions:focus-within {

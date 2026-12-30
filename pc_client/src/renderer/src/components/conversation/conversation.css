@@ -1,7 +1,7 @@
 @import "./reply.css";
 
 .chat-pane {
-  --chat-width: 800px;
+  --chat-width: 736px;
   --chat-accent: #136b61;
   --chat-tint: #edf7f4;
   --chat-muted: #68717c;
@@ -22,7 +22,7 @@
 .chat-title { min-width: 0; flex: 1; }
 .chat-title strong { font-size: 16px; font-weight: 600; }
 .chat-head-actions, .chat-head-actions .ghost, .chat-search, .starter-head button, .permission,
-.attach-chip, .composer-bar, .composer-left, .answer-author, .answer-actions, .working, .prompt-title {
+.attach-chip, .composer-bar, .composer-left, .answer-actions, .working, .prompt-title {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -53,7 +53,7 @@
   overflow: auto;
   padding: 16px 28px 8vh;
 }
-.landing { width: min(100%, var(--chat-width)); margin: auto; min-width: 0; }
+.landing { width: min(100%, 800px); margin: auto; min-width: 0; }
 .welcome-mark { position: relative; width: fit-content; margin: 0 auto 12px; }
 .welcome-mark::before, .welcome-mark::after {
   content: "";
@@ -103,7 +103,8 @@
 .suggestion svg:last-child { position: absolute; right: 14px; top: 17px; color: #98a1ab; }
 .ai-note { text-align: center; color: #787e85; font-size: 11px; line-height: 32px; flex: none; }
 
-.composer-dock { padding: 8px max(20px, (100% - var(--chat-width)) / 2) 0; }
+.composer-dock { padding-inline: max(20px, (100% - var(--chat-width)) / 2); }
+.composer-dock .composer { box-shadow: 0 0 48px #0000000c, 0 1px 4px #00000005; }
 .composer-wrap, .composer { position: relative; }
 .composer {
   padding: 14px 14px 12px;
@@ -212,38 +213,93 @@
 .turn-skill svg { color: var(--chat-accent); }
 .suggest-list button[aria-pressed=true] { background: var(--chat-tint); color: var(--chat-accent); border-color: #b9dcd5; }
 
+.turn-stage { text-rendering: geometricPrecision; }
 .turn-list {
+  --turn-muted: #8e9193;
+  position: relative;
   flex: 1;
   overflow: auto;
-  padding: 24px 22px 14px;
+  padding: 16px 22px 14px;
   scrollbar-gutter: stable both-edges;
   scrollbar-width: thin;
   scrollbar-color: #d4d9dd transparent;
 }
-.turn-list-inner { max-width: calc(var(--chat-width) - 26px); margin: auto; display: flex; flex-direction: column; gap: 16px; }
-.user-turn { position: relative; display: flex; align-self: flex-end; align-items: flex-end; flex-direction: column; gap: 6px; max-width: min(82%, 100% - 74px); scroll-margin-top: 18px; }
+.turn-list:has(+ .turn-navigator) { padding-inline: 48px; }
+.turn-list-inner {
+  max-width: var(--chat-width);
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.turn-time { text-align: center; color: var(--turn-muted); font-size: 13px; line-height: 19px; }
+.turn-time:not(:first-child) { margin-top: 16px; }
+.user-turn {
+  position: relative;
+  display: flex;
+  align-self: flex-end;
+  align-items: flex-end;
+  flex-direction: column;
+  gap: 6px;
+  max-width: round(up, 70%, 1px);
+  margin-bottom: 30px;
+  scroll-margin-top: 51px;
+}
 .user-bubble {
-  background: #f1f3f5;
-  font-size: 15px;
-  line-height: 1.65;
+  background: #f4f4f4;
+  color: #161718;
+  font-size: 14px;
+  line-height: 1.625;
   padding: 10px 16px;
-  border-radius: 18px 18px 5px 18px;
+  border-radius: 22px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-width: 100%;
 }
-.turn-list-inner > * + .user-turn { margin-top: 12px; }
-.user-turn .answer-actions { position: absolute; bottom: 7px; right: 100%; padding-right: 6px; opacity: 0; transition: opacity .12s; }
-.user-turn .copy-action span { position: absolute; top: 100%; }
+.user-turn .answer-actions { position: absolute; top: 100%; right: 6px; padding-top: 4px; opacity: 0; transition: opacity .12s; }
+.user-turn .copy-action span { order: -1; }
 .user-turn:is(:hover, :focus-within) .answer-actions { opacity: 1; }
-.answer { display: flex; flex-direction: column; gap: 11px; }
-.answer-head { display: flex; align-items: center; gap: 10px 15px; flex-wrap: wrap; }
-.answer-author { font-size: 14px; font-weight: 600; }
-.answer-head .activity { display: contents; }
-.answer-head .activity-l1 { display: flex; font-size: 12px; line-height: 20px; color: var(--chat-muted); }
-.activity-steps { flex-basis: 100%; min-width: 0; border-left: 2px solid var(--chat-line); padding-left: 15px; }
-.commentary .md-body { font-size: 14px; color: var(--chat-muted); }
-.answer > .md-body { font-size: 15.5px; line-height: 1.78; }
+.answer { display: flex; flex-direction: column; gap: 8px; }
+.turn-list .md-body { font-size: 14px; line-height: 1.625; color: #1a1c1f; }
+
+.activity { font-size: 14px; line-height: 22px; color: var(--turn-muted); }
+.activity-l1, .activity-l2 { display: flex; align-items: center; gap: 8px; text-align: left; }
+.activity-chevron { margin-left: -4px; opacity: 0; transition: transform .15s, opacity .15s; }
+.activity-l1:is(:hover, :focus-visible) .activity-chevron, .activity[data-receipt] .activity-chevron { opacity: 1; }
+.activity-l1[aria-expanded=true] .activity-chevron { opacity: 1; transform: rotate(90deg); }
+.activity-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  line-height: 21px;
+  border-left: 1px solid #eceded;
+  margin: 11px 0 0 8px;
+  padding: 0 20px 0 15px;
+}
+.activity-l2-wrap { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.activity-l2 { flex: 1; min-width: 0; }
+.activity-l2 svg { flex: none; }
+.activity-l2 span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.activity-l2:disabled { cursor: default; }
+.activity > .activity-l3 { margin: 10px 0 0 24px; }
+.activity[data-receipt] .activity-l1 { color: var(--ink); }
+.activity[data-receipt=true] .activity-l1 svg:first-child { color: var(--chat-accent); }
+.activity[data-receipt=false] .activity-l1 svg:first-child { color: var(--warn); }
+.activity button:enabled:is(:hover, :focus-visible) { color: #1a1c1f; }
+.activity-l3 {
+  flex-basis: 100%;
+  min-width: 0;
+  max-height: 280px;
+  overflow: auto;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f7f7f7;
+  font: 12px/1.6 Consolas, monospace;
+  color: var(--ink-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .answer .md-body :is(h1,h2,h3,h4) { margin: 22px 0 9px; line-height: 1.5; }
 .answer .md-body h1 { font-size: 21px; }
 .answer .md-body h2 { font-size: 18px; }
@@ -252,6 +308,7 @@
 .turn-list .md-body > :first-child { margin-top: 0; }
 .turn-list .md-body > :last-child { margin-bottom: 0; }
 .answer-actions { gap: 2px; margin-left: -6px; }
+.answer-actions small { margin-left: 6px; font-size: 12px; color: var(--turn-muted); }
 .answer-actions button, .widget-bar button {
   display: inline-flex;
   align-items: center;
@@ -269,18 +326,17 @@
 .turn-status.stopped { background: transparent; padding: 0; color: var(--chat-muted); }
 .jump-latest { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); background: white; border: 1px solid var(--chat-line); box-shadow: 0 2px 8px #15283018; }
 .jump-latest:hover { background: var(--canvas); }
-.working { gap: 9px; color: var(--chat-muted); font-size: 13px; }
+.turn-navigator:has(.turn-preview) + .jump-latest { visibility: hidden; }
+.working { gap: 9px; color: var(--turn-muted); font-size: 14px; line-height: 22px; }
 .preparing { min-height: 180px; padding-top: 32px; color: var(--chat-muted); text-align: center; }
-.working::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--chat-accent); }
+.working::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ink); }
 @media (prefers-reduced-motion: no-preference) {
   .working::before { animation: chat-pulse 1.4s infinite ease-in-out; }
 }
-@keyframes chat-pulse { 50% { opacity: .45; box-shadow: 0 0 0 4px #136b611a; } }
+@keyframes chat-pulse { 50% { opacity: .4; } }
 
 @media (max-height: 790px) {
-  .turn-list { padding-block: 15px 8px; }
   .composer-dock textarea { min-height: 28px; }
-  .answer { gap: 8px; }
   .chart-rows button { padding-block: 5px; }
   .chart-summary { padding-bottom: 6px; }
   .metric-chart { padding-block: 0 8px; }
@@ -311,6 +367,7 @@
   .suggestion strong { margin: 0; font-size: 14px; }
   .suggestion svg:last-child { position: static; margin-left: auto; }
   .turn-list { padding-inline: 14px; }
+  .turn-list:has(+ .turn-navigator) { padding-inline: 38px 14px; }
   .composer-dock { padding-inline: 14px; }
   .composer, .composer.expanded { padding: 12px; }
   .composer-bar, .composer-left, .composer-right { gap: 4px; }

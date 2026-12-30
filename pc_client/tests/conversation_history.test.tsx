@@ -37,6 +37,29 @@ it('shows a chat in recent and grouped history on the first user message, includ
   expect(screen.queryByText('暂无对话')).toBeNull()
 })
 
+it('shows distinct project chat titles and highlights only the clicked history entry', async () => {
+  const base = { ...chat, title: project.projectTitle, environment: { ...chat.environment, project } }
+  useAppStore.setState({
+    conversations: [
+      { ...base, messages: [{ ...sent, text: '检查构建日志' }] },
+      { ...base, id: 'file', messages: [sent] },
+      { ...base, id: 'custom', title: '验收记录', messages: [sent] },
+    ],
+    activeId: chat.id, work: { projects: [{ id: 'p', title: project.projectTitle }] },
+  })
+  vi.stubGlobal('api', { selectConversation: async (activeId: string) => ({ activeId }) })
+  const { container } = render(<MemoryRouter><AppSideNav filter="最近" /></MemoryRouter>)
+  const rows = container.querySelectorAll('.recent-row')
+  const titles = ['检查构建日志', '报告.pdf', '验收记录']
+  const labels = container.querySelectorAll<HTMLElement>('.recent-title')
+  expect(Array.from(labels, el => el.textContent)).toEqual([...titles, ...titles])
+  expect(Array.from(labels, el => el.title)).toEqual([...titles, ...titles])
+  for (const index of [3, 0, 4, 1]) {
+    await act(async () => { fireEvent.click(rows[index]) })
+    expect([...container.querySelectorAll('.recent-row.selected')]).toEqual([rows[index]])
+  }
+})
+
 it('excludes empty and status-only conversations from filters, project groups and search', () => {
   const pending = { ...chat, pinned: true, environment: { ...chat.environment, project } }
   useAppStore.setState({

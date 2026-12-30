@@ -1,7 +1,7 @@
 import { readTask, useNewTasks } from './ProjectAlert'
 import { useEffect, useState } from 'react'
 import {
-  ChevronDown, ChevronRight, ListChecks, ListFilter, Plus, Search, X,
+  ChevronDown, ChevronRight, ListChecks, ListFilter, Plus, Search, Target, X,
 } from 'lucide-react'
 import { canManageProject, taskPriority, type Project, type Task } from '@shared/models/project'
 import { useAppStore } from '../../stores/app_store'
@@ -35,23 +35,33 @@ export function ProjectTasks({ onReturn, project, startChat, person, filter, foc
   const { tasks = [], plans = [] } = project
   const planNames = new Map(plans.map(plan => [plan.id, plan.title]))
   const selected = planNames.has(filter) ? filter : ''
-  const today = new Date().toLocaleDateString('sv-SE')
+  const singlePlan = plans.length === 1 && tasks.every(t => t.rev != null && t.plan === plans[0].id)
+  const planTitle = singlePlan ? plans[0].title : planNames.get(selected)
+  const planTasks = selected ? tasks.filter(t => t.plan === selected) : tasks
+  const active = planTasks.filter(t => t.status !== 'cancelled')
+  const done = active.filter(t => t.status === 'done').length
+  const Icon = planTitle ? Target : ListChecks
+  const today = Date.parse(new Date().toLocaleDateString('sv-SE'))
   const term = query.trim().toLowerCase()
   const states = [...new Set(tasks.map(t => phaseName(t.status)))]
   const stage = states.includes(status) ? status : ''
-  const rows = tasks.map(task => ({
-    task,
-    name: task.assignee ? person(task.assignee) : '未指派',
-    plan: task.rev == null ? '流程步骤' : planNames.get(task.plan ?? '') ?? '—',
-    late: !!task.due && task.due < today && !['done', 'cancelled'].includes(task.status),
-  })).filter(({ task, name, plan }) =>
-    (!selected || task.plan === selected) && (!stage || phaseName(task.status) === stage) &&
-    (!term || [task.title, name, plan].some(text => text.toLowerCase().includes(term))),
+  const rows = planTasks.map(task => {
+    const plan = task.rev == null ? '流程步骤' : planNames.get(task.plan ?? '')
+    const overdueDays = task.due && !['done', 'cancelled'].includes(task.status)
+      ? (today - Date.parse(task.due)) / 86_400_000 : 0
+    return {
+      task, plan, overdueDays,
+      name: task.assignee ? person(task.assignee) : '未指派',
+      subtitle: planTitle ? task.description?.trim() || task.criteria : plan,
+    }
+  }).filter(({ task, name, plan }) =>
+    (!stage || phaseName(task.status) === stage) &&
+    (!term || [task.title, name, plan].some(text => text?.toLowerCase().includes(term))),
   )
   const groups = {
     全部任务: rows,
     我负责的: rows.filter(({ task }) => !!me && task.assignee === me),
-    已逾期: rows.filter(row => row.late),
+    已逾期: rows.filter(row => row.overdueDays > 0),
   }
   const shown = groups[scope as keyof typeof groups]
   if (compare) shown.sort((a, b) => compare(a.task.due, b.task.due))
@@ -70,12 +80,24 @@ export function ProjectTasks({ onReturn, project, startChat, person, filter, foc
     onFilter(plan)
   }
 
-  const empty = !tasks.length || (selected && !tasks.some(t => t.plan === selected) && !term && !stage && scope === '全部任务')
+  const empty = !tasks.length || (!planTasks.length && !term && !stage && scope === '全部任务')
   return (
-    <section className="project-tasks" aria-label="项目任务">
-      <h2 className="sr-only">项目任务</h2>
+    <section className="project-tasks task-view" aria-label="项目任务">
+      <div className="task-overview">
+        <span className="task-symbol"><Icon size={24} strokeWidth={1.8} /></span>
+        <div>
+          <h2 title={planTitle}>{planTitle || '项目任务'}</h2>
+          {!!active.length && <div className="task-progress">
+            <span className="activity-meter" aria-hidden="true"><i style={{ width: (100 * done / active.length) + '%' }} /></span>
+            已完成 {done} / {active.length}
+          </div>}
+        </div>
+        {manage && (plans.length
+          ? <button className="project-btn primary" onClick={() => edit({})}><Plus size={16} />新建任务</button>
+          : <button className="project-btn" onClick={onPlans}>前往目标计划<ChevronRight size={15} /></button>)}
+      </div>
       <ProjectToolbar kind="任务" groups={groups} scope={scope} setScope={setScope} query={query} search={search}>
-        {!!plans.length && <label className="task-picker" data-active={!!selected}>
+        {!!plans.length && !singlePlan && <label className="task-picker" data-active={!!selected}>
           <ListFilter size={15} />
           <select aria-label="按目标计划筛选" value={selected} title={planNames.get(selected)}
             onChange={e => onFilter(e.target.value)}>
@@ -84,9 +106,6 @@ export function ProjectTasks({ onReturn, project, startChat, person, filter, foc
           </select>
           <ChevronDown size={14} />
         </label>}
-        {manage && (plans.length
-          ? <button className="project-btn primary" onClick={() => edit({})}><Plus size={16} />新建任务</button>
-          : <button className="project-btn" onClick={onPlans}>前往目标计划<ChevronRight size={15} /></button>)}
       </ProjectToolbar>
       {offline ? <p role="status">项目刷新失败，请联网后刷新项目。</p>
         : !manage ? <p role="status">{project.phase === 'archived' ? '项目已归档，任务仅供查看。' : '仅项目管理人员可维护任务。'}</p>
@@ -95,13 +114,12 @@ export function ProjectTasks({ onReturn, project, startChat, person, filter, foc
       {!empty && <div className="task-grid">
         <table aria-label="任务列表">
           <colgroup>
-            <col /><col className="task-plan" /><col className="task-owner" /><col className="task-state" />
+            <col /><col className="task-owner" /><col className="task-state" />
             <col className="task-rank" /><col className="task-date" /><col className="task-arrow" />
           </colgroup>
           <thead>
             <tr>
               <th scope="col">任务名称</th>
-              <th scope="col" className="task-plan">关联目标计划</th>
               <th scope="col">负责人</th>
               <th scope="col">
                 <label className="task-picker" data-active={!!stage}>
@@ -118,14 +136,13 @@ export function ProjectTasks({ onReturn, project, startChat, person, filter, foc
             </tr>
           </thead>
           <tbody>
-            {shown.map(({ task: t, plan, name, late }) => (
+            {shown.map(({ task: t, subtitle, name, overdueDays }) => (
               <tr key={t.id} id={'task-' + t.id} aria-current={focusId === t.id ? 'true' : undefined}
                 onClick={() => { readTask(project.id, t.id); edit({ task: t }) }}>
                 <th scope="row">
                   <button title={t.title}><span>{unread?.includes(t.id) && <i className="task-unread" title="新任务" />}{t.title}</span></button>
-                  <small className="task-subtitle">{plan}</small>
+                  {subtitle && <small className="task-subtitle" title={subtitle}>{subtitle}</small>}
                 </th>
-                <td className="task-plan" title={plan}>{plan}</td>
                 <td><Assignee name={name} assigned={!!t.assignee} mine={t.assignee === me} /></td>
                 <td><Phase value={t.status} /></td>
                 <td className="task-rank">
@@ -134,7 +151,9 @@ export function ProjectTasks({ onReturn, project, startChat, person, filter, foc
                   </span> : '—'}
                 </td>
                 <td className="task-date">{t.due
-                  ? <time dateTime={t.due} data-late={late}>{late && <span className="sr-only">逾期 </span>}{t.due}</time>
+                  ? <time dateTime={t.due}>{t.due}
+                    {overdueDays > 0 && <small>逾期 {overdueDays} 天</small>}
+                  </time>
                   : '—'}</td>
                 <td><ChevronRight aria-hidden="true" size={15} /></td>
               </tr>

@@ -47,6 +47,23 @@ function setup() {
   return { root, store, handlers, calls, requests, push, rpc }
 }
 
+it('persists bookmarks only for prompts in the active conversation', async () => {
+  const { root, store, handlers } = setup()
+  const chat = store.chats.active()!
+  chat.messages.push(createTimelineItem({ kind: 'userText', id: 'q' }), createTimelineItem({ kind: 'assistantText', id: 'a' }))
+  const bookmark = (message: string, value: boolean) =>
+    handlers.get(IpcChannels.settingsSave)!({ conversationId: chat.id, bookmark: { message, value } })
+  await bookmark('q', true)
+  const restored = new AppStore({ storeRoot: root })
+  restored.load()
+  expect(restored.chats.active()?.messages[0].bookmarked).toBe(true)
+  await expect(bookmark('a', true)).rejects.toThrow('书签目标已失效')
+  await bookmark('q', false)
+  expect(chat.messages[0].bookmarked).toBe(false)
+  store.chats.createConversation()
+  await expect(bookmark('q', true)).rejects.toThrow('已切换对话')
+})
+
 it('reads the installed default without a turn, reuses a warm session and ignores custom chats', async () => {
   const { store, handlers, calls } = setup()
   vi.spyOn(installed, 'installedCodex').mockResolvedValue('local.exe')

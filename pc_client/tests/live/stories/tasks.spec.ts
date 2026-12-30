@@ -36,10 +36,15 @@ test('任务1 列目录并确认标记文件', async () => {
     expect(wire(live)).toMatch(/commandExecution/)
     expect(wire(live)).toContain('marker_for_codex_live_test.txt')
     await expect(live.page.locator('.answer')).toContainText('marker_for_codex_live_test.txt')
-    await expect(live.page.locator('.activity-l1')).toBeVisible()
+    const commands = live.page.getByRole('button', { name: /已运行\d+ 条命令/ }).first()
+    await expect(commands).toBeVisible()
     await expect(live.page.locator('.activity-l2')).toHaveCount(0)
-    await live.page.locator('.activity-l1').click()
+    await commands.click()
     await expect(live.page.locator('.activity-l2').first()).toBeVisible()
+    await live.page.locator('.activity-l2').first().click()
+    await expect(live.page.locator('.activity-l3')).toBeVisible()
+    await commands.click()
+    await expect(live.page.locator('.activity-l2')).toHaveCount(0)
   } finally {
     await finish(live)
   }

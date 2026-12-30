@@ -329,6 +329,21 @@ it('uses the asset hierarchy and ordering for multi-select, including nested sea
   }))
 })
 
+it('shows local times on each bubble and separates dates even one minute apart', async () => {
+  open('/projects/pc')
+  act(() => useAppStore.setState(s => ({ work: { ...s.work, roomProtocol: 1 } })))
+  const items = [0, 1, 52].map((minutes, i) => ({
+    id: i + 1, revision: i + 1, sender: i ? 'a' : 'b', body: '消息' + i,
+    created: new Date(2024, 11, 31, 23, 59 + minutes).getTime(),
+  }))
+  vi.mocked(window.api.workRequest).mockResolvedValue({ items, cursor: 3, seen: 3, more: false })
+  fireEvent.click(screen.getByText('沟通'))
+  await screen.findByText('消息2')
+  expect(document.querySelector('.room-row:not(.own) time')?.textContent).toBe('23:59')
+  expect(Array.from(document.querySelectorAll('.room-row.own time'), el => el.textContent)).toEqual(['00:00', '00:51'])
+  expect(Array.from(document.querySelectorAll('.room-divider'), el => el.textContent)).toEqual(['2024年12月31日', '2025年1月1日'])
+})
+
 it('coalesces room updates without dropping a response that is still in flight', async () => {
   open('/projects/pc')
   let finish!: (value:unknown) => void
@@ -462,6 +477,9 @@ it('keeps plan search and scope across views and restores the complete board on 
   fireEvent.click(screen.getByText('看板'))
   expect(screen.getByText('没有符合条件的目标计划')).toBeTruthy()
   fireEvent.click(screen.getByText('清除筛选'))
+  const board = screen.getByLabelText('目标计划管理')
+  expect(board.querySelectorAll('.plan-lane')).toHaveLength(4)
+  expect(board.querySelectorAll('.plan-item .plan-description')).toHaveLength(3)
   expect(screen.getByText('发布预告').closest('section')?.dataset.stage).toBe('todo')
   expect(screen.getByText('汇总任务')).toBeTruthy()
   expect(window.api.workRequest).not.toHaveBeenCalled()
@@ -623,6 +641,42 @@ it.each([{ canManage: false }, { canManage: true, phase: 'archived' }])('provide
 
 const cloudTask = { ...project.tasks![0], status: 'todo', plan: '1', rev: 0, criteria: '文件可下载' }
 
+it('shows the common plan once, previews each task and keeps plan progress independent of the list filters', () => {
+  const tasks = [
+    { ...cloudTask, description: '按部门生成报表' },
+    { ...cloudTask, id: 'done', title: '导出文件', status: 'done', assignee: 'b' },
+    { ...cloudTask, id: 'cancel', title: '发送邮件', status: 'cancelled', assignee: 'b' },
+  ]
+  open('/projects/pc?task=mine', [{ ...project, plans: [project.plans![0]], tasks }])
+  expect(screen.getByRole('heading', { name: '导出周报' })).toBeTruthy()
+  expect(screen.queryByLabelText('按目标计划筛选')).toBeNull()
+  const table = screen.getByRole('table', { name: '任务列表' })
+  expect(table.textContent).not.toContain('导出周报')
+  expect(screen.getByRole('row', { name: /生成周报/ }).textContent).toContain('按部门生成报表')
+  expect(screen.getByRole('row', { name: /导出文件/ }).textContent).toContain('文件可下载')
+  fireEvent.click(screen.getByRole('button', { name: '我负责的 1' }))
+  expect(screen.getByText('已完成 1 / 2')).toBeTruthy()
+  expect(table.textContent).not.toContain('导出文件')
+})
+
+it('counts overdue calendar days only for unfinished tasks before today', () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    vi.setSystemTime(new Date(2028, 2, 1, 0, 15))
+    const tasks = [
+      { ...cloudTask, due: '2028-02-28' },
+      { ...cloudTask, id: 'today', due: '2028-03-01' },
+      { ...cloudTask, id: 'done', status: 'done', due: '2028-02-28' },
+      { ...cloudTask, id: 'cancel', status: 'cancelled', due: '2028-02-28' },
+    ]
+    open('/projects/pc?task=mine', [{ ...project, tasks }])
+    expect(within(screen.getByRole('table')).getByText(/逾期/).textContent).toBe('逾期 2 天')
+    expect(screen.getByRole('button', { name: '已逾期 1' })).toBeTruthy()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 it('keeps chats and project acceptance criteria out of the table and opens the selected task by row', () => {
   open('/projects/pc?task=mine', [{ ...project, canManage: true, tasks: [cloudTask] }])
   const state = useAppStore.getState()
@@ -649,10 +703,14 @@ it('filters overdue work, combines owner, plan, status and search, and restores 
   ]
   open('/projects/pc?task=mine', [{ ...project, tasks }])
   const rows = () => screen.getAllByRole('row').slice(1).map(row => within(row).getByRole('button').textContent)
+  expect(screen.getByRole('row', { name: /样式核对/ }).textContent).toContain('汇总任务')
+  expect(screen.getByText('已完成 1 / 3')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: '已逾期 1' }))
   expect(rows()).toEqual(['生成周报'])
   fireEvent.click(screen.getByRole('button', { name: '我负责的 3' }))
   fireEvent.change(screen.getByLabelText('按目标计划筛选'), { target: { value: '1' } })
+  expect(screen.getByRole('heading', { name: '导出周报' })).toBeTruthy()
+  expect(screen.getByText('已完成 1 / 2')).toBeTruthy()
   fireEvent.change(screen.getByLabelText('按状态筛选'), { target: { value: '已完成' } })
   expect(rows()).toEqual(['已签字'])
   fireEvent.change(screen.getByLabelText('搜索项目任务'), { target: { value: '周报以外' } })

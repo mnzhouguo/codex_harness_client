@@ -263,6 +263,14 @@ export class ConversationService {
       else delete choices[item.id]
       chat.threadId = null
     }
+    if (data.bookmark && typeof data.bookmark === 'object') {
+      const { message, value } = data.bookmark as Record<string, unknown>
+      const item = this.requireActive(data.conversationId).messages.find(
+        (m) => m.id === message && m.kind === 'userText',
+      )
+      if (!item || typeof value !== 'boolean') throw Error('书签目标已失效')
+      item.bookmarked = value
+    }
     if (data.feedback && typeof data.feedback === 'object') {
       const { message, value } = data.feedback as { message: string; value: number }
       const item = this.requireActive(data.conversationId).messages.find(

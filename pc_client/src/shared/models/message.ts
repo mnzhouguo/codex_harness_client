@@ -18,6 +18,8 @@ export type TimelineItem = {
   paths: string[]
   running: boolean
   elapsedSeconds?: number
+  commandStatus?: 'failed' | 'declined' | 'interrupted'
+  bookmarked?: boolean
   feedback: number
   phase?: string
   edits: DocumentEdit[]

@@ -19,6 +19,16 @@ import { Link, NavLink, useLocation, useMatch, useNavigate } from 'react-router-
 import { hasUserMessage, openNewConversation, useAppStore } from '../../stores/app_store'
 import { WorkspaceIcon } from '../ui/WorkspaceIcon'
 import defaultAvatar from '../../assets/default-avatar.svg'
+import type { Conversation } from '@shared/models/conversation'
+
+function historyTitle(chat: Conversation) {
+  const project = chat.environment.project
+  if (!project || chat.title !== project.projectTitle) return chat.title
+  if (project.taskTitle && project.taskTitle !== chat.title) return project.taskTitle
+  const first = chat.messages.find(m => m.kind === 'userText')
+  const text = first?.text?.trim().replace(/\s+/g, ' ')
+  return text?.slice(0, 100) || first?.paths?.[0]?.split(/[\\/]/).pop() || '未命名对话'
+}
 
 function relativeTime(iso?: string): string {
   if (!iso) return ''
@@ -117,45 +127,45 @@ export function AppSideNav({ filter }: { filter: string }) {
     }
   }
 
-  const renderChat = (chat: (typeof conversations)[number]) => (
-    <button
-      onKeyDown={(event) => {
-        if (!menu.current?.matches(':popover-open')) return
-        if (event.ctrlKey || event.altKey || event.metaKey) return
-        if (event.key.toLowerCase() === 'p') void manage(chatTarget?.pinned ? 'unpin' : 'pin')
-        if (event.key.toLowerCase() === 'r') void manage('rename')
-      }}
-      onContextMenu={(event) => {
-        event.preventDefault()
-        const panel = menu.current!
-        setTarget(chat.id)
-        panel.showPopover()
-        panel.style.left = Math.max(4, Math.min(event.clientX, innerWidth - panel.offsetWidth - 4)) + 'px'
-        panel.style.top = Math.max(4, Math.min(event.clientY, innerHeight - panel.offsetHeight - 4)) + 'px'
-        event.currentTarget.focus()
-      }}
-      key={chat.id}
-      type="button"
-      className={`recent-row ${home && chat.id === activeId ? 'selected' : ''}`}
-      onClick={() => {
-        navigate('/')
-        void window.api
-          .selectConversation(chat.id)
-          .then((s) => useAppStore.getState().hydrate(s))
-      }}
-    >
-      <span
-        className="recent-title"
-        title={[chat.environment.project?.projectTitle, chat.environment.project?.taskTitle, chat.title]
-          .filter(Boolean)
-          .join(' / ')}
+  const recent = conversations.slice(0, all ? undefined : 5)
+  const groupSelected = location.state?.groupChat === activeId || !recent.some(c => c.id === activeId)
+  const renderChat = (chat: Conversation, inGroup: boolean) => {
+    const title = historyTitle(chat)
+    return (
+      <button
+        onKeyDown={(event) => {
+          if (!menu.current?.matches(':popover-open')) return
+          if (event.ctrlKey || event.altKey || event.metaKey) return
+          if (event.key.toLowerCase() === 'p') void manage(chatTarget?.pinned ? 'unpin' : 'pin')
+          if (event.key.toLowerCase() === 'r') void manage('rename')
+        }}
+        onContextMenu={(event) => {
+          event.preventDefault()
+          const panel = menu.current!
+          setTarget(chat.id)
+          panel.showPopover()
+          panel.style.left = Math.max(4, Math.min(event.clientX, innerWidth - panel.offsetWidth - 4)) + 'px'
+          panel.style.top = Math.max(4, Math.min(event.clientY, innerHeight - panel.offsetHeight - 4)) + 'px'
+          event.currentTarget.focus()
+        }}
+        key={chat.id}
+        type="button"
+        className={`recent-row ${home && chat.id === activeId && inGroup === groupSelected ? 'selected' : ''}`}
+        onClick={() => {
+          navigate('/', { state: inGroup ? { groupChat: chat.id } : null })
+          void window.api
+            .selectConversation(chat.id)
+            .then((s) => useAppStore.getState().hydrate(s))
+        }}
       >
-        {chat.pinned ? '★ ' : ''}
-        {chat.title}
-      </span>
-      <span className="recent-time">{runs?.[chat.id] ?? relativeTime(chat.updatedAt)}</span>
-    </button>
-  )
+        <span className="recent-title" title={title}>
+          {chat.pinned ? '★ ' : ''}
+          {title}
+        </span>
+        <span className="recent-time">{runs?.[chat.id] ?? relativeTime(chat.updatedAt)}</span>
+      </button>
+    )
+  }
 
   return (
     <aside className="sidenav">
@@ -216,7 +226,7 @@ export function AppSideNav({ filter }: { filter: string }) {
       </NavLink>
       <div className="nav-section">{filter}</div>
       <div className="recent-list">
-        {conversations.slice(0, all ? undefined : 5).map(renderChat)}
+        {recent.map(chat => renderChat(chat, false))}
         {!conversations.length && <p className="nav-empty">{archive ? '暂无归档对话' : '暂无对话'}</p>}
         {conversations.length > 5 && (
           <button className="more-row" onClick={() => expand(!all)}>
@@ -234,7 +244,7 @@ export function AppSideNav({ filter }: { filter: string }) {
                 <Icon size={15} />
                 <span>{title}</span>
               </summary>
-              {rows.map(renderChat)}
+              {rows.map(chat => renderChat(chat, true))}
             </details>
           )
         })}

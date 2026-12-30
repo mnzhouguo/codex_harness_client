@@ -1,21 +1,26 @@
-import { useLayoutEffect, useRef, useState } from 'react'
-import { projectConversationSurface, type ActivityBundle } from '@core/conversation_surface'
+import { Fragment, useLayoutEffect, useRef, useState } from 'react'
+import {
+  activityLineLabel,
+  commandText,
+  projectConversationSurface,
+  summarizeActivity,
+  type ActivityBundle,
+  type ReceiptBlock,
+} from '@core/conversation_surface'
 import { QuotedMessage } from './ReaderLink'
 import { MarkdownBody } from './MarkdownBody'
 import { WorkspaceIcon } from '../ui/WorkspaceIcon'
-import { ArrowDown, ChevronRight, FilePenLine, Search, Terminal, Undo2 } from 'lucide-react'
+import { ArrowDown, ChevronRight, CircleCheck, CircleHelp, FilePenLine, Plug, Search, SquareTerminal, Undo2 } from 'lucide-react'
 import { appendToDraft, CodeBlock, CopyButton } from './ReplyTools'
-import { Mascot } from './Mascot'
+import { TurnNavigator } from './TurnNavigator'
 import { FileTypeIcon } from '../preview/FileTypeIcon'
 import type { TimelineItem } from '@shared/models/message'
 import { openDeliveryFile, useAppStore } from '../../stores/app_store'
-
 import { OntologyPreview } from './OntologyPreview'
-function ReplyActions({ text, message }: { text: string; message?: string }) {
+
+function ReplyActions({ item }: { item: TimelineItem }) {
   const id = useAppStore((s) => s.activeId)
-  const value = useAppStore(
-    (s) => s.conversations.find((c) => c.id === id)?.messages.find((m) => m.id === message)?.feedback,
-  )
+  const { text, id: message, feedback: value, elapsedSeconds } = item
   const rate = (next: number) =>
     window.api.saveSettings({ conversationId: id, feedback: { message, value: next === value ? 0 : next } })
   const [speaking, setSpeaking] = useState(false)
@@ -58,96 +63,102 @@ function ReplyActions({ text, message }: { text: string; message?: string }) {
           <WorkspaceIcon name={speaking ? 'stopOutline' : 'soundOnReadOutLoudSpeaker'} size={16} />
         </button>
       )}
+      {elapsedSeconds != null && (
+        <small>已完成 {elapsedSeconds < 1 ? '<1' : elapsedSeconds}s</small>
+      )}
     </div>
   )
 }
 
-function ActivityView({ bundle, seconds }: { bundle: ActivityBundle | null; seconds?: number }) {
+const activityIcons = { fileChange: FilePenLine, search: Search, command: SquareTerminal, connector: Plug }
+
+function ActivityView({ bundle, onExpand }: { bundle: ActivityBundle | ReceiptBlock; onExpand: () => void }) {
   const activeId = useAppStore((s) => s.activeId)
   const [open, setOpen] = useState(false)
   const [lineId, setLineId] = useState<string | null>(null)
-  const elapsed =
-    seconds == null || (seconds === 0 && bundle?.lines.length)
-      ? undefined
-      : '已完成 ' +
-        (seconds === 0
-          ? '<1s'
-          : seconds < 60
-            ? seconds + 's'
-            : Math.floor(seconds / 60) + 'm' + (seconds % 60) + 's')
-  if (!bundle?.lines.length) {
-    const label = elapsed ?? bundle?.label
-    return label ? <span className="activity-l1">{label}</span> : null
+  const receipt = bundle.kind === 'receipt'
+  const Icon = receipt ? (bundle.confirmed ? CircleCheck : CircleHelp) : activityIcons[bundle.type]
+  const searchable = receipt ? bundle.item.text
+    : bundle.type === 'connector' ? bundle.items.map(m => m.text).join('\n') : undefined
+  function toggle(id: string) {
+    if (id !== lineId) onExpand()
+    setLineId(id === lineId ? null : id)
   }
   return (
-    <div className="activity">
+    <div className="activity" data-activity-text={searchable} data-receipt={receipt ? bundle.confirmed : undefined}>
       <button
         type="button"
         className="activity-l1"
+        title={receipt ? (open ? '收起原始回执' : '查看原始回执') : undefined}
         aria-expanded={open}
-        aria-label={elapsed ? elapsed + '，' + bundle.label : bundle.label}
-        title={bundle.label}
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          if (!open && !receipt) onExpand()
+          setOpen(!open)
+        }}
       >
-        {elapsed ?? bundle.label}
-        <ChevronRight size={15} />
+        <Icon size={16} strokeWidth={1.5} />
+        {receipt ? bundle.label : summarizeActivity(bundle)}
+        <ChevronRight className="activity-chevron" size={14} strokeWidth={1.6} />
       </button>
-      {open && (
+      {open && receipt && <pre className="activity-l3">{bundle.detail}</pre>}
+      {open && !receipt && (
         <div className="activity-steps">
-          {elapsed && bundle.label !== '工作过程' && <div className="activity-summary">{bundle.label}</div>}
-          {bundle.lines.map((line) =>
-            line.kind === 'assistantText' ? (
-              <div key={line.id} className="activity-note">
-                <MarkdownBody text={line.label} />
+          {bundle.items.map((item) => {
+            const label = activityLineLabel(item, bundle.type)
+            if (bundle.type === 'connector') return (
+              <div className="activity-l2" key={item.id} title={label}>
+                <Icon size={16} strokeWidth={1.5} />
+                <span>{label}</span>
               </div>
-            ) : (
-              <div key={line.id} className="activity-l2-wrap">
+            )
+            const path = item.paths[0]
+            const expanded = lineId === item.id
+            const command = bundle.type === 'command' ? commandText(item.title ?? '') : ''
+            const detail = item.text.trim()
+            return (
+              <div key={item.id} className="activity-l2-wrap">
                 <button
                   type="button"
                   className="activity-l2"
-                  title={line.label}
-                  disabled={!line.paths.length && !line.detail}
-                  aria-expanded={!line.paths.length && line.detail ? lineId === line.id : undefined}
-                  onClick={() => {
-                    if (line.paths[0]) {
-                      void openDeliveryFile(activeId, line.paths[0], undefined, true)
-                      return
-                    }
-                    setLineId(lineId === line.id ? null : line.id)
-                  }}
+                  title={label}
+                  disabled={!path && !detail && !command}
+                  aria-expanded={path ? undefined : expanded}
+                  onClick={() => path ? void openDeliveryFile(activeId, path, undefined, true) : toggle(item.id)}
                 >
-                  {line.kind === 'fileChange' ? (
-                    <FilePenLine size={14} />
-                  ) : line.label.startsWith('搜索') ? (
-                    <Search size={14} />
-                  ) : (
-                    <Terminal size={14} />
-                  )}
-                  <span>{line.label}</span>
+                  <Icon size={16} strokeWidth={1.5} />
+                  <span>{label}</span>
                 </button>
-                {line.paths.length > 0 && line.detail && (
-                  <button
-                    className="ghost"
-                    aria-expanded={lineId === line.id}
-                    onClick={() => setLineId(lineId === line.id ? null : line.id)}
-                  >
+                {path && detail && (
+                  <button className="ghost" aria-expanded={expanded} onClick={() => toggle(item.id)}>
                     查看差异
                   </button>
                 )}
-                {lineId === line.id &&
-                  line.detail &&
-                  (line.kind === 'fileChange' ? (
-                    <CodeBlock language="diff" source={line.detail} />
-                  ) : (
-                    <pre className="activity-l3">{line.detail}</pre>
-                  ))}
+                {expanded && (item.kind === 'fileChange' ? (
+                  <CodeBlock language="diff" source={detail} />
+                ) : (
+                  <pre className="activity-l3">{[command, detail].filter(Boolean).join('\n\n')}</pre>
+                ))}
               </div>
-            ),
-          )}
+            )
+          })}
         </div>
       )}
     </div>
   )
+}
+
+const localTime = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
+
+function TurnTime({ createdAt }: { createdAt: string }) {
+  const date = new Date(createdAt)
+  if (Number.isNaN(date.getTime())) return null
+  const today = new Date()
+  const yesterday = new Date(today)
+  yesterday.setDate(today.getDate() - 1)
+  const day = date.toDateString() === today.toDateString() ? '今天'
+    : date.toDateString() === yesterday.toDateString() ? '昨天'
+    : date.toLocaleDateString('zh-CN')
+  return <time className="turn-time" dateTime={createdAt}>{day} {localTime.format(date)}</time>
 }
 
 export function ConversationTurnList({
@@ -164,46 +175,36 @@ export function ConversationTurnList({
   const listRef = useRef<HTMLDivElement>(null)
   const innerRef = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
-  const seenConversation = useRef(conversationId)
-  const seenUser = useRef<string | undefined>(undefined)
-  const lastUser = [...messages].reverse().find((m) => m.kind === 'userText')?.id
-  const signature = messages.map((m) => `${m.id}:${m.text.length}:${m.running ? 1 : 0}`).join('|')
+  const prompts = messages.filter((m) => m.kind === 'userText')
+  const lastUser = prompts.at(-1)?.id
 
   const scrollToBottom = () => {
     const el = listRef.current
     if (el) el.scrollTop = el.scrollHeight
     pinned.current = true
-    if (showJump) setShowJump(false)
+    setShowJump(false)
   }
 
   useLayoutEffect(() => {
-    if (seenConversation.current !== conversationId) {
-      seenConversation.current = conversationId
-      seenUser.current = lastUser
-      pinned.current = true
-    } else if (lastUser && lastUser !== seenUser.current) {
-      seenUser.current = lastUser
-      pinned.current = true
-    }
-    if (pinned.current) scrollToBottom()
-  }, [conversationId, lastUser, signature, running])
+    scrollToBottom()
+  }, [conversationId, lastUser])
 
   useLayoutEffect(() => {
     const inner = innerRef.current
-    if (!inner || !listRef.current || typeof ResizeObserver === 'undefined') return
+    const list = listRef.current
+    if (!inner || !list || typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(() => {
-      if (pinned.current && running) scrollToBottom()
-      else if (listRef.current) {
-        const el = listRef.current
-        setShowJump(el.scrollHeight - el.clientHeight - el.scrollTop > 80)
-      }
+      const gap = list.scrollHeight - list.clientHeight - list.scrollTop
+      if (pinned.current || gap <= 1) scrollToBottom()
+      else setShowJump(gap > 80)
     })
     observer.observe(inner)
-    observer.observe(listRef.current)
+    observer.observe(list)
     return () => observer.disconnect()
-  }, [running])
+  }, [])
 
   const blocks = projectConversationSurface(messages)
+  const submitted = new Set(blocks.flatMap(b => b.kind === 'receipt' && b.committedId ? [b.committedId] : []))
   return (
     <>
       <div
@@ -216,104 +217,85 @@ export function ConversationTurnList({
         }}
       >
         <div className="turn-list-inner" ref={innerRef}>
-          {blocks.map((block, i) => {
+          {blocks.map((block) => {
+            if (block.kind === 'activity' || block.kind === 'receipt') {
+              return (
+                <ActivityView
+                  key={block.kind === 'receipt' ? block.item.id : block.items[0].id}
+                  bundle={block}
+                  onExpand={() => { pinned.current = false }}
+                />
+              )
+            }
+            const { item } = block
             if (block.kind === 'user')
               return (
-                <div key={block.item?.id} id={`msg-${block.item?.id}`} className="user-turn">
-                  {block.item?.paths?.map((path) => (
-                    <button
-                      className="attach-chip"
-                      key={path}
-                      title={path}
-                      onClick={() => void openDeliveryFile(conversationId ?? null, path, undefined, true)}
-                    >
-                      <FileTypeIcon path={path} />
-                      <span>{path.split(/[\\/]/).pop()}</span>
-                    </button>
-                  ))}
-                  {block.item?.text && <QuotedMessage text={block.item.text} />}
-                  {block.item?.text && (
-                    <div className="answer-actions">
-                      <CopyButton text={block.item?.text ?? ''} label="复制提问" />
-                      <button title="填回输入框" onClick={() => appendToDraft(block.item?.text ?? '')}>
-                        <Undo2 size={15} />
+                <Fragment key={item.id}>
+                  <TurnTime createdAt={item.createdAt} />
+                  <div id={`msg-${item.id}`} className="user-turn">
+                    {item.paths?.map((path) => (
+                      <button
+                        className="attach-chip"
+                        key={path}
+                        title={path}
+                        onClick={() => void openDeliveryFile(conversationId ?? null, path, undefined, true)}
+                      >
+                        <FileTypeIcon path={path} />
+                        <span>{path.split(/[\\/]/).pop()}</span>
                       </button>
-                    </div>
-                  )}
-                </div>
+                    ))}
+                    {item.text && <QuotedMessage text={item.text} />}
+                    {item.text && (
+                      <div className="answer-actions">
+                        <CopyButton text={item.text} label="复制提问" />
+                        <button title="填回输入框" onClick={() => appendToDraft(item.text)}>
+                          <Undo2 size={15} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </Fragment>
               )
             if (block.kind === 'commentary') {
               return (
-                <div key={i} className="commentary">
-                  <MarkdownBody text={block.item?.text ?? ''} />
+                <div key={item.id} className="commentary">
+                  <MarkdownBody text={item.text} />
                 </div>
               )
             }
             if (block.kind === 'answer') {
               return (
-                <div key={block.item?.id} className="answer">
-                  <div className="answer-head">
-                    <div className="answer-author">
-                      <Mascot size={26} />
-                      企业 AI 空间
-                    </div>
-                    <ActivityView
-                      bundle={block.leadingActivity}
-                      seconds={block.item?.running ? undefined : block.item?.elapsedSeconds}
-                    />
-                  </div>
-                  <MarkdownBody interactive streaming={block.item?.running} text={block.item?.text ?? ''} />
-                  {!block.item?.running && (
-                    <ReplyActions message={block.item?.id} text={block.item?.text ?? ''} />
-                  )}
+                <div key={item.id} className="answer">
+                  <MarkdownBody interactive streaming={item.running} text={item.text} />
+                  {!item.running && <ReplyActions item={item} />}
                 </div>
               )
             }
-            if (block.kind === 'activity' && block.activity)
-              return <ActivityView key={block.activity.items[0]?.id} bundle={block.activity} />
-            if (block.kind === 'status' && block.item?.text.startsWith('本体预览 ') && conversationId) {
-              const preview = block.item.text.slice(5, 41)
+            if (block.kind === 'status' && item.text.startsWith('本体预览 ') && conversationId) {
+              const preview = item.text.slice(5, 41)
               return (
                 <OntologyPreview
-                  key={block.item.id}
-                  item={block.item}
+                  key={item.id}
+                  item={item}
                   conversationId={conversationId}
                   busy={running}
-                  done={messages.some(
-                    (m) =>
-                      m.kind === 'status' && m.text.startsWith('本体写回回执 ') && m.text.includes(preview),
-                  )}
+                  done={submitted.has(preview)}
                 />
               )
             }
-            if (block.kind === 'status' && block.item?.text.startsWith('事务验证回执 ')) {
-              try {
-                const r = JSON.parse(block.item.text.slice('事务验证回执 '.length))
-                if (r.rolledBack)
-                  return (
-                    <details className="ontology-preview" key={i}>
-                      <summary>事务验证通过 · 已回滚 · 未写入业务数据</summary>
-                      <pre>{JSON.stringify(r.simulation, null, 2)}</pre>
-                      <small>预览编号 {r.previewId}</small>
-                    </details>
-                  )
-              } catch {
-                /* Keep original receipt visible. */
-              }
-            }
-            if (block.kind === 'status' && block.item?.text.startsWith('已加载技能 · ')) {
-              return <div key={block.item.id} className="turn-skill"><WorkspaceIcon name="check" size={14} />{block.item.text}</div>
+            if (block.kind === 'status' && item.text.startsWith('已加载技能 · ')) {
+              return <div key={item.id} className="turn-skill"><WorkspaceIcon name="check" size={14} />{item.text}</div>
             }
             if (block.kind === 'status') {
               return (
                 <div
-                  key={block.item?.id}
+                  key={item.id}
                   role="status"
-                  className={'turn-status' + (block.item?.text === '已停止' ? ' stopped' : '')}
+                  className={'turn-status' + (item.text === '已停止' ? ' stopped' : '')}
                 >
                   <WorkspaceIcon name="infoCircle" size={14} />
                   <span>
-                    {block.item?.title ? `${block.item.title}\n${block.item.text}` : block.item?.text}
+                    {item.title ? `${item.title}\n${item.text}` : item.text}
                   </span>
                 </div>
               )
@@ -333,6 +315,15 @@ export function ConversationTurnList({
           )}
         </div>
       </div>
+      {prompts.length > 1 && (
+        <TurnNavigator
+          key={conversationId}
+          conversationId={conversationId}
+          prompts={prompts}
+          messages={messages}
+          listRef={listRef}
+        />
+      )}
       {showJump && (
         <button className="jump-latest" type="button" title="回到最新消息" onClick={scrollToBottom}>
           <ArrowDown size={17} />
