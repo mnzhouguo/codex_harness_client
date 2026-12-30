@@ -37,7 +37,7 @@ export function ApprovalPicker({ chat }: { chat: Conversation }) {
     <button type="button" className="permission" popoverTarget={id} aria-haspopup="menu"
       title={lock || '选择审批方式'} aria-label={'审批方式，' + name} data-full={full} disabled={saving}>
       {full ? <ShieldAlert size={15} /> : <ShieldCheck size={15} />}
-      {name}<ChevronDown size={12} />
+      {full ? '完全访问' : name}<ChevronDown size={12} />
     </button>
     <div id={id} ref={menu} popover="auto" className="approval-menu" role="menu" aria-label="审批方式"
       onToggle={event => {
@@ -52,7 +52,7 @@ export function ApprovalPicker({ chat }: { chat: Conversation }) {
         items[(index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus()
       }}>
       <header>
-        如何批准当前对话的操作？
+        应如何批准 ChatGPT 操作？
         <button type="button" role="menuitem" onClick={() => {
           menu.current?.hidePopover()
           notify('「请求批准」和「帮我批准」允许在工作区内读写文件。命令需要联网或写入其他目录时，由你或审查模型决定是否允许。「完全访问权限」会解除这些限制。审批方式只影响当前对话，不改变团队权限或项目变更确认流程。', '关于审批方式')

@@ -59,6 +59,7 @@ function open(path: string, projects = [project], canCreate = false) {
 }
 
 beforeEach(() => {
+  sessionStorage.clear()
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -181,6 +182,22 @@ it('opens the project room without changing the default tab and keeps the draft 
   await act(async () => { fireEvent.click(screen.getByRole('button',{name:'发送'})) })
   expect(window.api.workRequest).toHaveBeenCalledWith(expect.objectContaining({op:'room_send',project:'pc',body:'团队讨论'}))
   expect(window.api.createConversation).not.toHaveBeenCalled()
+})
+
+it('offers quick meetings on protocol 4 and keeps the draft when cancelled', async () => {
+  open('/projects/pc')
+  vi.mocked(window.api.workRequest).mockResolvedValue({ items: [], cursor: 0, seen: 0, more: false })
+  act(() => useAppStore.setState(s => ({ work: { ...s.work, roomProtocol: 3 } })))
+  fireEvent.click(screen.getByText('沟通'))
+  await screen.findByText('还没有消息，和项目成员打个招呼吧')
+  expect(screen.queryByRole('button', { name: '快速会议' })).toBeNull()
+  act(() => useAppStore.setState(s => ({ work: { ...s.work, roomProtocol: 4 } })))
+  const input = screen.getByLabelText('项目消息输入框') as HTMLTextAreaElement
+  fireEvent.change(input, { target: { value: '未发出的消息' } })
+  fireEvent.click(screen.getByRole('button', { name: '快速会议' }))
+  expect(screen.getByRole('textbox', { name: '快速会议' })).toBeTruthy()
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '取消' })) })
+  expect(input.value).toBe('未发出的消息')
 })
 
 it('filters mentions and replaces only the typed token at the caret', async () => {
@@ -451,7 +468,7 @@ it('uses stage tasks for progress when the project has no separate plans', () =>
   expect(screen.getByRole('button', { name: /生成周报/ }).hasAttribute('disabled')).toBe(true)
   expect(screen.getByRole('button', { name: '新建目标计划' })).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: /^任务/ }))
-  expect(screen.getByRole('heading', { name: '项目任务' })).toBeTruthy()
+  expect(screen.getByRole('region', { name: '项目任务' })).toBeTruthy()
   expect(screen.queryByText('周报可导出')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '项目配置' }))
   expect(screen.getByRole('complementary').textContent).toContain('周报可导出')
@@ -514,7 +531,7 @@ it('sorts the plan list with undated plans last, preserves versions and keeps ta
   }))
   expect(progress().textContent).toContain('1 / 2')
   fireEvent.click(progress())
-  expect((screen.getByLabelText('按目标计划筛选') as HTMLSelectElement).value).toBe('1')
+  expect(screen.getByRole('button', { name: /目标计划 · 导出周报/ })).toBeTruthy()
   expect(screen.queryByRole('dialog')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: /^目标计划\s*3$/ }))
   expect(screen.getByRole('table', { name: '目标计划列表' })).toBeTruthy()
@@ -648,8 +665,8 @@ it('shows the common plan once, previews each task and keeps plan progress indep
     { ...cloudTask, id: 'cancel', title: '发送邮件', status: 'cancelled', assignee: 'b' },
   ]
   open('/projects/pc?task=mine', [{ ...project, plans: [project.plans![0]], tasks }])
-  expect(screen.getByRole('heading', { name: '导出周报' })).toBeTruthy()
-  expect(screen.queryByLabelText('按目标计划筛选')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '视图' }))
+  fireEvent.click(screen.getByText('摘要'))
   const table = screen.getByRole('table', { name: '任务列表' })
   expect(table.textContent).not.toContain('导出周报')
   expect(screen.getByRole('row', { name: /生成周报/ }).textContent).toContain('按部门生成报表')
@@ -677,7 +694,7 @@ it('counts overdue calendar days only for unfinished tasks before today', () => 
   }
 })
 
-it('keeps chats and project acceptance criteria out of the table and opens the selected task by row', () => {
+it('offers direct task chat and replaces project configuration with task details', () => {
   open('/projects/pc?task=mine', [{ ...project, canManage: true, tasks: [cloudTask] }])
   const state = useAppStore.getState()
   act(() => useAppStore.setState({ conversations: [
@@ -685,11 +702,12 @@ it('keeps chats and project acceptance criteria out of the table and opens the s
   ] as typeof state.conversations }))
   expect(screen.queryByText('之前的项目对话')).toBeNull()
   expect(screen.queryByText('周报可导出')).toBeNull()
-  expect(screen.queryByRole('button', { name: /发起.*对话/ })).toBeNull()
+  expect(screen.getByRole('button', { name: '发起任务对话 · 生成周报' })).toBeTruthy()
   fireEvent.click(screen.getByText('项目配置'))
   expect(screen.getByRole('complementary').textContent).toContain('周报可导出')
   fireEvent.click(screen.getByRole('row', { name: /生成周报/ }))
-  expect(screen.getByRole('dialog', { name: '编辑任务' })).toBeTruthy()
+  expect(screen.getByRole('complementary', { name: '任务详情' })).toBeTruthy()
+  expect(screen.queryByText('周报可导出')).toBeNull()
   expect(screen.getByRole('button', { name: '发起任务对话' })).toBeTruthy()
   act(() => useAppStore.setState({ conversations: state.conversations }))
 })
@@ -702,16 +720,20 @@ it('filters overdue work, combines owner, plan, status and search, and restores 
     { ...cloudTask, id: 'other', title: '样式核对', assignee: 'b', plan: '2' },
   ]
   open('/projects/pc?task=mine', [{ ...project, tasks }])
-  const rows = () => screen.getAllByRole('row').slice(1).map(row => within(row).getByRole('button').textContent)
+  const rows = () => screen.getAllByRole('row').slice(1).map(row => row.querySelector('.task-name')?.textContent)
   expect(screen.getByRole('row', { name: /样式核对/ }).textContent).toContain('汇总任务')
   expect(screen.getByText('已完成 1 / 3')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: '已逾期 1' }))
   expect(rows()).toEqual(['生成周报'])
   fireEvent.click(screen.getByRole('button', { name: '我负责的 3' }))
-  fireEvent.change(screen.getByLabelText('按目标计划筛选'), { target: { value: '1' } })
-  expect(screen.getByRole('heading', { name: '导出周报' })).toBeTruthy()
+  expect(rows()).toEqual(['生成周报'])
+  fireEvent.click(screen.getByRole('button', { name: '已逾期 1' }))
+  fireEvent.click(screen.getByRole('button', { name: '筛选' }))
+  fireEvent.change(screen.getByLabelText('按目标计划筛选'), { target: { value: '["pc","1"]' } })
+  expect(screen.getByRole('button', { name: /目标计划 · 导出周报/ })).toBeTruthy()
   expect(screen.getByText('已完成 1 / 2')).toBeTruthy()
   fireEvent.change(screen.getByLabelText('按状态筛选'), { target: { value: '已完成' } })
+  fireEvent.click(screen.getByRole('button', { name: '完成' }))
   expect(rows()).toEqual(['已签字'])
   fireEvent.change(screen.getByLabelText('搜索项目任务'), { target: { value: '周报以外' } })
   fireEvent.click(screen.getByText('清除筛选'))
@@ -757,6 +779,7 @@ it('reads the saved task once when the state event has not arrived', async () =>
   vi.mocked(window.api.workRequest).mockResolvedValueOnce({ id: 'mine' })
   window.api.getState = vi.fn().mockResolvedValue({ ...state, work: { ...state.work, projects: [updated] } })
   fireEvent.click(screen.getByText('生成周报'))
+  fireEvent.click(screen.getByText('编辑任务'))
   fireEvent.change(screen.getByLabelText('任务名称'), { target: { value: '发布周报' } })
   fireEvent.click(screen.getByText('保存更改'))
   expect(await screen.findByRole('button', { name: '发布周报' })).toBeTruthy()
@@ -767,6 +790,7 @@ it('reads the saved task once when the state event has not arrived', async () =>
 it('keeps the original revision on reassignment and requires confirmation before cancelling', async () => {
   open('/projects/pc?task=mine', [{ ...project, canManage: true, tasks: [cloudTask] }])
   fireEvent.click(screen.getByRole('button', { name: '生成周报' }))
+  fireEvent.click(screen.getByText('编辑任务'))
   fireEvent.change(screen.getByRole('combobox', { name: '关联目标计划' }), { target: { value: '2' } })
   fireEvent.change(screen.getByRole('combobox', { name: '任务状态' }), { target: { value: 'cancelled' } })
   fireEvent.click(screen.getByText('取消任务'))
@@ -781,6 +805,7 @@ it('keeps rejected edits visible and blocks submission when a newer task arrives
   const managed = { ...project, canManage: true, tasks: [cloudTask] }
   open('/projects/pc?task=mine', [managed])
   fireEvent.click(screen.getByRole('button', { name: '生成周报' }))
+  fireEvent.click(screen.getByText('编辑任务'))
   fireEvent.change(screen.getByLabelText('任务名称'), { target: { value: '本地名称' } })
   vi.mocked(window.api.workRequest).mockRejectedValueOnce(Error('任务名称重复'))
   fireEvent.click(screen.getByText('保存更改'))
@@ -794,7 +819,9 @@ it.each([{ canManage: false }, { canManage: true, phase: 'archived' }])('makes t
   open('/projects/pc?task=mine', [{ ...project, ...patch, tasks: [cloudTask] }])
   expect(screen.queryByText('新建任务')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '生成周报' }))
-  expect(screen.getByDisplayValue('文件可下载').hasAttribute('readonly')).toBe(true)
+  const details = screen.getByRole('complementary', { name: '任务详情' })
+  expect(within(details).getByText('文件可下载')).toBeTruthy()
+  expect(details.querySelector('input, select, textarea')).toBeNull()
   expect(screen.queryByText('保存更改')).toBeNull()
 })
 
@@ -810,7 +837,7 @@ it('opens a linked task and only offers a task conversation for its assignee', a
   expect(screen.getByText('测试')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: '测试' }))
   expect(screen.queryByText('发起任务对话')).toBeNull()
-  fireEvent.click(screen.getByText('关闭'))
+  fireEvent.click(screen.getByRole('button', { name: '关闭' }))
   fireEvent.click(screen.getByRole('button', { name: '生成周报' }))
   fireEvent.click(screen.getByRole('button', { name: '发起任务对话' }))
   expect(window.api.createConversation).toHaveBeenCalledWith('pc', 'mine')

@@ -1,4 +1,4 @@
-import { WorkHub } from '../components/work/WorkHub'
+import { TaskList } from '../components/work/TaskList'
 export function TasksRoute() {
-  return <WorkHub />
+  return <main className="work-page"><TaskList /></main>
 }

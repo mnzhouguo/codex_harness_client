@@ -1,8 +1,10 @@
 import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { webLink } from '../../core/file_citation'
 import { IpcChannels } from '../../shared/ipc'
 import type { AppStore } from '../app_store'
 import { readClipboardFiles } from './clipboard_files'
 import { registerHandlers, type Handler } from './handlers'
+import { openMeetingWindow } from '../meeting/window'
 
 function assertSender(event: Electron.IpcMainInvokeEvent, win: BrowserWindow | null): void {
   if (!win || event.sender !== win.webContents) throw new Error('非法 IPC 来源')
@@ -19,7 +21,12 @@ export function registerIpc(store: AppStore, getWindow: () => BrowserWindow | nu
     })
   }
 
-  registerHandlers(store, handle)
+  registerHandlers(store, handle, openMeetingWindow)
+  handle(IpcChannels.webOpen, (href) => {
+    const url = webLink(href)
+    if (!url) throw new Error('网页地址无效')
+    return shell.openExternal(url)
+  })
   handle(IpcChannels.fileReveal, (id, path) => {
     const chat = store.chats.requireActive(id)
     if (typeof path !== 'string') throw new Error('参数无效')

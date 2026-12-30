@@ -4,6 +4,7 @@ import {
   FileOpenResolver,
   parseCitations,
   toMarkdownWithLinks,
+  webLink,
 } from '../src/core/file_citation'
 
 describe('file_citation', () => {
@@ -42,6 +43,14 @@ describe('file_citation', () => {
   it('does not rewrite file names inside web links', () => {
     const md = toMarkdownWithLinks('[中央气象台长沙预报](https://www.nmc.cn/publish/forecast/AHN/changsha.html)')
     expect(md).toBe('[中央气象台长沙预报](https://www.nmc.cn/publish/forecast/AHN/changsha.html)')
+  })
+
+  it('only passes absolute HTTP and HTTPS links without embedded credentials to the browser', () => {
+    expect(webLink('HTTP://example.com/天气')).toBe('http://example.com/%E5%A4%A9%E6%B0%94')
+    expect(webLink('https://example.com/day?city=cs#week')).toBe('https://example.com/day?city=cs#week')
+    for (const url of ['file:///D:/天气.png', 'javascript:alert(1)', 'data:text/html,test', 'https://', '//example.com', 'https://name@example.com/']) {
+      expect(webLink(url)).toBeNull()
+    }
   })
 
   it('keeps paths inside cwd and rejects escape', () => {

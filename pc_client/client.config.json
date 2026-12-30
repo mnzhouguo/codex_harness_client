@@ -1,4 +1,5 @@
 {
+  "meeting": { "baseUrl": "http://127.0.0.1:4380" },
   "team": {
     "baseUrl": "http://127.0.0.1:3780",
     "route": "/api/work/team",

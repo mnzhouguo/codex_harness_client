@@ -1,7 +1,10 @@
+import { promptLabel } from '@core/conversation_surface'
+import { readQuotes } from '../preview/reading'
 import { notify } from '../AppDialog'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
+  Bookmark,
   Ellipsis,
   SlidersHorizontal,
   PanelRight,
@@ -25,9 +28,6 @@ export function ChatSidePane() {
   const save = (chatEdit: object) =>
     window.api.saveSettings({ conversationId: conv?.id, chatEdit }).catch((e) => notify(String(e)))
   useEffect(() => {
-    show('')
-  }, [conv?.id])
-  useEffect(() => {
     if (!panel) return
     const close = (event: MouseEvent) => {
       if (!(event.target as Element).closest('.chat-pop,.chat-head-actions')) show('')
@@ -49,12 +49,19 @@ export function ChatSidePane() {
   const paneRef = useRef<HTMLElement>(null)
   const deliveryVisible = useAppStore((s) => s.deliveryVisible)
   const setDeliveryVisible = useAppStore((s) => s.setDeliveryVisible)
-  const prompts = conv?.messages.filter((m) => m.kind === 'userText') ?? []
+  const prompts = conv?.messages.flatMap((item, i, all) =>
+    item.kind === 'userText' ? [{ item, label: promptLabel(item, all[i + 1]) }] : []) ?? []
+
+  useEffect(() => {
+    show('')
+    setQuery('')
+    setMatch(0)
+  }, [conv?.id])
 
   useEffect(() => {
     if (empty) return
     const find = (event: KeyboardEvent) => {
-      if (event.ctrlKey && event.key.toLowerCase() === 'f' && !document.querySelector('.dialog-mask')) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f' && !document.querySelector('.dialog-mask')) {
         event.preventDefault()
         show('find')
         paneRef.current?.querySelector<HTMLInputElement>('[aria-label="查找消息"]')?.select()
@@ -70,14 +77,27 @@ export function ChatSidePane() {
       if (count) setCount(0)
       return
     }
-    const rows = paneRef.current?.querySelectorAll('.user-bubble,.answer > .md-body,.commentary,.turn-status,[data-activity-text]')
+    const rows = paneRef.current?.querySelectorAll('.user-bubble,.answer > .md-body,.commentary,.turn-status,.turn-skill,[data-activity-text]')
     const matches = Array.from(rows ?? []).filter((el) =>
       el.textContent?.toLowerCase().includes(key) || el.getAttribute('data-activity-text')?.toLowerCase().includes(key))
     setCount(matches.length)
     const current = matches[match] ?? matches[0]
-    current?.classList.add('found-message')
-    current?.scrollIntoView({ block: 'center' })
-    return () => current?.classList.remove('found-message')
+    if (!current) return
+    if (match >= matches.length) setMatch(0)
+    current.closest('.turn-progress')?.querySelector<HTMLButtonElement>('.turn-duration[aria-expanded=false]')?.click()
+    if (!current.textContent?.toLowerCase().includes(key))
+      current.querySelector<HTMLButtonElement>('.activity-l1[aria-expanded=false]')?.click()
+    const frame = requestAnimationFrame(() => {
+      const line = Array.from(current.querySelectorAll('.activity-l2')).find(el => el.textContent?.toLowerCase().includes(key))
+      const target = line ?? current
+      target.classList.add('found-message')
+      target.scrollIntoView({ block: 'center' })
+    })
+    return () => {
+      cancelAnimationFrame(frame)
+      current.classList.remove('found-message')
+      current.querySelector('.found-message')?.classList.remove('found-message')
+    }
   }, [query, match, panel, conv?.messages])
   const step = (direction: number) => count && setMatch((match + direction + count) % count)
 
@@ -158,7 +178,7 @@ export function ChatSidePane() {
       </div>
       {panel === 'outline' && (
         <aside className="chat-pop outline-pop" aria-label="对话目录">
-          {prompts.map((item, index) => (
+          {prompts.map(({ item, label }, index) => (
             <button
               key={item.id}
               type="button"
@@ -168,8 +188,8 @@ export function ChatSidePane() {
                 show('')
               }}
             >
-              <span>{index + 1}</span>
-              <span>{item.text.trim() || '附件'}</span>
+              <span>{item.bookmarked ? <Bookmark size={13} fill="currentColor" aria-label="已加书签" /> : index + 1}</span>
+              <span>{readQuotes(label).body.trim() || item.paths[0]?.split(/[\\/]/).pop() || '附件'}</span>
             </button>
           ))}
         </aside>

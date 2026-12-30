@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { config } from '../../src/core/client_config'
+import { verifyMeeting } from './support/meeting'
 
 type Fixture = { project: string; users: { name: string; password: string }[] }
 const title = '项目交流联合验收'
@@ -21,12 +22,13 @@ test('项目交流双端实时性与历史定位', async () => {
     const [data] = (await once(fixture, 'message', { signal: AbortSignal.timeout(30000) })) as [Fixture]
     writeFileSync(
       join(root, 'client.config.json'),
-      JSON.stringify({ ...config, team: { ...config.team, baseUrl: 'http://127.0.0.1:3780' } }),
+      JSON.stringify({ ...config, team: { ...config.team, baseUrl: process.env.TEST_TEAM_URL || 'http://127.0.0.1:3780' } }),
     )
     async function start(index: number) {
       const dir = join(root, String(index))
       const app = await _electron.launch({
-        args: ['.', '--user-data-dir=' + join(dir, 'profile'), '--force-renderer-accessibility'],
+        args: ['.', '--user-data-dir=' + join(dir, 'profile'), '--force-renderer-accessibility',
+          ...(process.env.MEETING_LIVE ? ['--use-fake-device-for-media-stream','--mute-audio'] : [])],
         env: { ...process.env, PC_CLIENT_STORE_ROOT: dir, PC_CLIENT_CONFIG_DIR: root },
       })
       apps.push(app)
@@ -50,6 +52,7 @@ test('项目交流双端实时性与历史定位', async () => {
     }
     const a = await start(0)
     const b = await start(1)
+    if (process.env.MEETING_LIVE) return await verifyMeeting(apps, a, b, root)
     const roster = a.getByRole('complementary', { name: '群成员' })
     await expect(roster.getByText('群主')).toBeVisible()
     await expect(roster.getByText('群成员 · 2')).toBeVisible()
@@ -258,8 +261,9 @@ test('项目交流双端实时性与历史定位', async () => {
     await input(b).fill('稍后回复')
     for (const [kind, name] of [['计划', '交付计划'], ['任务', '接口联调']]) {
       await linked.getByRole('button', { name: '查看' + kind + ' ' + name }).click()
-      const dialog = b.getByRole('dialog')
-      await expect(dialog.locator('input[name=title]')).toHaveValue(name)
+      const dialog = kind === '任务' ? b.getByRole('complementary', { name: '任务详情' }) : b.getByRole('dialog')
+      if (kind === '任务') await expect(dialog.getByRole('heading', { name })).toBeVisible()
+      else await expect(dialog.locator('input[name=title]')).toHaveValue(name)
       await dialog.getByRole('button', { name: '关闭', exact: true }).click()
       await expect(linked).toBeInViewport()
     }

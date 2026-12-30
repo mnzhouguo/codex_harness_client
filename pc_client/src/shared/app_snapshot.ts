@@ -1,4 +1,5 @@
 import type { LibraryMarks } from './models/library'
+import type { QueuedMessage } from './models/message'
 import type { CodexKernel, Conversation, RunTarget } from './models/conversation'
 import type { TurnPrompt } from './models/turn_prompt'
 import type { LlmProvider } from './models/llm_provider'
@@ -39,6 +40,7 @@ export type AppSnapshot = {
   turnRunning: boolean
   runTarget: RunTarget | null
   runStates: Record<string, string>
+  queuedMessages: QueuedMessage[]
   runningId: string | null
   pendingPrompt: (TurnPrompt & { requestId: string }) | null
   deliveredFiles: DeliveredFile[]
@@ -53,6 +55,7 @@ export type AppSnapshot = {
   codexKernel: CodexKernel
   codexHomePath: string
   autoStartRuntime: boolean
+  queueFollowUps: boolean
   runtimeStatus: 'idle' | 'ready' | 'failed'
   documentWidth: number | null
 }

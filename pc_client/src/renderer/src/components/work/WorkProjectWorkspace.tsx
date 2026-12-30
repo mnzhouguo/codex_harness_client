@@ -20,7 +20,7 @@ import {
 } from 'lucide-react'
 import { canManageProject } from '@shared/models/project'
 import { ProjectPlans } from './ProjectPlans'
-import { ProjectTasks } from './ProjectTasks'
+import { TaskList } from './TaskList'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { openNewConversation, useAppStore } from '../../stores/app_store'
@@ -75,6 +75,7 @@ export function WorkProjectWorkspace() {
       // 新增的对象可能先收到消息，再收到主进程推送的项目快照。
       if (state.work === before) useAppStore.setState({ work: fresh })
       setTaskPlan('')
+      setConfig(false)
       setFocusId(ref.kind === 'task' ? ref.id : null)
       setLinked(ref)
       setTab(ref.kind === 'file' ? 4 : ref.kind === 'plan' ? 2 : 3)
@@ -86,7 +87,7 @@ export function WorkProjectWorkspace() {
   const newTasks = useNewTasks(id ?? '')
   const inbox = useInbox(s => s.rooms.find(r => r.project === id))
   const [planList, setPlanList] = useState(false)
-  const [taskPlan, setTaskPlan] = useState('')
+  const [taskPlan, setTaskPlan] = useState<string>()
   const [focusId, setFocusId] = useState(taskId)
   const [showConfig, setConfig] = useState(false)
   const [localOpen, setLocalOpen] = useState(false)
@@ -99,7 +100,7 @@ export function WorkProjectWorkspace() {
     setRoomTarget(Number(room))
     setTab(entry)
     setFocusId(taskId)
-    setTaskPlan('')
+    setTaskPlan(undefined)
     setPlanList(false)
     setConfig(false)
     setLocalOpen(false)
@@ -194,7 +195,7 @@ export function WorkProjectWorkspace() {
             if (linked && i === 0) return returnToRoom()
             if (linked && i === tab) return
             setLinked(undefined)
-            if (i !== 3) setFocusId(null)
+            if (i !== 3) { setFocusId(null); setTaskPlan(undefined) }
             if (i === 0) setRoomTarget(inbox?.mention || 0)
             setTab(i)
           }}>
@@ -217,7 +218,7 @@ export function WorkProjectWorkspace() {
       <div className="project-body">
         <section
           key={id}
-          className={tab === 0 ? 'project-pane room-pane' : tab === 4 ? 'project-pane asset-pane' : 'project-pane'}
+          className={tab === 0 ? 'project-pane room-pane' : tab === 4 ? 'project-pane asset-pane' : tab === 3 ? 'project-pane tasks-pane' : 'project-pane'}
           aria-label={tabs[tab]}
         >
           {(tab === 0 || linked) && <ProjectRoom key={work.me + ':' + roomTarget} project={project} person={person}
@@ -236,8 +237,8 @@ export function WorkProjectWorkspace() {
               onTasks={plan => { setTaskPlan(plan); setTab(3) }} />
           )}
           {tab === 3 && (
-            <ProjectTasks onReturn={linked && returnToRoom} project={project} startChat={startChat} person={person} focusId={focusId}
-              filter={taskPlan} onFilter={setTaskPlan} onPlans={() => setTab(2)} />
+            <TaskList onReturn={linked && returnToRoom} project={project} focusId={focusId} planId={taskPlan}
+              config={showConfig} hideConfig={() => setConfig(false)} onPlans={() => { setTaskPlan(undefined); setFocusId(null); setTab(2) }} />
           )}
           {tab === 4 && (
             <ProjectAssets

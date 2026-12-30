@@ -1,19 +1,22 @@
-import { Fragment, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
   activityLineLabel,
   commandText,
+  durationLabel,
+  groupTurnProgress,
   projectConversationSurface,
   summarizeActivity,
   type ActivityBundle,
   type ReceiptBlock,
+  type SurfaceBlock,
+  type TurnProgress,
 } from '@core/conversation_surface'
-import { QuotedMessage } from './ReaderLink'
+import { UserMessage } from './UserMessage'
 import { MarkdownBody } from './MarkdownBody'
 import { WorkspaceIcon } from '../ui/WorkspaceIcon'
-import { ArrowDown, ChevronRight, CircleCheck, CircleHelp, FilePenLine, Plug, Search, SquareTerminal, Undo2 } from 'lucide-react'
-import { appendToDraft, CodeBlock, CopyButton } from './ReplyTools'
+import { ArrowDown, ChevronRight, CircleAlert, CircleCheck, CircleHelp, CircleStop, FilePenLine, Plug, Search, Sparkles } from 'lucide-react'
+import { CodeBlock, CopyButton } from './ReplyTools'
 import { TurnNavigator } from './TurnNavigator'
-import { FileTypeIcon } from '../preview/FileTypeIcon'
 import type { TimelineItem } from '@shared/models/message'
 import { openDeliveryFile, useAppStore } from '../../stores/app_store'
 import { OntologyPreview } from './OntologyPreview'
@@ -21,6 +24,7 @@ import { OntologyPreview } from './OntologyPreview'
 function ReplyActions({ item }: { item: TimelineItem }) {
   const id = useAppStore((s) => s.activeId)
   const { text, id: message, feedback: value, elapsedSeconds } = item
+  const date = new Date(item.createdAt)
   const rate = (next: number) =>
     window.api.saveSettings({ conversationId: id, feedback: { message, value: next === value ? 0 : next } })
   const [speaking, setSpeaking] = useState(false)
@@ -63,26 +67,71 @@ function ReplyActions({ item }: { item: TimelineItem }) {
           <WorkspaceIcon name={speaking ? 'stopOutline' : 'soundOnReadOutLoudSpeaker'} size={16} />
         </button>
       )}
-      {elapsedSeconds != null && (
-        <small>已完成 {elapsedSeconds < 1 ? '<1' : elapsedSeconds}s</small>
+      {!Number.isNaN(date.getTime()) && (
+        <time dateTime={item.createdAt} title={elapsedSeconds == null ? undefined : durationLabel(elapsedSeconds)}>
+          {localTime.format(date)}
+        </time>
       )}
     </div>
   )
 }
 
-const activityIcons = { fileChange: FilePenLine, search: Search, command: SquareTerminal, connector: Plug }
+function CommandIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeLinecap="round" aria-hidden>
+      <rect x="2.5" y="2.5" width="11" height="11" rx="2" />
+      <path d="m5 6.5 1.5 1.5L5 9.5M8 9.5h2" />
+    </svg>
+  )
+}
+
+const activityIcons = { fileChange: FilePenLine, search: Search, command: CommandIcon, connector: Plug }
+
+function ActivityDetail({ text, label }: { text: string; label: string }) {
+  return (
+    <div className="activity-detail">
+      <CopyButton label={label} text={text} />
+      <pre className="activity-l3" tabIndex={0}>{text}</pre>
+    </div>
+  )
+}
+
+function CommandDetail({ item, command }: { item: TimelineItem; command: string }) {
+  const output = item.text
+  const log = useRef<HTMLPreElement>(null)
+  const follow = useRef(true)
+  useLayoutEffect(() => {
+    const el = log.current
+    if (el && follow.current) el.scrollTop = el.scrollHeight
+  }, [output])
+  return (
+    <div className="activity-l3 command-detail">
+      <div className="command-input">
+        <pre><span aria-hidden>$ </span>{command}</pre>
+        <CopyButton label="复制命令" text={command} />
+      </div>
+      <div className="command-result">
+        <pre ref={log} tabIndex={0} onScroll={e => {
+          const el = e.currentTarget
+          follow.current = el.scrollHeight - el.clientHeight - el.scrollTop < 8
+        }}>{output.trim() ? output : item.running ? '正在运行命令' : '无输出'}</pre>
+        {output.trim() && <CopyButton label="复制输出" text={output} />}
+      </div>
+      {item.exitCode != null && item.exitCode !== 0 && <small>退出代码 {item.exitCode}</small>}
+    </div>
+  )
+}
 
 function ActivityView({ bundle, onExpand }: { bundle: ActivityBundle | ReceiptBlock; onExpand: () => void }) {
   const activeId = useAppStore((s) => s.activeId)
   const [open, setOpen] = useState(false)
-  const [lineId, setLineId] = useState<string | null>(null)
+  const [expandedLines, setExpandedLines] = useState<string[]>([])
   const receipt = bundle.kind === 'receipt'
   const Icon = receipt ? (bundle.confirmed ? CircleCheck : CircleHelp) : activityIcons[bundle.type]
-  const searchable = receipt ? bundle.item.text
-    : bundle.type === 'connector' ? bundle.items.map(m => m.text).join('\n') : undefined
+  const searchable = receipt ? bundle.item.text : bundle.items.map(m => activityLineLabel(m, bundle.type)).join('\n')
   function toggle(id: string) {
-    if (id !== lineId) onExpand()
-    setLineId(id === lineId ? null : id)
+    if (!expandedLines.includes(id)) onExpand()
+    setExpandedLines(ids => ids.includes(id) ? ids.filter(line => line !== id) : [...ids, id])
   }
   return (
     <div className="activity" data-activity-text={searchable} data-receipt={receipt ? bundle.confirmed : undefined}>
@@ -92,7 +141,7 @@ function ActivityView({ bundle, onExpand }: { bundle: ActivityBundle | ReceiptBl
         title={receipt ? (open ? '收起原始回执' : '查看原始回执') : undefined}
         aria-expanded={open}
         onClick={() => {
-          if (!open && !receipt) onExpand()
+          if (!open) onExpand()
           setOpen(!open)
         }}
       >
@@ -100,7 +149,7 @@ function ActivityView({ bundle, onExpand }: { bundle: ActivityBundle | ReceiptBl
         {receipt ? bundle.label : summarizeActivity(bundle)}
         <ChevronRight className="activity-chevron" size={14} strokeWidth={1.6} />
       </button>
-      {open && receipt && <pre className="activity-l3">{bundle.detail}</pre>}
+      {open && receipt && <ActivityDetail text={bundle.detail} label="复制回执" />}
       {open && !receipt && (
         <div className="activity-steps">
           {bundle.items.map((item) => {
@@ -112,7 +161,7 @@ function ActivityView({ bundle, onExpand }: { bundle: ActivityBundle | ReceiptBl
               </div>
             )
             const path = item.paths[0]
-            const expanded = lineId === item.id
+            const expanded = expandedLines.includes(item.id)
             const command = bundle.type === 'command' ? commandText(item.title ?? '') : ''
             const detail = item.text.trim()
             return (
@@ -130,13 +179,15 @@ function ActivityView({ bundle, onExpand }: { bundle: ActivityBundle | ReceiptBl
                 </button>
                 {path && detail && (
                   <button className="ghost" aria-expanded={expanded} onClick={() => toggle(item.id)}>
-                    查看差异
+                    {expanded ? '收起差异' : '查看差异'}
                   </button>
                 )}
                 {expanded && (item.kind === 'fileChange' ? (
                   <CodeBlock language="diff" source={detail} />
+                ) : command ? (
+                  <CommandDetail item={item} command={command} />
                 ) : (
-                  <pre className="activity-l3">{[command, detail].filter(Boolean).join('\n\n')}</pre>
+                  <ActivityDetail text={detail} label="复制搜索内容" />
                 ))}
               </div>
             )
@@ -148,6 +199,27 @@ function ActivityView({ bundle, onExpand }: { bundle: ActivityBundle | ReceiptBl
 }
 
 const localTime = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
+
+function TurnDetails({ label, children, onExpand }: {
+  label?: string
+  children: ReactNode
+  onExpand: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="turn-progress">
+      {label && (
+        <button type="button" className="turn-duration" aria-expanded={open} onClick={() => {
+          if (!open) onExpand()
+          setOpen(!open)
+        }}>
+          {label}<ChevronRight size={14} strokeWidth={1.6} />
+        </button>
+      )}
+      <div className="turn-steps" hidden={!!label && !open}>{children}</div>
+    </div>
+  )
+}
 
 function TurnTime({ createdAt }: { createdAt: string }) {
   const date = new Date(createdAt)
@@ -175,8 +247,9 @@ export function ConversationTurnList({
   const listRef = useRef<HTMLDivElement>(null)
   const innerRef = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
-  const prompts = messages.filter((m) => m.kind === 'userText')
-  const lastUser = prompts.at(-1)?.id
+  const blocks = projectConversationSurface(messages)
+  const prompts = blocks.filter(block => block.kind === 'user')
+  const lastUser = prompts.at(-1)?.item.id
 
   const scrollToBottom = () => {
     const el = listRef.current
@@ -196,15 +269,89 @@ export function ConversationTurnList({
     const observer = new ResizeObserver(() => {
       const gap = list.scrollHeight - list.clientHeight - list.scrollTop
       if (pinned.current || gap <= 1) scrollToBottom()
-      else setShowJump(gap > 80)
+      else setShowJump(gap > 32)
     })
     observer.observe(inner)
     observer.observe(list)
     return () => observer.disconnect()
   }, [])
 
-  const blocks = projectConversationSurface(messages)
   const submitted = new Set(blocks.flatMap(b => b.kind === 'receipt' && b.committedId ? [b.committedId] : []))
+  const onExpand = () => { pinned.current = false }
+  function renderBlock(block: SurfaceBlock | TurnProgress): ReactNode {
+    if (block.kind === 'progress') {
+      const first = block.steps[0]
+      const key = first.kind === 'activity' ? first.items[0].id : first.item.id
+      return (
+        <TurnDetails key={key} label={block.label} onExpand={onExpand}>
+          {block.steps.map(renderBlock)}
+        </TurnDetails>
+      )
+    }
+    if (block.kind === 'activity' || block.kind === 'receipt') {
+      return (
+        <ActivityView
+          key={block.kind === 'receipt' ? block.item.id : block.items[0].id}
+          bundle={block}
+          onExpand={onExpand}
+        />
+      )
+    }
+    const { item } = block
+    if (block.kind === 'user')
+      return (
+        <Fragment key={item.id}>
+          <TurnTime createdAt={item.createdAt} />
+          <UserMessage block={block} conversationId={conversationId} running={running} />
+        </Fragment>
+      )
+    if (block.kind === 'commentary') {
+      return (
+        <div key={item.id} className="commentary">
+          <MarkdownBody text={item.text} />
+        </div>
+      )
+    }
+    if (block.kind === 'answer') {
+      return (
+        <div key={item.id} className="answer">
+          <MarkdownBody interactive streaming={item.running} text={item.text} />
+          {!item.running && <ReplyActions item={item} />}
+        </div>
+      )
+    }
+    if (block.kind === 'status' && item.text.startsWith('本体预览 ') && conversationId) {
+      const preview = item.text.slice(5, 41)
+      return (
+        <OntologyPreview
+          key={item.id}
+          item={item}
+          conversationId={conversationId}
+          busy={running}
+          done={submitted.has(preview)}
+        />
+      )
+    }
+    if (block.kind === 'status' && item.text.startsWith('已加载技能 · ')) {
+      return <div key={item.id} className="turn-skill"><Sparkles size={16} strokeWidth={1.5} />{item.text}</div>
+    }
+    if (block.kind === 'status') {
+      return (
+        <div
+          key={item.id}
+          role="status"
+          className={'turn-status' + (item.text === '已停止' ? ' stopped' : '')}
+        >
+          {item.text === '已停止' ? <CircleStop size={16} /> : <CircleAlert size={16} />}
+          <span>
+            {item.title ? `${item.title}\n${item.text}` : item.text}
+          </span>
+        </div>
+      )
+    }
+    return null
+  }
+
   return (
     <>
       <div
@@ -213,95 +360,11 @@ export function ConversationTurnList({
         onScroll={(event) => {
           const el = event.currentTarget
           pinned.current = el.scrollHeight - el.clientHeight - el.scrollTop <= 32
-          setShowJump(el.scrollHeight - el.clientHeight - el.scrollTop > 80)
+          setShowJump(!pinned.current)
         }}
       >
         <div className="turn-list-inner" ref={innerRef}>
-          {blocks.map((block) => {
-            if (block.kind === 'activity' || block.kind === 'receipt') {
-              return (
-                <ActivityView
-                  key={block.kind === 'receipt' ? block.item.id : block.items[0].id}
-                  bundle={block}
-                  onExpand={() => { pinned.current = false }}
-                />
-              )
-            }
-            const { item } = block
-            if (block.kind === 'user')
-              return (
-                <Fragment key={item.id}>
-                  <TurnTime createdAt={item.createdAt} />
-                  <div id={`msg-${item.id}`} className="user-turn">
-                    {item.paths?.map((path) => (
-                      <button
-                        className="attach-chip"
-                        key={path}
-                        title={path}
-                        onClick={() => void openDeliveryFile(conversationId ?? null, path, undefined, true)}
-                      >
-                        <FileTypeIcon path={path} />
-                        <span>{path.split(/[\\/]/).pop()}</span>
-                      </button>
-                    ))}
-                    {item.text && <QuotedMessage text={item.text} />}
-                    {item.text && (
-                      <div className="answer-actions">
-                        <CopyButton text={item.text} label="复制提问" />
-                        <button title="填回输入框" onClick={() => appendToDraft(item.text)}>
-                          <Undo2 size={15} />
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </Fragment>
-              )
-            if (block.kind === 'commentary') {
-              return (
-                <div key={item.id} className="commentary">
-                  <MarkdownBody text={item.text} />
-                </div>
-              )
-            }
-            if (block.kind === 'answer') {
-              return (
-                <div key={item.id} className="answer">
-                  <MarkdownBody interactive streaming={item.running} text={item.text} />
-                  {!item.running && <ReplyActions item={item} />}
-                </div>
-              )
-            }
-            if (block.kind === 'status' && item.text.startsWith('本体预览 ') && conversationId) {
-              const preview = item.text.slice(5, 41)
-              return (
-                <OntologyPreview
-                  key={item.id}
-                  item={item}
-                  conversationId={conversationId}
-                  busy={running}
-                  done={submitted.has(preview)}
-                />
-              )
-            }
-            if (block.kind === 'status' && item.text.startsWith('已加载技能 · ')) {
-              return <div key={item.id} className="turn-skill"><WorkspaceIcon name="check" size={14} />{item.text}</div>
-            }
-            if (block.kind === 'status') {
-              return (
-                <div
-                  key={item.id}
-                  role="status"
-                  className={'turn-status' + (item.text === '已停止' ? ' stopped' : '')}
-                >
-                  <WorkspaceIcon name="infoCircle" size={14} />
-                  <span>
-                    {item.title ? `${item.title}\n${item.text}` : item.text}
-                  </span>
-                </div>
-              )
-            }
-            return null
-          })}
+          {groupTurnProgress(blocks, running).map(renderBlock)}
           {running && (
             <div className="working" role="status">
               {stage && stage !== '执行中'
@@ -320,7 +383,7 @@ export function ConversationTurnList({
           key={conversationId}
           conversationId={conversationId}
           prompts={prompts}
-          messages={messages}
+          blocks={blocks}
           listRef={listRef}
         />
       )}

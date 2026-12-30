@@ -262,6 +262,8 @@
 }
 .room-compose {
   flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   position: relative;
   margin: 0 16px 12px;
   border: 1px solid var(--room-line);
@@ -273,11 +275,32 @@
   border-color: #92baf0;
 }
 .room-compose .room-tools {
+  flex-wrap: wrap;
   padding: 5px 0 2px;
   gap: 5px;
   color: #394351;
 }
 .room[hidden] { display: none; }
+.room-compose .room-input,
+.room-compose .room-send { grid-column: 1 / -1; }
+.room .room-compose .room-meeting {
+  align-self: start;
+  margin: 5px 0 0 5px;
+  padding: 7px 3px;
+  gap: 4px;
+  color: #394351;
+  white-space: nowrap;
+}
+.room .room-bubble .room-meeting-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 4px;
+  text-align: left;
+  color: #155ca6;
+}
+.room-meeting-card strong { display: block; color: var(--ink); font-weight: 600; }
+.room-meeting-card small { display: block; margin-top: 3px; font-size: 12px; }
 .room-all { color: #135fab; font-weight: 500; }
 .room .room-link:not(.project-btn) {
   display: inline;
@@ -300,7 +323,6 @@
   box-shadow: 0 4px 18px #0002;
   padding: 4px;
 }
-.room-compose .room-tools { flex-wrap: wrap; }
 .room-ref-tools {
   display: flex;
   align-items: center;

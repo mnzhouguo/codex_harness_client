@@ -48,6 +48,7 @@ export function restoreConversation(
     messages: chat.messages,
     updatedAt: chat.updatedAt,
     pinned: chat.pinned,
+    unreadRunId: chat.unreadRunId,
     connectorChoices: chat.connectorChoices,
     archived: chat.archived,
     engine: 'codex',

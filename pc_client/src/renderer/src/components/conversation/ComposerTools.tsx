@@ -31,16 +31,21 @@ export function ComposerTools({ chat, attach, experts, skills, running }: {
     panel.current?.querySelector<HTMLElement>('input,button:enabled,a')?.focus())
 
   useLayoutEffect(() => {
-    const row = activeRow(), flyout = panel.current
-    if (!row || !flyout) return
+    const row = activeRow(), flyout = panel.current, menuBox = menu.current
+    if (!row || !flyout || !menuBox) return
     // Keep search stationary when the filtered list shrinks near a window edge.
     let top = Infinity
     function place() {
-      if (!row || !flyout) return
+      if (!row || !flyout || !menuBox) return
       const rect = row.getBoundingClientRect()
+      const bounds = menuBox.getBoundingClientRect()
       const width = flyout.offsetWidth
       const left = rect.right + width + 12 <= innerWidth ? rect.right + 4 : rect.left - width - 4
-      top = Math.max(8, Math.min(top, rect.top, innerHeight - flyout.offsetHeight - 8))
+      const above = bounds.top < menuBox.parentElement!.getBoundingClientRect().top
+      const start = above ? 8 : bounds.top
+      const end = above ? bounds.bottom : innerHeight - 8
+      flyout.style.maxHeight = Math.min(392, end - start) + 'px'
+      top = Math.max(start, Math.min(top, rect.top, end - flyout.offsetHeight))
       flyout.style.left = Math.max(8, left) + 'px'
       flyout.style.top = top + 'px'
     }

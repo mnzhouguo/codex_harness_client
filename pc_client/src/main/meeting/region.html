@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>选择共享区域</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;user-select:none;color:white;font:14px 'Microsoft YaHei';cursor:crosshair;height:100vh;background:#00000003}
+#area{position:absolute;border:3px solid #19cc81;cursor:move;box-shadow:0 0 0 200vmax #0008}
+i{position:absolute;width:11px;height:11px;background:white;border:1px solid #10985d;transform:translate(-50%,-50%);border-radius:2px}
+nav{position:absolute;display:flex;align-items:center;background:#252729;gap:8px;border-radius:6px;box-shadow:0 2px 9px #0006;padding:6px;cursor:auto}
+span{font-size:13px;margin:0 6px}
+button{padding:7px 14px;font:inherit;color:white;background:#47494c;border-radius:4px;border:0;cursor:pointer}
+button:last-child{background:#237df2}
+button:disabled{opacity:.45;cursor:default}
+</style>
+<div id="area" aria-label="共享选区"></div>
+<nav><span></span><button id="cancel">取消</button><button id="start">开始共享</button></nav>
+<script>
+const area=document.querySelector('#area'), nav=document.querySelector('nav')
+const W=innerWidth,H=innerHeight
+for(const edge of ['nw','n','ne','e','se','s','sw','w']){
+  const handle=document.createElement('i')
+  handle.dataset.edge=edge
+  Object.assign(handle.style,{left:edge.includes('w')?'0%':edge.includes('e')?'100%':'50%',
+    top:edge.includes('n')?'0%':edge.includes('s')?'100%':'50%',cursor:edge+'-resize'})
+  area.append(handle)
+}
+let rect,drag
+const limit=(v,max)=>Math.max(0,Math.min(v,max))
+function draw(x,y,w,h){
+  rect={x,y,w,h}
+  Object.assign(area.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'})
+  nav.querySelector('span').textContent='拖动或框选　'+Math.round(w*devicePixelRatio)+' × '+Math.round(h*devicePixelRatio)
+  document.querySelector('#start').disabled=w<64||h<48
+  nav.style.left=limit(x+w-nav.offsetWidth,W-nav.offsetWidth)+'px'
+  nav.style.top=(y+h+60<H?y+h+10:y>65?y-58:y+8)+'px'
+}
+draw(Math.round(W/5),Math.round(H/5),Math.round(W*0.6),Math.round(H*0.6))
+document.onpointerdown=e=>{
+  if(nav.contains(e.target)||e.button!==0)return
+  const mode=e.target.dataset.edge||(e.target===area?'move':'new')
+  drag={mode,x:e.clientX,y:e.clientY,rect}
+  document.body.setPointerCapture(e.pointerId)
+}
+document.onpointermove=e=>{
+  if(!drag)return
+  const {mode,x,y,rect:r}=drag, a=limit(e.clientX,W),b=limit(e.clientY,H)
+  if(mode==='move')return draw(limit(r.x+a-x,W-r.w),limit(r.y+b-y,H-r.h),r.w,r.h)
+  if(mode==='new')return draw(Math.min(a,x),Math.min(b,y),Math.abs(x-a),Math.abs(y-b))
+  const l=mode.includes('w')?Math.min(a,r.x+r.w-64):r.x,t=mode.includes('n')?Math.min(b,r.y+r.h-48):r.y
+  draw(l,t,mode.includes('e')?Math.max(64,a-l):r.x+r.w-l,mode.includes('s')?Math.max(48,b-t):r.y+r.h-t)
+}
+document.onpointerup=document.onpointercancel=()=>{drag=null}
+window.selection=new Promise(resolve=>{
+  document.querySelector('#cancel').onclick=()=>resolve(null)
+  document.querySelector('#start').onclick=()=>resolve({x:rect.x/W,y:rect.y/H,w:rect.w/W,h:rect.h/H})
+  document.onkeydown=e=>{if(e.key==='Escape')resolve(null)}
+})
+</script>
+</html>

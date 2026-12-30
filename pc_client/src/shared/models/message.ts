@@ -1,5 +1,11 @@
 import type { DocumentEdit } from './document_edit'
 
+export type QueuedMessage = { id: string; text: string }
+export type QueueChange =
+  | { kind: 'add'; text: string }
+  | { kind: 'remove'; id: string }
+  | { kind: 'move'; id: string; to: number }
+
 export type TimelineKind =
   | 'userText'
   | 'assistantText'
@@ -19,6 +25,7 @@ export type TimelineItem = {
   running: boolean
   elapsedSeconds?: number
   commandStatus?: 'failed' | 'declined' | 'interrupted'
+  exitCode?: number
   bookmarked?: boolean
   feedback: number
   phase?: string

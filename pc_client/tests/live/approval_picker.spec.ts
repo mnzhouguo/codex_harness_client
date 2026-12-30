@@ -10,6 +10,12 @@ test('审批选择在输入框就地完成，创建和恢复对话使用选定�
   try {
     await button('审批方式，请求批准').click()
     await expect(option('请求批准')).toBeChecked()
+    await expect(page.getByText('应如何批准 ChatGPT 操作？')).toBeVisible()
+    await expect(page.locator('.approval-menu small')).toHaveText([
+      '编辑外部文件和使用互联网时始终询问',
+      '仅对检测到的风险操作请求批准',
+      '可不受限制地访问互联网和你电脑上的任何文件',
+    ])
     await option('完全访问权限').click()
     await button('取消').click()
     await button('审批方式，请求批准').click()

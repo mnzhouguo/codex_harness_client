@@ -1,3 +1,4 @@
+.composer { anchor-name: --composer-panel; }
 .composer-plus { anchor-name: --composer-plus; }
 .attach-wrap > .composer-plus[aria-expanded=true] { background: #f0f0f0; border-color: transparent; }
 .composer-tools, .tool-flyout {
@@ -17,10 +18,14 @@
 .composer-tools {
   position-anchor: --composer-plus;
   inset: auto;
-  bottom: calc(anchor(top) + 8px);
+  bottom: calc(anchor(--composer-panel top) + 8px);
   left: anchor(left);
   position-try-fallbacks: flip-block;
   width: 200px;
+}
+.composer.expanded .composer-tools {
+  top: calc(anchor(--composer-panel bottom) + 8px);
+  bottom: auto;
 }
 .composer-tools button, .connector-footer a {
   display: flex;

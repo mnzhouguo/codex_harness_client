@@ -30,6 +30,7 @@ function pdfAssets() {
 }
 
 export const renderer = {
+  build: { rollupOptions: { input: { index: resolve('src/renderer/index.html'), share: resolve('src/renderer/share.html') } } },
   worker: { format: 'es' as const },
   resolve: {
     alias: {

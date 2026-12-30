@@ -5,7 +5,11 @@ import {
   Pencil,
   Trash2,
   ChevronRight,
+  FolderClosed,
+  FolderGit2,
   FolderOpen,
+  Laptop,
+  Loader,
   Orbit,
   MessageCirclePlus,
   Layers,
@@ -14,7 +18,7 @@ import {
   Lightbulb,
 } from 'lucide-react'
 import { ask, notify, requestText } from '../AppDialog'
-import { useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation, useMatch, useNavigate } from 'react-router-dom'
 import { hasUserMessage, openNewConversation, useAppStore } from '../../stores/app_store'
 import { WorkspaceIcon } from '../ui/WorkspaceIcon'
@@ -44,8 +48,67 @@ function relativeTime(iso?: string): string {
   return `${local.getMonth() + 1}月${local.getDate()}日`
 }
 
-export function AppSideNav({ filter }: { filter: string }) {
+function HistoryPreview({ chat, group }: { chat: Conversation; group?: string }) {
+  const { cwd, project } = chat.environment
+  const folder = cwd.replace(/[\\/]+$/, '').split(/[\\/]/).pop()
+  const name = group || project?.projectTitle
+  const title = historyTitle(chat)
+  const prompt = title.endsWith('…') && chat.messages.find(m => m.kind === 'userText')?.text
+  const heading = prompt && prompt.startsWith(title.slice(0, -1)) ? prompt.slice(0, 100) : title
+  const last = chat.messages.findLast(m =>
+    (m.kind === 'assistantText' || m.kind === 'userText') && (m.text?.trim() || m.paths?.length))
+  const excerpt = last?.text.slice(0, 600)
+    .replace(/!?\[([^\]]*)\]\([^)]+\)/g, '$1')
+    .replace(/^\s*(?:#{1,6}|[-*>])\s+/gm, '')
+    .replace(/\*\*|__|`/g, '')
+    .replace(/\s+/g, ' ').trim() || last?.paths[0]?.split(/[\\/]/).pop()
+  return (
+    <div id="history-preview" className="history-preview" role="tooltip">
+      <header>
+        <strong>{heading}</strong>
+        <time dateTime={chat.updatedAt}>{relativeTime(chat.updatedAt)}</time>
+      </header>
+      {excerpt && excerpt !== heading && <p>{excerpt}</p>}
+      <footer>
+        {name && <div><FolderClosed /><span>{name}</span></div>}
+        <div><Laptop />本地</div>
+        {cwd && <div><FolderGit2 /><span>{name === folder ? cwd : folder || cwd}</span></div>}
+      </footer>
+    </div>
+  )
+}
+
+function HistoryStatus({ stage, unread, updatedAt }: { stage?: string; unread: boolean; updatedAt: string }) {
+  const running = stage === '执行中' || stage === '下轮已排队'
+  if (!running && (stage || !unread)) return <span className="recent-time">{stage || relativeTime(updatedAt)}</span>
+  const label = stage === '下轮已排队' ? '执行中，下轮已排队' : stage || '已完成，未读'
+  return (
+    <span className="recent-status" role="img" aria-label={label}>
+      {running ? <Loader size={16} strokeWidth={3} className="motion-safe:animate-spin" /> : <i />}
+    </span>
+  )
+}
+
+export function AppSideNav({ filter, viewedId }: { filter: string; viewedId?: string | null }) {
   const [all, expand] = useState(false)
+  const hideScrollbar = useRef(0)
+  const [preview, setPreview] = useState<{ id: string; inGroup: boolean } | null>(null)
+  const previewTimer = useRef(0)
+  const hidePreview = useCallback(() => {
+    window.clearTimeout(previewTimer.current)
+    setPreview(null)
+  }, [])
+  useEffect(() => {
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') hidePreview() }
+    window.addEventListener('keydown', escape)
+    window.addEventListener('blur', hidePreview)
+    return () => {
+      window.clearTimeout(hideScrollbar.current)
+      window.clearTimeout(previewTimer.current)
+      window.removeEventListener('keydown', escape)
+      window.removeEventListener('blur', hidePreview)
+    }
+  }, [hidePreview])
   const archive = filter === '已归档'
   const runs = useAppStore((s) => s.runStates)
   const account = useAppStore((s) => s.work.account)
@@ -86,10 +149,11 @@ export function AppSideNav({ filter }: { filter: string }) {
       Icon: FolderOpen,
     })),
   ]
+  const groupKey = ({ project, cwd }: Conversation['environment']) =>
+    project ? 'project:' + project.projectId : pathKey(cwd)
   const grouped = new Map<string, typeof conversations>()
   for (const chat of conversations) {
-    const { project, cwd } = chat.environment
-    const key = project ? 'project:' + project.projectId : pathKey(cwd)
+    const key = groupKey(chat.environment)
     const rows = grouped.get(key)
     if (!key) continue
     if (rows) rows.push(chat)
@@ -128,11 +192,24 @@ export function AppSideNav({ filter }: { filter: string }) {
   }
 
   const recent = conversations.slice(0, all ? undefined : 5)
+  const previewChat = preview && conversations.find(c => c.id === preview.id)
   const groupSelected = location.state?.groupChat === activeId || !recent.some(c => c.id === activeId)
   const renderChat = (chat: Conversation, inGroup: boolean) => {
     const title = historyTitle(chat)
+    const current = home && chat.id === activeId
+    const showPreview = () => {
+      if (menu.current?.offsetWidth) return
+      window.clearTimeout(previewTimer.current)
+      previewTimer.current = window.setTimeout(() => setPreview({ id: chat.id, inGroup }), 280)
+    }
     return (
       <button
+        aria-describedby={preview?.id === chat.id && preview.inGroup === inGroup ? 'history-preview' : undefined}
+        onMouseEnter={showPreview}
+        onMouseLeave={hidePreview}
+        onFocus={event => { if (event.currentTarget.matches(':focus-visible')) showPreview() }}
+        onBlur={hidePreview}
+        onPointerDown={hidePreview}
         onKeyDown={(event) => {
           if (!menu.current?.matches(':popover-open')) return
           if (event.ctrlKey || event.altKey || event.metaKey) return
@@ -141,6 +218,7 @@ export function AppSideNav({ filter }: { filter: string }) {
         }}
         onContextMenu={(event) => {
           event.preventDefault()
+          hidePreview()
           const panel = menu.current!
           setTarget(chat.id)
           panel.showPopover()
@@ -150,19 +228,19 @@ export function AppSideNav({ filter }: { filter: string }) {
         }}
         key={chat.id}
         type="button"
-        className={`recent-row ${home && chat.id === activeId && inGroup === groupSelected ? 'selected' : ''}`}
-        onClick={() => {
+        className={`recent-row ${current && inGroup === groupSelected ? 'selected' : ''}`}
+        onClick={async () => {
+          hidePreview()
+          const snapshot = await window.api.selectConversation(chat.id)
+          useAppStore.getState().hydrate(snapshot)
           navigate('/', { state: inGroup ? { groupChat: chat.id } : null })
-          void window.api
-            .selectConversation(chat.id)
-            .then((s) => useAppStore.getState().hydrate(s))
         }}
       >
-        <span className="recent-title" title={title}>
+        <span className="recent-title">
           {chat.pinned ? '★ ' : ''}
           {title}
         </span>
-        <span className="recent-time">{runs?.[chat.id] ?? relativeTime(chat.updatedAt)}</span>
+        <HistoryStatus stage={runs?.[chat.id]} unread={!!chat.unreadRunId && chat.id !== viewedId} updatedAt={chat.updatedAt} />
       </button>
     )
   }
@@ -225,30 +303,41 @@ export function AppSideNav({ filter }: { filter: string }) {
         头脑风暴
       </NavLink>
       <div className="nav-section">{filter}</div>
-      <div className="recent-list">
-        {recent.map(chat => renderChat(chat, false))}
-        {!conversations.length && <p className="nav-empty">{archive ? '暂无归档对话' : '暂无对话'}</p>}
-        {conversations.length > 5 && (
-          <button className="more-row" onClick={() => expand(!all)}>
-            {all ? '收起' : '查看更多 (' + (conversations.length - 5) + ')'}
-          </button>
-        )}
-        {grouped.size > 0 && <div className="nav-section branch-label">分组</div>}
-        {groups.map(({ key, title, Icon }) => {
-          const rows = grouped.get(key)
-          if (!rows) return null
-          return (
-            <details key={key} className="branch-group" open>
-              <summary title={title}>
-                <ChevronRight size={14} />
-                <Icon size={15} />
-                <span>{title}</span>
-              </summary>
-              {rows.map(chat => renderChat(chat, true))}
-            </details>
-          )
-        })}
+      <div
+        className="recent-list"
+        onScroll={({ currentTarget }) => {
+          hidePreview()
+          currentTarget.classList.add('scrolling')
+          window.clearTimeout(hideScrollbar.current)
+          hideScrollbar.current = window.setTimeout(() => currentTarget.classList.remove('scrolling'), 550)
+        }}
+      >
+        <div className="recent-items">
+          {recent.map(chat => renderChat(chat, false))}
+          {!conversations.length && <p className="nav-empty">{archive ? '暂无归档对话' : '暂无对话'}</p>}
+          {conversations.length > 5 && (
+            <button className="more-row" onClick={() => expand(!all)}>
+              {all ? '收起' : '查看更多 (' + (conversations.length - 5) + ')'}
+            </button>
+          )}
+          {grouped.size > 0 && <div className="nav-section branch-label">分组</div>}
+          {groups.map(({ key, title, Icon }) => {
+            const rows = grouped.get(key)
+            if (!rows) return null
+            return (
+              <details key={key} className="branch-group" open>
+                <summary title={title}>
+                  <ChevronRight size={14} />
+                  <Icon size={15} />
+                  <span>{title}</span>
+                </summary>
+                {rows.map(chat => renderChat(chat, true))}
+              </details>
+            )
+          })}
+        </div>
       </div>
+      {previewChat && <HistoryPreview chat={previewChat} group={groups.find(g => g.key === groupKey(previewChat.environment))?.title} />}
       <div className="sidenav-bottom">
         <img
           className="avatar"

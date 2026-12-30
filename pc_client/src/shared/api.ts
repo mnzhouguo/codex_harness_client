@@ -1,5 +1,6 @@
 import type { TaskOutput } from './models/library'
 import type { AppSnapshot } from './app_snapshot'
+import type { QueueChange } from './models/message'
 import type { WorkSnapshot } from './models/project'
 import type { LocalAction, WorkspaceDetails } from './models/local_workspace'
 import type { CodexKernel, RunTarget } from './models/conversation'
@@ -30,6 +31,7 @@ export function createApi(invoke: Invoke, onState: Subscribe) {
     readFile: (id: string | null, path: string, encoding?: 'utf8' | 'base64') => invoke<string>(IpcChannels.fileRead, id, path, encoding),
     saveFile: (id: string | null, path: string, contents: string) => invoke<boolean>(IpcChannels.fileSave, id, path, contents),
     revealFile: (id: string | null, path: string) => invoke<void>(IpcChannels.fileReveal, id, path),
+    openWebLink: (href: string) => invoke<void>(IpcChannels.webOpen, href),
     openDirectory: () => invoke<string | null>(IpcChannels.dialogOpenDirectory),
     pickFile: () => invoke<string | null>(IpcChannels.dialogOpenFile),
     probeModels: (provider: unknown) => invoke<string[]>(IpcChannels.modelProbe, provider),
@@ -43,8 +45,11 @@ export function createApi(invoke: Invoke, onState: Subscribe) {
     asrPcm: (pcm: Uint8Array, token: string) => invoke<void>(IpcChannels.asrPcm, pcm, token),
     asrStop: (token: string) => invoke<void>(IpcChannels.asrStop, token),
     steer: (target: RunTarget, text: string) => invoke<void>(IpcChannels.conversationSteer, target, text),
+    changeQueue: (target: RunTarget, change: QueueChange) => invoke<void>(IpcChannels.conversationQueue, target, change),
     workList: () => invoke<WorkSnapshot>(IpcChannels.workList),
     workRequest: (body: unknown) => invoke(IpcChannels.workRequest, body),
+    openMeeting: (scope: string, project: string, invite: string | number) =>
+      invoke<string | null>(IpcChannels.meetingOpen, scope, project, invite),
     brainstormSave: (data: MeetingInput) => invoke<string>(IpcChannels.brainstormSave, data),
     brainstormSummarize: (id: string) => invoke<void>(IpcChannels.brainstormSummarize, id),
     brainstormPick: (id: string, index: number, selected: boolean) =>

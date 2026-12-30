@@ -5,10 +5,13 @@ import type { LocalAction } from '../../shared/models/local_workspace'
 import { resolveProject } from '../conversation/environment'
 import { projectKey } from '../workspace/local_project'
 import { installedCodex } from '../runtime/installed_codex'
+import { projectDocuments, type ShareDocument } from '../meeting/share_documents'
+import { meetingUrl } from '../meeting/project_meeting'
 
 export type Handler = (...args: unknown[]) => unknown
 
-export function registerHandlers(store: AppStore, handle: (channel: IpcChannel, fn: Handler) => void) {
+export function registerHandlers(store: AppStore, handle: (channel: IpcChannel, fn: Handler) => void,
+  openMeeting?: (url: string, documents: () => ShareDocument[]) => Promise<void>) {
   const { chats, workspace, settings, projects } = store
   handle(IpcChannels.ontologyApprove,(id,yes)=>{if(store.ontologyJob&&store.ontologyJob.id===id)store.ontologyJob.finish(yes===true)})
   handle(IpcChannels.stateGet, () => store.snapshot())
@@ -79,6 +82,18 @@ export function registerHandlers(store: AppStore, handle: (channel: IpcChannel, 
     if (typeof text !== 'string') throw new Error('参数无效')
     const run = target(value)
     return store.runtime.steer(run, chats.requireActive(run.conversationId), text)
+  })
+  handle(IpcChannels.conversationQueue, (value, change) => {
+    const run = target(value)
+    if (!change || typeof change !== 'object' || !('kind' in change)) throw Error('缺少排队操作')
+    if (change.kind === 'add' && 'text' in change && typeof change.text === 'string' && change.text.trim())
+      return store.runtime.changeQueue(run, { kind: 'add', text: change.text })
+    if ('id' in change && typeof change.id === 'string') {
+      if (change.kind === 'remove') return store.runtime.changeQueue(run, { kind: 'remove', id: change.id })
+      if (change.kind === 'move' && 'to' in change && typeof change.to === 'number' && Number.isInteger(change.to))
+        return store.runtime.changeQueue(run, { kind: 'move', id: change.id, to: change.to })
+    }
+    throw Error('无效的排队操作')
   })
   handle(IpcChannels.conversationStop, (value) => store.runtime.stop(target(value)))
   handle(IpcChannels.promptAnswer, (value, requestId, result) => {
@@ -170,6 +185,12 @@ export function registerHandlers(store: AppStore, handle: (channel: IpcChannel, 
   handle(IpcChannels.asrPcm, (pcm, token) => store.meetings.send(pcm, token))
   handle(IpcChannels.asrStop, (token) => store.meetings.stop(token))
   handle(IpcChannels.workList, async () => projects.refresh())
+  handle(IpcChannels.meetingOpen, async (scope, project, invite) => {
+    const url = await meetingUrl(store, scope, project, invite)
+    if (!openMeeting) return url
+    await openMeeting(url, () => projectDocuments(store, String(scope), String(project)))
+    return null
+  })
   handle(IpcChannels.workRequest, async (body) => {
     if (!body || typeof body !== 'object') throw new Error('参数无效')
     return store.requestWork(body as Record<string, unknown>)

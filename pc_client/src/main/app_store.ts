@@ -147,6 +147,7 @@ export class AppStore {
       runTarget: target,
       runningId: runtime.runningId,
       runStates: runtime.states(),
+      queuedMessages: target ? runtime.queueFor(target.conversationId) : [],
       pendingPrompt: target ? runtime.prompt(target.conversationId) : null,
       deliveredFiles: collectDeliveredFiles(
         active?.messages ?? [],
@@ -164,6 +165,7 @@ export class AppStore {
       codexKernel: settings.codexKernel,
       codexHomePath: settings.codexHomePath,
       autoStartRuntime: settings.autoStartRuntime,
+      queueFollowUps: settings.queueFollowUps,
       runtimeStatus: runtime.statusFor(settings.codexKernel),
       documentWidth: settings.documentWidth,
     }

@@ -29,10 +29,26 @@
 .widget-tabs { display: flex; background: #f1f3f5; border-radius: 9px; padding: 3px; flex: none; }
 .widget-tabs button { min-height: 25px; padding: 2px 10px; white-space: nowrap; }
 .widget-tabs button[aria-pressed=true] { color: var(--ink); background: white; box-shadow: 0 1px 3px #19273b1c; }
-.table-scroll, .chart-rows { max-height: 390px; overflow: auto; scrollbar-width: thin; }
+.chart-rows { max-height: 390px; overflow: auto; scrollbar-width: thin; }
+.table-scroll { overflow-x: auto; scrollbar-width: thin; }
+.data-block:has(.table-scroll) { position: relative; border: 0; border-radius: 0; }
+.data-block:has(.table-scroll) .widget-bar { padding-inline: 0; }
+.data-block:not(:has(.widget-tabs)) .widget-bar {
+  position: absolute;
+  right: 0;
+  top: 4px;
+  min-height: 0;
+  padding: 0;
+  opacity: 0;
+}
+.data-block:not(:has(.widget-tabs)):is(:hover, :focus-within) .widget-bar { opacity: 1; }
+.data-block:not(:has(.widget-tabs)) .copy-action { background: var(--paper); }
 .data-block table { margin: 0; display: table; font-size: 14px; }
-.data-block :is(th, td) { border: none; min-width: 92px; padding: 10px 17px; }
-.data-block th { background: #f6f8fa; position: sticky; top: 0; font-weight: 600; }
+.data-block :is(th, td) { border: none; min-width: 92px; padding: 9px 12px; vertical-align: top; }
+.data-block :is(th, td):first-child { padding-left: 0; }
+.data-block :is(th, td):last-child { padding-right: 0; }
+.data-block th { font-weight: 600; border-bottom: 1px solid var(--line-strong); }
+.data-block:not(:has(.widget-tabs)) :is(th, td):last-child { padding-right: 36px; }
 .data-block tr + tr { border-top: 1px solid var(--line); }
 .data-block tbody tr:hover { background: #fafbfc; }
 .metric-chart { padding: 4px 14px 14px; }
@@ -79,8 +95,8 @@
 .calc-results strong { color: var(--chat-accent); }
 .calc-results small { font-size: 12px; }
 .activity-l2-wrap .code-block { flex-basis: 100%; margin: 0 0 8px; }
-.code-block .widget-bar { background: #f7f8f9; }
-.code-block pre { border: 0; padding: 14px 0; margin: 0; background: #fbfcfd; max-height: 385px; overflow: auto; border-radius: 0; }
+.code-block .widget-bar { background: #f7f7f7; }
+.code-block pre { border: 0; padding: 14px 0; margin: 0; background: #f7f7f7; max-height: 385px; overflow: auto; border-radius: 0; }
 .code-block pre code { display: block; padding: 0 17px; width: max-content; min-width: 100%; font: 13px/1.75 Consolas, monospace; tab-size: 2; }
 .code-block pre code:has(span) { padding: 0; }
 .code-block pre span { display: block; padding: 0 17px; min-height: 1.75em; }

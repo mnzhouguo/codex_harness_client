@@ -24,6 +24,7 @@ test('非默认空间的新项目可独立使用项目连接器，真实模型�
     expect(team.calls).toContain('query_objects')
     await expect(page.getByText(team.releaseCode, { exact: false }).last()).toBeVisible()
     await expect(page.locator('.turn-status').filter({ hasText: '已调用连接器' })).toHaveCount(0)
+    await page.locator('.turn-duration').first().click()
     const group = page.getByRole('button', { name: /已调用连接器 \d+ 次/ }).first()
     await expect(group).toHaveAttribute('aria-expanded', 'false')
     await group.click()

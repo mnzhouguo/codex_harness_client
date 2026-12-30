@@ -1,4 +1,5 @@
-import { _electron as electron, type Page } from '@playwright/test'
+import type { Conversation } from '../../../src/shared/models/conversation'
+import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
 import { once } from 'node:events'
 import { config } from '../../../src/core/client_config'
 import { startTestTeam } from './team'
@@ -7,6 +8,7 @@ import { join } from 'node:path'
 import { loadLiveEnv, prepareStore, tempCwd } from './codex_test_env'
 
 export type LiveApp = {
+  app: ElectronApplication
   close: () => Promise<void>
   page: Page
   cwd: string
@@ -19,6 +21,7 @@ export async function launchLiveApp(opts: {
   cwd?: string
   space?: number
   files?: Record<string, string>
+  history?: (cwd: string, origin: string) => Conversation[]
 }): Promise<LiveApp> {
   const env = loadLiveEnv()
   const cwd = opts.cwd ?? tempCwd('pc_live_cwd_')
@@ -36,7 +39,9 @@ export async function launchLiveApp(opts: {
   const keyFile = join(storeRoot,'mcp.key')
   writeFileSync(keyFile, team.key)
   const profile = join(storeRoot,config.storage.desktop)
-  writeFileSync(profile,JSON.stringify({...JSON.parse(readFileSync(profile,'utf8')),ontology:{bridgeUrl:team.base,keyFile}}))
+  writeFileSync(profile,JSON.stringify({...JSON.parse(readFileSync(profile,'utf8')),
+    ...(opts.history && {conversations:opts.history(cwd,team.base)}),
+    ontology:{bridgeUrl:team.base,keyFile}}))
   const wireLog = join(storeRoot, 'wire.log')
   const cleanup = () => {
     team.close()
@@ -70,6 +75,9 @@ export async function launchLiveApp(opts: {
     if (win && !win.url().startsWith('data:'))
       await win.evaluate(() => {
         void window.api.close()
+      }).catch(error => {
+        // 窗口可能在 evaluate 返回前已销毁，退出状态仍由下方子进程校验。
+        if (!win.isClosed()) throw error
       })
     else if (child.exitCode === null) await app.close()
     const code = await exited
@@ -86,7 +94,7 @@ export async function launchLiveApp(opts: {
     await dialog.getByLabel('密码', { exact: true }).fill('local-test')
     await dialog.getByRole('button', { name: '登录', exact: true }).click()
     await page.getByLabel('对话消息').waitFor()
-    return { close, page, cwd, storeRoot, wireLog, team }
+    return { app, close, page, cwd, storeRoot, wireLog, team }
   } catch (error) {
     await close()
     throw error

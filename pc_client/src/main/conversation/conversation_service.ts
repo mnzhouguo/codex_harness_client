@@ -235,6 +235,10 @@ export class ConversationService {
   }
 
   update(data: Record<string, unknown>) {
+    if (typeof data.readRunId === 'string') {
+      const chat = this.requireActive(data.conversationId)
+      if (chat.unreadRunId === data.readRunId) delete chat.unreadRunId
+    }
     if ('approvalMode' in data) {
       const chat = this.requireActive(data.conversationId)
       const mode = data.approvalMode

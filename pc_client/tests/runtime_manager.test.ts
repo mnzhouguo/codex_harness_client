@@ -47,6 +47,27 @@ function setup() {
   return { root, store, handlers, calls, requests, push, rpc }
 }
 
+it('persists only successful completions and ignores stale read receipts', async () => {
+  const { root, store, calls, push, handlers } = setup()
+  const conversationId = store.chats.active()!.id
+  const result = store.chats.sendUserMessage('后台完成')
+  const { runId } = store.snapshot().runTarget!
+  await vi.waitFor(() => expect(calls).toContain('turn/start'))
+  store.chats.createConversation()
+  push({ method: 'turn/completed', params: { threadId: 'thread-A', turn: { id: 'turn-A', status: 'completed' } } })
+  await result
+  const restored = new AppStore({ storeRoot: root })
+  restored.load()
+  expect(restored.chats.visible.find(c => c.id === conversationId)?.unreadRunId).toBe(runId)
+  store.chats.selectConversation(conversationId)
+  const read = (readRunId: string) => handlers.get(IpcChannels.settingsSave)!({ conversationId, readRunId })
+  await read('older')
+  expect(store.chats.active()?.unreadRunId).toBe(runId)
+  await read(runId)
+  restored.load()
+  expect(restored.chats.active()?.unreadRunId).toBeUndefined()
+})
+
 it('persists bookmarks only for prompts in the active conversation', async () => {
   const { root, store, handlers } = setup()
   const chat = store.chats.active()!
@@ -317,6 +338,7 @@ it('releases the owner and invalidates thread pointers after process loss', asyn
   rpc.close()
   await result
   expect(store.snapshot()).toMatchObject({ runtimeStatus: 'failed', runningId: null })
+  expect(store.chats.active()!.unreadRunId).toBeUndefined()
   expect(store.chats.active()!.threadId).toBeNull()
   expect(store.chats.active()!.messages.at(-1)).toMatchObject({ kind: 'status' })
 })
@@ -608,6 +630,49 @@ it('hides a missing saved group without discarding it or redirecting existing wo
   await expect(store.chats.sendUserMessage('继续')).rejects.toThrow('原项目目录不可用')
   expect(chat.environment.cwd).toBe(path)
   expect(calls).toEqual([])
+})
+
+it('orders explicit follow-ups, removes by ID and rejects stale queue controls', async () => {
+  const { store, handlers, calls, push } = setup()
+  const running = store.chats.sendUserMessage('start')
+  const first = store.snapshot().runTarget!
+  const change = handlers.get(IpcChannels.conversationQueue)!
+  for (const text of ['A', 'B', 'C']) change(first, { kind: 'add', text })
+  const [, b, c] = store.snapshot().queuedMessages
+  change(first, { kind: 'move', id: c.id, to: 0 })
+  change(first, { kind: 'remove', id: b.id })
+  expect(store.snapshot().queuedMessages.map(m => m.text)).toEqual(['C', 'A'])
+  expect(() => change(first, { kind: 'remove', id: b.id })).toThrow()
+  expect(() => change(first, { kind: 'add', text: '  ' })).toThrow()
+  expect(calls).not.toContain('turn/steer')
+  for (let i = 1; i <= 3; i++) {
+    await vi.waitFor(() => expect(calls.filter(c => c === 'turn/start')).toHaveLength(i))
+    expect(store.chats.active()!.unreadRunId).toBeUndefined()
+    if (i === 2) expect(() => change(first, { kind: 'remove', id: c.id })).toThrow('回合已变更')
+    push({ method: 'turn/completed', params: { threadId: 'thread-A', turn: { id: 'turn-A', status: 'completed' } } })
+  }
+  await running
+  expect(store.snapshot().queuedMessages).toEqual([])
+  expect(store.chats.active()!.messages.map(m => m.text)).toEqual(['start', 'C', 'A'])
+  expect(store.chats.active()!.unreadRunId).toBeTruthy()
+})
+
+it('restores only unsent follow-ups to their own conversation on interruption', async () => {
+  const { store, calls, push } = setup()
+  const result = store.chats.sendUserMessage('sent')
+  const target = store.snapshot().runTarget!
+  await vi.waitFor(() => expect(calls).toContain('turn/start'))
+  for (const text of ['next', 'last']) store.runtime.changeQueue(target, { kind: 'add', text })
+  store.chats.createConversation()
+  expect(store.snapshot().queuedMessages).toEqual([])
+  await store.runtime.stop(target)
+  push({ method: 'turn/completed', params: { threadId: 'thread-A', turn: { id: 'turn-A', status: 'interrupted' } } })
+  await result
+  expect(store.snapshot().composerDraft).toBe('')
+  store.chats.selectConversation(target.conversationId)
+  expect(store.snapshot().composerDraft).toBe('next\nlast')
+  expect(store.chats.active()!.unreadRunId).toBeUndefined()
+  expect(store.snapshot().queuedMessages).toEqual([])
 })
 
 it('rejects a delayed stop after a queued message becomes the next turn', async () => {

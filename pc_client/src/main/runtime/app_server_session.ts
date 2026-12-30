@@ -388,6 +388,7 @@ export class AppServerSession {
       card.text = String(item.aggregatedOutput ?? item.output ?? card.text)
       if (completed) {
         if (typeof item.durationMs === 'number') card.elapsedSeconds = Math.floor(item.durationMs / 1000)
+        if (typeof item.exitCode === 'number') card.exitCode = item.exitCode
         if (item.status === 'declined' || item.status === 'interrupted') card.commandStatus = item.status
         else if (item.status === 'failed' || (typeof item.exitCode === 'number' && item.exitCode !== 0))
           card.commandStatus = 'failed'

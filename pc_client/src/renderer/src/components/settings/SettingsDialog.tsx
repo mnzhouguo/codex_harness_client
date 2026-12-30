@@ -13,7 +13,7 @@ const pages = [
   { id: 'cloud', group: '通用', label: '账号与团队', icon: Users, keywords: '云服务配置 云端服务地址 团队名称 刷新项目 本体连接 MCP 凭证' },
   { id: 'models', group: '功能', label: '模型配置', icon: Box, keywords: '提供商 Base URL API Key 默认模型 探测' },
   { id: 'voice', group: '功能', label: '语音识别', icon: Mic, keywords: '头脑风暴 豆包 ASR API Key' },
-  { id: 'runtime', group: '功能', label: '高级设置', icon: Settings, keywords: '工程与运行时 引擎路径 Codex 内核 自编译 本机安装 本地 CLI codex_harness codex.exe CODEX_HOME 自动加载 联网搜索' },
+  { id: 'runtime', group: '功能', label: '高级设置', icon: Settings, keywords: '工程与运行时 引擎路径 Codex 内核 自编译 本机安装 本地 CLI codex_harness codex.exe CODEX_HOME 自动加载 联网搜索 跟进方式 引导 排队' },
 ] as const
 
 type Page = (typeof pages)[number]
@@ -40,6 +40,7 @@ function SettingsContent({ initialTab }: { initialTab: Page['id'] }) {
   const [codexHome, setCodexHome] = useState(initial.codexHomePath)
   const [webSearch, setWebSearch] = useState(initial.webSearch ?? false)
   const [auto, setAuto] = useState(initial.autoStartRuntime)
+  const [queueFollowUps, setQueueFollowUps] = useState(initial.queueFollowUps)
   const [asrKey, setAsrKey] = useState(initial.doubaoAsrApiKey)
   const chat = useAppStore(activeConversation)
   const history = !!chat?.messages.length && chat.codexKernel !== kernel
@@ -78,6 +79,7 @@ function SettingsContent({ initialTab }: { initialTab: Page['id'] }) {
       codexKernel: kernel,
       ...(!installed && { codexBinaryPath: codexBinary, codexHomePath: codexHome }),
       autoStartRuntime: auto,
+      queueFollowUps,
       webSearch,
     },
   }
@@ -210,6 +212,21 @@ function SettingsContent({ initialTab }: { initialTab: Page['id'] }) {
                     }}>
                     {kernel === value && <Check size={14} />}
                     {value === 'custom' ? '自编译' : '本机 Codex'}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="settings-row">
+              <span>
+                <strong>跟进方式</strong>
+                <span className="settings-description">回复过程中，按 Enter {queueFollowUps ? '排队到下一轮，按 Tab 引导当前回复' : '引导当前回复，按 Tab 排队到下一轮'}。</span>
+              </span>
+              <div className="provider-options" role="group" aria-label="跟进方式">
+                {[false, true].map(queue => (
+                  <button type="button" key={String(queue)} className="outline-btn" disabled={busy}
+                    aria-pressed={queueFollowUps === queue} onClick={() => setQueueFollowUps(queue)}>
+                    {queueFollowUps === queue && <Check size={14} />}
+                    {queue ? '排队' : '引导'}
                   </button>
                 ))}
               </div>

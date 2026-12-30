@@ -101,7 +101,8 @@ export function PdfPreview({ data }: { data: Uint8Array }) {
     const root = container.current!
     const top = root.getBoundingClientRect().top + Math.min(120, root.clientHeight / 3)
     const nodes = root.querySelectorAll<HTMLElement>('[data-page-number]')
-    const visible = Array.from(nodes).find((page) => page.getBoundingClientRect().bottom > top)
+    // 首屏加载时各页还只有占位高度，不能用它们推算当前页。
+    const visible = root.scrollTop <= 16 ? nodes[0] : Array.from(nodes).find((page) => page.getBoundingClientRect().bottom > top)
     if (!visible) return
     const number = Number(visible.dataset.pageNumber)
     locate({ anchor: 'page=' + number })

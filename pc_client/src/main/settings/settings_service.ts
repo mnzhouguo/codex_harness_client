@@ -20,6 +20,7 @@ export class SettingsService {
   codexBinaryPath = this.defaults.binary
   codexHomePath = this.defaults.home
   autoStartRuntime = false
+  queueFollowUps = false
   documentWidth: number | null = null
   readonly cloudBaseUrl = config.team.baseUrl
   cloudWorkspaceId = 0
@@ -58,6 +59,7 @@ export class SettingsService {
     this.codexBinaryPath = String(data.codexBinaryPath ?? this.codexBinaryPath)
     this.codexHomePath = String(data.codexHomePath ?? this.codexHomePath)
     this.autoStartRuntime = data.autoStartRuntime === true
+    this.queueFollowUps = data.queueFollowUps === true
     this.documentWidth = typeof data.documentWidth === 'number' ? data.documentWidth : null
     this.searchPreference = data.webSearch === true
     this.setOntology(data.ontology ?? {}, true)
@@ -140,6 +142,7 @@ export class SettingsService {
     if (typeof data.doubaoAsrApiKey === 'string' && data.doubaoAsrApiKey !== mask)
       this.doubaoAsrApiKey = data.doubaoAsrApiKey.trim()
     if (typeof data.autoStartRuntime === 'boolean') this.autoStartRuntime = data.autoStartRuntime
+    if (typeof data.queueFollowUps === 'boolean') this.queueFollowUps = data.queueFollowUps
     if (typeof data.documentWidth === 'number') this.documentWidth = data.documentWidth
   }
 
@@ -158,6 +161,7 @@ export class SettingsService {
       codexBinaryPath: this.codexBinaryPath === this.defaults.binary ? undefined : this.codexBinaryPath,
       codexHomePath: this.codexHomePath === this.defaults.home ? undefined : this.codexHomePath,
       autoStartRuntime: this.autoStartRuntime,
+      queueFollowUps: this.queueFollowUps,
       documentWidth: this.documentWidth,
     }
   }

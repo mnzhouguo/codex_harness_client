@@ -164,6 +164,12 @@ export function localFileHref(href: string): string | null {
   return localReference(href)?.path ?? null
 }
 
+export function webLink(href: unknown): string | null {
+  if (typeof href !== 'string' || !/^https?:\/\//i.test(href)) return null
+  const url = URL.parse(href)
+  return url && !url.username && !url.password ? url.href : null
+}
+
 export function localReference(href: string) {
   if (href.startsWith('#')) return null
   const hash = href.indexOf('#')

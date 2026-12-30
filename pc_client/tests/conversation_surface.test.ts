@@ -1,12 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import { createTimelineItem } from '../src/shared/models/message'
-import { activityLineLabel, commandText, projectConversationSurface, summarizeActivity } from '../src/core/conversation_surface'
+import { activityLineLabel, commandText, durationLabel, projectConversationSurface, summarizeActivity } from '../src/core/conversation_surface'
 
 const note = (id: string) => createTimelineItem({ id, kind: 'assistantText', phase: 'commentary', text: id })
 const cmd = (id: string) => createTimelineItem({ id, kind: 'command', title: id })
 
 describe('conversation_surface', () => {
-  it('groups consecutive commands in place and keeps progress visible after the final answer', () => {
+  it('formats elapsed time without empty units', () => {
+    expect([0, 7, 60, 132, 3600, 3661].map(durationLabel)).toEqual([
+      '用时不到 1秒', '用时 7秒', '用时 1分钟', '用时 2分钟 12秒', '用时 1小时', '用时 1小时 1分钟 1秒',
+    ])
+  })
+
+  it('groups consecutive commands in place and keeps the chronological order for turn previews', () => {
     const blocks = projectConversationSurface([
       createTimelineItem({ id: 'u', kind: 'userText' }),
       note('查找资料'),
@@ -34,8 +40,8 @@ describe('conversation_surface', () => {
       { ...cmd('ls'), running: true },
     ])
     expect(blocks.map(b => b.kind === 'activity' ? summarizeActivity(b) : b.kind)).toEqual([
-      '已运行1 条命令', '搜索了网络', '编辑了 2 个文件', '已运行1 条命令',
-      'status', '已运行1 条命令', 'user', '正在运行1 条命令',
+      '已运行一条命令', '搜索了网络', '已编辑 2 个文件', '已运行一条命令',
+      'status', '已运行一条命令', 'user', '正在执行 1 条命令',
     ])
   })
 

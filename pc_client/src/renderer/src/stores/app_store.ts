@@ -39,6 +39,7 @@ const empty: AppSnapshot = {
   turnRunning: false,
   runTarget: null,
   runStates: {},
+  queuedMessages: [],
   runningId: null,
   pendingPrompt: null,
   deliveredFiles: [],
@@ -51,6 +52,7 @@ const empty: AppSnapshot = {
   codexKernel: 'custom',
   codexHomePath: '',
   autoStartRuntime: false,
+  queueFollowUps: false,
   runtimeStatus: 'idle',
   documentWidth: null,
 }

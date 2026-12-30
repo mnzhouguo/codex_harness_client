@@ -1,59 +1,29 @@
-.ontology-preview {
-  padding: 18px 20px;
-  border: 1px solid #d7e1e7;
-  border-radius: 12px;
-  background: #fafcfd;
-  color: #233947;
-  font-size: 14px;
-  line-height: 1.7;
-  margin: 14px 0;
+.ontology-preview .activity-l1[aria-expanded=true] { color: var(--ink); }
+.ontology-preview .activity-l1 span { color: var(--chat-muted); font-size: 13px; }
+.ontology-preview .activity-steps { padding-right: 0; overflow-wrap: anywhere; }
+.ontology-preview summary { cursor: pointer; color: var(--ink); line-height: 1.625; }
+.ontology-preview summary::marker { color: var(--turn-muted); font-size: 11px; }
+.ontology-preview pre { margin-top: 8px; }
+.ontology-preview p { color: var(--chat-muted); font-size: 13px; }
+.ontology-preview p[role=alert] { color: #aa452e; }
+.ontology-preview footer { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.ontology-preview footer button {
+  padding: 5px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  font-size: 13px;
+  color: var(--ink);
 }
-.ontology-preview header,
-.ontology-preview footer {
+.ontology-preview footer .copy-action {
   display: flex;
   align-items: center;
-  gap: 10px;
-  justify-content: space-between;
+  gap: 6px;
+  padding: 6px;
+  margin-right: auto;
+  border: 0;
+  color: var(--chat-muted);
 }
-.ontology-preview header span {
-  color: #176457;
-}
-.ontology-preview details {
-  border-top: 1px solid #e2e8eb;
-  padding: 9px 0;
-}
-.ontology-preview details:first-of-type {
-  margin-top: 12px;
-}
-.ontology-preview summary {
-  cursor: pointer;
-}
-.ontology-preview pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font-size: 12px;
-  max-height: 230px;
-  overflow: auto;
-}
-.ontology-preview small {
-  color: #586871;
-}
-.ontology-preview footer {
-  justify-content: flex-end;
-  margin-top: 12px;
-}
-.ontology-preview button {
-  border: 1px solid #c9d4da;
-  border-radius: 7px;
-  background: white;
-  padding: 6px 12px;
-  cursor: pointer;
-}
-.ontology-preview .commit {
-  background: #136553;
-  color: white;
-}
-.ontology-preview button:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
+.ontology-preview footer button:enabled:hover { background: var(--canvas); }
+.ontology-preview footer .commit { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.ontology-preview footer .commit:enabled:hover { background: #353535; color: var(--paper); }
+.ontology-preview footer button:disabled { opacity: .5; cursor: default; }

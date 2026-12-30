@@ -16,11 +16,14 @@ import {
   CircleCheck,
   ChevronRight,
   History as HistoryIcon,
+  Video,
+  Zap,
   Image as ImageIcon,
   X,
 } from 'lucide-react'
 import type { Project } from '@shared/models/project'
 import { useAppStore } from '../../stores/app_store'
+import { AppDialog } from '../AppDialog'
 import {
   draftKey,
   mergeMessages,
@@ -121,6 +124,29 @@ export function ProjectRoom({ project, person, inbox, target, hidden, onOpen }: 
   }
   const [error, fail] = useState('')
   const [notice, inform] = useState('')
+  const openingMeeting = useRef(false)
+  const [quick, showQuick] = useState(false)
+  async function meeting(invite: number | string) {
+    if (openingMeeting.current) return
+    openingMeeting.current = true
+    let popup: Window | null = null
+    try {
+      showQuick(false)
+      if (window.api.browser) {
+        popup = window.open('about:blank', '_blank')
+        if (!popup) throw Error('请允许打开会议窗口')
+        popup.opener = null
+      }
+      const url = await window.api.openMeeting(scope, project.id, invite)
+      if (url && popup) popup.location.replace(url)
+    } catch (e) {
+      popup?.close()
+      reject(e)
+    } finally {
+      openingMeeting.current = false
+      refreshRoom()
+    }
+  }
   const [preview, view] = useState<{ src: string; id: number }>()
   const [muted, mute] = useState(false)
   const [ready, loaded] = useState(false)
@@ -504,6 +530,7 @@ export function ProjectRoom({ project, person, inbox, target, hidden, onOpen }: 
       previousDate = date
       const own = m.sender === me
       const original = m.reply && byId.get(m.reply)
+      const subject = !archived && roomProtocol && roomProtocol >= 4 && /^【视频会议】(.{1,100})$/u.exec(m.body)?.[1]
       return (
         <div key={m.id} data-id={m.id}>
           {showDate && <time className="room-divider">{date}</time>}
@@ -526,7 +553,13 @@ export function ProjectRoom({ project, person, inbox, target, hidden, onOpen }: 
                         : '查看原消息'}
                     </button>
                   )}
-                  <ReferenceText body={m.body} refs={m.refs} onOpen={onOpen} />
+                  {subject ? (
+                    <button className="room-meeting-card" onClick={() => void meeting(m.id)}>
+                      <Video size={21} />
+                      <span><strong>{subject}</strong><small>加入视频会议 · 会后查看纪要</small></span>
+                      <ChevronRight size={16} />
+                    </button>
+                  ) : <ReferenceText body={m.body} refs={m.refs} onOpen={onOpen} />}
                   {m.filename && (
                     <div className="room-file">
                       <button onClick={() => void download(m, /\.(png|jpe?g|webp|gif)$/i.test(m.filename!))}>
@@ -576,7 +609,7 @@ export function ProjectRoom({ project, person, inbox, target, hidden, onOpen }: 
         </div>
       )
     })
-  }, [items, me, people, archived, start, key, onOpen])
+  }, [items, me, people, archived, start, key, onOpen, roomProtocol])
   const toggle = (name: string) => open(panel === name ? '' : name)
   const historyButton = (
     <button title="聊天记录" aria-pressed={panel === 'search'} onClick={() => toggle('search')}>
@@ -601,6 +634,21 @@ export function ProjectRoom({ project, person, inbox, target, hidden, onOpen }: 
         }
       }}
     >
+      {quick && <AppDialog title="快速会议" onClose={() => showQuick(false)}>
+        <form className="ui-form" onSubmit={e => {
+          e.preventDefault()
+          const title = String(new FormData(e.currentTarget).get('title') ?? '').trim()
+          if (title) void meeting(title)
+        }}>
+          <p className="ui-message">发起后将在本群发送会议邀请。入会时麦克风和摄像头默认关闭。</p>
+          <input name="title" aria-label="快速会议" required maxLength={100}
+            defaultValue={project.title + ' · 项目会议'} onFocus={e => e.target.select()}/>
+          <footer>
+            <button type="button" onClick={() => showQuick(false)}>取消</button>
+            <button type="submit" className="ink-btn">发起会议</button>
+          </footer>
+        </form>
+      </AppDialog>}
       <div className="room-main">
         {!roomConnected && <div className="room-note">正在重连…</div>}
         {panel === 'search' && (
@@ -814,6 +862,11 @@ export function ProjectRoom({ project, person, inbox, target, hidden, onOpen }: 
                 </button>
               )}
             </div>
+            {roomProtocol >= 4 && (
+              <button className="room-meeting" title="发起快速会议" disabled={busy} onClick={() => showQuick(true)}>
+                <Zap size={18} strokeWidth={1.5} />快速会议
+              </button>
+            )}
             <div className="room-input">
               {!!refs.length && <div ref={backdrop} aria-hidden="true" className="room-highlight">
                 <ReferenceText body={draft} refs={refs} />

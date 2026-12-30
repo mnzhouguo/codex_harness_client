@@ -15,14 +15,24 @@ export type ReceiptBlock = {
   committedId?: string
 }
 
-type SurfaceBlock = ActivityBundle | ReceiptBlock | {
-  kind: 'user' | 'commentary' | 'answer' | 'status'
+export type UserBlock = { kind: 'user'; item: TimelineItem; label: string }
+export type SurfaceBlock = ActivityBundle | ReceiptBlock | UserBlock | {
+  kind: 'commentary' | 'answer' | 'status'
   item: TimelineItem
 }
 
 const connectorPrefix = '已调用连接器 · '
 const writePrefix = '本体写回回执 '
 const verifyPrefix = '事务验证回执 '
+
+// 只转换紧邻真实回执的操作消息。保留原文供核对回执和搜索。
+export function promptLabel(item: TimelineItem, next?: TimelineItem): string {
+  if (next?.kind !== 'status') return item.text
+  const match = /^(确认执行|验证回滚)\s+[\da-f-]{36}$/i.exec(item.text.trim())
+  if (match?.[1] === '确认执行' && next.text.startsWith(writePrefix)) return '确认写入项目'
+  if (match?.[1] === '验证回滚' && next.text.startsWith(verifyPrefix)) return '验证并回滚'
+  return item.text
+}
 
 function receiptBlock(item: TimelineItem, previous?: SurfaceBlock): ReceiptBlock {
   const dry = item.text.startsWith(verifyPrefix)
@@ -84,7 +94,7 @@ export function activityLineLabel(item: TimelineItem, type: ActivityBundle['type
   if (type === 'fileChange') return '编辑 ' + (item.paths.map(p => p.split(/[\\/]/).pop()).join(', ') || '文件')
   const command = commandText(item.title || '命令')
   if (item.running) return '正在运行 ' + command
-  if (item.commandStatus === 'declined') return '已拒绝运行 ' + command
+  if (item.commandStatus === 'declined') return '已拒绝执行 ' + command
   if (item.commandStatus === 'interrupted') return '已停止运行 ' + command
   if (item.commandStatus === 'failed' || item.detail === 'failed') return '命令执行失败（' + command + '）'
   return (item.elapsedSeconds ? '已在 ' + item.elapsedSeconds + 's 内运行 ' : '已运行 ') + command
@@ -96,14 +106,16 @@ export function summarizeActivity({ type, items }: ActivityBundle): string {
   if (type === 'search') return (running ? '正在搜索网络' : '搜索了网络') + (items.length > 1 ? ' ' + items.length + ' 次' : '')
   if (type === 'fileChange') {
     const count = items.reduce((sum, item) => sum + (item.paths.length || 1), 0)
-    return (running ? '正在编辑 ' : '编辑了 ') + count + ' 个文件'
+    if (count === 1) return running ? '正在编辑一个文件' : '已编辑一个文件'
+    return (running ? '正在编辑 ' : '已编辑 ') + count + ' 个文件'
   }
-  return (running ? '正在运行' : '已运行') + items.length + ' 条命令'
+  if (running) return '正在执行 ' + items.length + ' 条命令'
+  return items.length === 1 ? '已运行一条命令' : '已运行' + items.length + ' 条命令'
 }
 
 export function projectConversationSurface(messages: TimelineItem[]): SurfaceBlock[] {
   const rows: SurfaceBlock[] = []
-  for (const item of messages) {
+  for (const [index, item] of messages.entries()) {
     if (item.kind === 'reasoning') continue
     const type = activityType(item)
     const last = rows.at(-1)
@@ -114,9 +126,42 @@ export function projectConversationSurface(messages: TimelineItem[]): SurfaceBlo
       rows.push(receiptBlock(item, last))
     } else if (item.kind === 'assistantText') {
       rows.push({ kind: !item.phase || item.phase === 'final_answer' ? 'answer' : 'commentary', item })
+    } else if (item.kind === 'userText') {
+      rows.push({ kind: 'user', item, label: promptLabel(item, messages[index + 1]) })
     } else {
-      rows.push({ kind: item.kind === 'userText' ? 'user' : 'status', item })
+      rows.push({ kind: 'status', item })
     }
+  }
+  return rows
+}
+
+export function durationLabel(seconds: number): string {
+  if (seconds < 1) return '用时不到 1秒'
+  const hours = Math.floor(seconds / 3600)
+  const minutes = Math.floor(seconds / 60) % 60
+  return '用时 ' + [hours && hours + '小时', minutes && minutes + '分钟', seconds % 60 && seconds % 60 + '秒']
+    .filter(Boolean).join(' ')
+}
+
+export type TurnProgress = { kind: 'progress'; steps: SurfaceBlock[]; label?: string }
+
+// 只折叠最终答复前的执行过程，用户追问、错误、操作预览和回执保持独立。
+export function groupTurnProgress(blocks: SurfaceBlock[], running: boolean) {
+  const rows: (SurfaceBlock | TurnProgress)[] = []
+  for (const [index, block] of blocks.entries()) {
+    const last = rows.at(-1)
+    if (block.kind === 'commentary' || block.kind === 'activity' ||
+        (block.kind === 'status' && block.item.text.startsWith('已加载技能 · '))) {
+      if (last?.kind === 'progress') last.steps.push(block)
+      else rows.push({ kind: 'progress', steps: [block] })
+      continue
+    }
+    if (last?.kind === 'progress' && block.kind === 'answer' && !block.item.running && block.item.text.trim()) {
+      const seconds = block.item.elapsedSeconds
+      if (seconds != null) last.label = durationLabel(seconds)
+      else if (blocks[index + 1]?.kind === 'user' || (!running && index === blocks.length - 1)) last.label = '执行过程'
+    }
+    rows.push(block)
   }
   return rows
 }

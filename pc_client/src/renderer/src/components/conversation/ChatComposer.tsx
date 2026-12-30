@@ -1,5 +1,6 @@
 import { ComposerTools } from './ComposerTools'
-import { X } from 'lucide-react'
+import { ArrowUp, ListEnd, Square, X } from 'lucide-react'
+import { FollowUpQueue } from './FollowUpQueue'
 import { projectSkills, skillLabel } from '@shared/models/project_skills'
 import { ApprovalPicker } from './ApprovalPicker'
 import { useEffect, useMemo, useState } from 'react'
@@ -22,7 +23,9 @@ function contextTokens(messages: { text: string }[], draft: string): number {
 
 export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
   const state = useAppStore()
-  const { turnRunning: running, pendingPrompt: prompt, runTarget, composerDraft, editDraft } = state
+  const { turnRunning: running, pendingPrompt: prompt, runTarget, composerDraft, editDraft, queueFollowUps } = state
+  const primary = queueFollowUps ? '排队' : '引导'
+  const alternate = queueFollowUps ? '引导' : '排队'
   const conv = activeConversation(state)
   const id = conv?.id ?? ''
   const installed = conv?.codexKernel === 'installed'
@@ -93,12 +96,13 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
           .filter((item) => item.name.toLowerCase().includes(query[2].toLowerCase()))
           .slice(0, query[1] === '/' ? skills.length : 6)
   useEffect(() => {
-    document.querySelector('.skill-suggestions [aria-pressed=true]')?.scrollIntoView({ block: 'nearest' })
+    document.querySelector('.suggest-list [aria-pressed=true]')?.scrollIntoView({ block: 'nearest' })
   }, [index])
   const pick = (item: (typeof items)[number]) => {
     const token = 'source' in item ? '/' + item.value + '「' + item.name + '」' : '@' + item.name + '「' + item.value + '」'
     editDraft(id, { text: text.slice(0, text.lastIndexOf(query![1])) + token + ' ', error: '' })
     setIndex(0)
+    document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus()
   }
   const toggleExperts = () => {
     setExpertMenu(!expertMenu)
@@ -144,7 +148,7 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
   const permissions = conv && <ApprovalPicker key={'approval:' + id} chat={conv} />
   if (prompt) return <TurnPromptPanel key={id + prompt.requestId} />
 
-  const submit = async () => {
+  const submit = async (queue = queueFollowUps) => {
     if (!id) return
     if (!runTarget && needsModel) {
       state.setSettingsOpen(true, 'models')
@@ -165,7 +169,8 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
     }
     editDraft(id, blankDraft)
     try {
-      if (runTarget) await window.api.steer(runTarget, message)
+      if (runTarget && queue) await window.api.changeQueue(runTarget, { kind: 'add', text: message })
+      else if (runTarget) await window.api.steer(runTarget, message)
       else await window.api.send(id, message, files)
     } catch (e) {
       const draft = useAppStore.getState().drafts[id] ?? blankDraft
@@ -194,6 +199,9 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
 
   return (
     <div className={cn('composer-wrap', expanded && 'expanded')}>
+      {runTarget && state.queuedMessages?.length > 0 && (
+        <FollowUpQueue key={runTarget.runId} target={runTarget} messages={state.queuedMessages} />
+      )}
       <div className={expanded ? 'composer-shell' : undefined}>
         <div className={cn('composer', expanded && 'expanded')}>
           {query && dismissed !== text && !items.length && (
@@ -265,7 +273,7 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
             autoFocus
             placeholder={
               running
-                ? '补充要求，按 Enter 插话'
+                ? `补充要求，Enter ${primary}，Tab ${alternate}`
                 : expanded
                   ? '描述你的任务，@ 引用资料，/ 调用技能'
                   : '继续提问，@ 引用资料，/ 调用技能'
@@ -282,13 +290,21 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
                 setDismissed(text)
                 return
               }
-              if (items.length && ['ArrowUp', 'ArrowDown', 'Enter'].includes(e.key)) {
+              if (items.length && ['ArrowUp', 'ArrowDown', 'Enter', 'Tab'].includes(e.key)) {
                 e.preventDefault()
-                if (e.key === 'Enter') pick(items[index] ?? items[0])
+                if (e.key === 'Enter' || e.key === 'Tab') pick(items[index] ?? items[0])
                 else setIndex((index + (e.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length)
                 return
               }
-              if (canStop) return
+              if (running && canSend && e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+                e.preventDefault()
+                void submit(!queueFollowUps)
+                return
+              }
+              if (canStop) {
+                if (e.key === 'Enter') e.preventDefault()
+                return
+              }
               if (e.key === 'Enter') {
                 e.preventDefault()
                 submit()
@@ -355,25 +371,26 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
                 ? <button type="button" className="model-btn" onClick={() => state.setSettingsOpen(true, 'models')}>配置模型</button>
                 : <ModelPicker expanded={expanded} />}
               {running && canSend && (
-                <button
-                  className="ghost"
-                  type="button"
-                  onClick={() =>
-                    runTarget &&
-                    void window.api.stop(runTarget).catch((e) => editDraft(id, { error: String(e) }))
-                  }
-                >
-                  停止
-                </button>
+                <>
+                  <button type="button" className="follow-up-action" title={alternate + '（Tab）'}
+                    onClick={() => submit(!queueFollowUps)}>
+                    {queueFollowUps ? <ArrowUp size={17} /> : <ListEnd size={17} />}
+                  </button>
+                  <button type="button" className="follow-up-action" title="停止"
+                    onClick={() => runTarget && void window.api.stop(runTarget).catch(e => editDraft(id, { error: String(e) }))}>
+                    <Square size={12} fill="currentColor" />
+                  </button>
+                </>
               )}
               <button
                 type="button"
                 className={cn('send', !expanded && 'compact', (canSend || canStop) && 'ready')}
-                title={canStop ? '停止' : running ? '插话（Enter）' : '发送（Enter）'}
+                title={canStop ? '停止' : (running ? primary : '发送') + '（Enter）'}
                 disabled={!id || (!canStop && !canSend)}
-                onClick={submit}
+                onClick={() => submit()}
               >
-                <WorkspaceIcon name={canStop ? 'stopOutline' : 'arrowUp'} size={18} />
+                {running && !canStop && queueFollowUps ? <ListEnd size={18} /> :
+                  <WorkspaceIcon name={canStop ? 'stopOutline' : 'arrowUp'} size={18} />}
               </button>
             </div>
           </div>

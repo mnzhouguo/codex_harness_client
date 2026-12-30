@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>选择共享内容</title>
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:#303030;color:#eee;font:13px/1.5 "Microsoft YaHei",sans-serif;color-scheme:dark;display:flex;flex-direction:column;height:100vh;user-select:none}
+button,input{font:inherit;color:inherit;border:0}
+button{cursor:pointer;background:transparent;border-radius:5px;padding:5px 9px;-webkit-app-region:no-drag}
+button:enabled:hover{background:#ffffff12}
+button:disabled,label:has(:disabled){opacity:.45;cursor:default}
+header,footer,nav,label,#filters{display:flex;align-items:center;gap:12px}
+header{height:50px;flex:none;padding:0 14px 0 22px;border-bottom:1px solid #454545;-webkit-app-region:drag;gap:22px}
+header button{font-size:14px;padding:0 2px;height:100%;border-radius:0;border-bottom:2px solid transparent}
+header button[aria-pressed=true]{color:#69adff;border-color:#3892ff}
+#close{margin-left:auto;width:30px;height:30px;border-radius:4px;font:22px Arial}
+#close:hover{background:#c74343}
+nav{min-height:48px;padding:0 22px;color:#bbb}
+input[type=search]{margin-left:auto;background:#222;border-radius:5px;width:178px;padding:5px 9px}
+input:focus-visible,button:focus-visible{outline:2px solid #69adff;outline-offset:-2px}
+#refresh{padding:4px}
+main{overflow-y:auto;scrollbar-width:thin;scrollbar-color:#626262 transparent;flex:1;padding:0 19px 8px}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px 11px}
+.grid button{padding:3px;min-width:0;text-align:center}
+figure{margin:0;height:95px;position:relative;display:grid;place-items:center;border-radius:6px;background:#242424;overflow:hidden}
+figure:after{content:'';position:absolute;inset:0;border:2px solid transparent;border-radius:6px}
+.grid button:hover figure:after{border-color:#777}
+.grid button[aria-pressed=true] figure:after{border-color:#378fff}
+.grid button[aria-pressed=true]{color:#70b1ff}
+figure img.capture{width:100%;height:95px;object-fit:contain}
+.badge{position:absolute;top:5px;left:5px;width:20px;background:#f7f7f7;padding:2px;border-radius:4px}
+span{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;margin-top:5px}
+#filters{gap:5px;overflow-x:auto;scrollbar-width:thin;min-height:42px;margin:13px 3px 10px;padding:5px;background:#262626;border-radius:6px}
+#filters button{height:30px;min-width:34px;flex:none;display:grid;place-items:center;padding:3px 7px}
+#filters button[aria-pressed=true]{background:#494949}
+#filters img{width:22px;height:22px}
+#empty{text-align:center;color:#aaa;margin:45px 0}
+footer{height:66px;padding:0 22px;border-top:1px solid #464646;gap:19px}
+label{gap:6px;cursor:pointer}
+input[type=checkbox]{width:14px;height:14px;margin:0;accent-color:#2981f7}
+#start{margin-left:auto;background:#287cf1;padding:7px 23px;font-size:14px;color:white}
+#start:enabled:hover{background:#4290ff}
+
+#advanced,#back,#import{color:#7fb9ff}
+#advanced{padding-right:0}
+#back{font-size:16px}
+#mode{display:flex;gap:2px;margin:0;padding:2px;border:1px solid #555;border-radius:5px;background:#252525;font-size:12px;white-space:nowrap}
+#mode label{position:relative;padding:3px 7px;gap:0;border-radius:3px}
+#mode input{position:absolute;opacity:0;margin:0}
+#mode label:has(:checked){background:#385777;color:#cae4ff}
+#mode label:has(:focus-visible){outline:2px solid #69adff}
+footer{gap:12px}
+#documents{display:block;padding:0 5px}
+#documents>div,#documents button{display:grid;grid-template-columns:minmax(0,1fr) 175px;align-items:center;border-bottom:1px solid #454545;height:49px;gap:15px;text-align:left;width:100%;padding:0 10px;border-radius:0}
+#documents>div{height:34px;color:#aaa}
+#documents button[aria-pressed=true]{background:#334c68;color:#a6cfff}
+#documents span{margin:0}
+#documents b{display:inline-flex;align-items:center;justify-content:center;color:white;font-size:10px;width:36px;line-height:23px;margin-right:10px;border-radius:4px;background:#3579d6}
+#documents b[data-type=xlsx]{background:#288964}
+#documents b[data-type=pptx],#documents b[data-type=pdf]{background:#dc603e}
+#documents span:last-child{color:#aaa}
+figure>svg{width:43px;height:43px;stroke:#4897ff;fill:none;stroke-width:1.5;stroke-linejoin:round;stroke-linecap:round}
+figure.live{color:transparent}
+figure.live .fallback{visibility:hidden}
+figure .fallback{color:#aaa;display:grid;place-items:center;gap:4px;font-size:12px}
+figure .fallback img{width:32px;height:32px;object-fit:contain}
+#advancedPanel p{font-size:13px;color:#bdbdbd;padding:0 4px}
+#advancedPanel select{max-width:350px;margin:0 6px;color:white;background:#424242;border:1px solid #626262;border-radius:4px;padding:5px}
+#hint{flex-shrink:0}
+</style>
+<header>
+  <button id="screens" aria-pressed="true">共享屏幕</button>
+  <button id="docs" aria-pressed="false">共享文档</button>
+  <button id="back" hidden>←　高级共享</button>
+  <button id="close" aria-label="取消共享">×</button>
+</header>
+<nav><div id="hint">正在获取共享内容…</div><input type="search" aria-label="搜索窗口" placeholder="搜索窗口"><button id="refresh" disabled>刷新</button><button id="advanced">高级共享 ›</button></nav>
+<main>
+  <div id="primary" class="grid"></div>
+  <div id="filters" hidden></div>
+  <div id="windows" class="grid"></div>
+  <div id="documents" hidden></div>
+  <div id="advancedPanel" hidden>
+    <div id="tools" class="grid"></div>
+    <p id="monitor">选择显示器 <select aria-label="选择显示器"></select>　可拖动选区或边框调整位置和大小。</p>
+    <p id="cameraInfo" hidden>视频设备 <select aria-label="选择视频源"></select>　开始后将访问该摄像头或采集卡。</p>
+  </div>
+  <div id="empty" hidden></div>
+</main>
+<footer>
+  <button id="import" hidden>导入文件并共享…</button>
+  <label id="soundLabel"><input id="sound" type="checkbox">同时共享电脑声音</label>
+  <fieldset id="mode" aria-label="电脑声音声道">
+    <label><input type="radio" name="channel" checked>单声道</label>
+    <label><input type="radio" name="channel" id="stereo">立体声（高保真）</label>
+  </fieldset>
+  <label id="motion"><input id="smooth" type="checkbox">视频流畅度优先</label>
+  <label id="portrait" title="需先开启视频"><input id="pip" type="checkbox">人像画中画</label>
+  <button id="start" disabled>开始共享</button>
+</footer>
+<script>
+const $ = id => document.getElementById(id)
+const search = document.querySelector('input[type=search]'), main=document.querySelector('main')
+$('close').onclick=()=>window.close()
+document.onkeydown=e=>{ if(e.key==='Escape') window.close() }
+const image = url => { const img=new Image();img.src=url;img.alt='';return img }
+const icons = {
+  board:'M3 4h18v14H3z M8 21l2-3m6 3-2-3M6 14l4-5 3 3 4-5',
+  audio:'M3 9h4l5-4v14l-5-4H3z M16 8q4 4 0 8 M19 5q7 7 0 14',
+  region:'M3 9V4h5m8 0h5v5M3 15v5h5m6-3h8m-4-4v8',
+  camera:'M2 6h13v12H2z M15 10l6-3v10l-6-3',
+}
+let roundId=0, notifyLayout,dirty=true
+function changed(){dirty=true;notifyLayout?.()}
+function nextLayout(){
+  return new Promise(resolve=>{
+    notifyLayout=()=>{
+      notifyLayout=null;dirty=false
+      const tiles=[]
+      const bounds=main.getBoundingClientRect(), scale=devicePixelRatio
+      for(const f of document.querySelectorAll('#windows figure')){
+        if(f.querySelector('img.capture'))continue
+        const r=f.getBoundingClientRect()
+        if(r.top<bounds.top||r.bottom>bounds.bottom||!r.width)continue
+        tiles.push({index:Number(f.parentNode.dataset.index),x:(r.left+4)*scale,y:(r.top+4)*scale,
+          width:(r.width-8)*scale,height:(r.height-8)*scale})
+      }
+      resolve({round:roundId,tiles})
+    }
+    if(dirty)notifyLayout()
+  })
+}
+function markLive(ids){
+  for(const f of document.querySelectorAll('#windows figure'))
+    f.classList.toggle('live',ids.includes(Number(f.parentNode.dataset.index)))
+}
+main.onscroll=window.onresize=changed
+let updatePreviews, tab='screens'
+function choose({items,sound,camera,devices,round,files,selected}){
+  roundId=round
+  return new Promise(resolve=>{
+    const desktops=items.filter(s=>s.desktop)
+    desktops.forEach((s,i)=>{s.name='桌面'+(i+1);s.kind='desktop'})
+    const windows=items.filter(s=>!s.desktop)
+    windows.forEach(s=>s.kind='window')
+    const apps=[...new Set(windows.map(s=>s.icon).filter(Boolean))]
+    const extras=[{kind:'board',name:'白板'},{kind:'audio',name:'仅电脑声音'}]
+    const tools=[{kind:'region',name:'部分屏幕区域'},{kind:'camera',name:'外接视频源'}]
+    const input=$('cameraInfo').querySelector('select')
+    input.replaceChildren(...devices.map((d,i)=>new Option(d||'摄像头 '+(i+1),i)))
+    const display=$('monitor').querySelector('select')
+    display.replaceChildren(...desktops.map(s=>new Option(s.name,s.index)))
+    let current,app=''
+    function select(item){
+      current=item
+      for(const b of main.querySelectorAll('button[data-key]'))b.ariaPressed=String(item && b.dataset.key===key(item)||false)
+      const kind=item?.kind, audio=kind==='audio', doc=tab==='docs', ext=kind==='camera'
+      $('start').disabled=!item
+      $('start').textContent=kind==='region'?'选择区域':'开始共享'
+      $('soundLabel').hidden=audio||doc
+      $('sound').disabled=!sound||kind==='board'||ext
+      $('soundLabel').title=sound?'会共享其他应用播放的声音，请先关闭无关音源':'此环境无法隔离会议声音，已停用'
+      $('mode').hidden=doc||!sound
+      $('mode').disabled=kind==='board'||ext
+      $('smooth').disabled=kind==='board'||ext
+      $('motion').hidden=$('portrait').hidden=doc||audio
+      $('pip').disabled=!camera||kind==='board'||ext
+      $('monitor').hidden=kind!=='region'
+      $('cameraInfo').hidden=!ext
+      if(audio)$('hint').textContent='仅共享其他应用的声音，屏幕内容不会共享'
+      else if(tab==='screens')$('hint').textContent='选择要共享的内容'
+    }
+    const key=item=>item.kind+':'+(item.index??'')
+    function thumbnail(preview,item){
+      if(item.image){
+        const img=image(item.image);img.className='capture';preview.replaceChildren(img)
+        if(item.icon){const icon=image(item.icon);icon.className='badge';preview.append(icon)}
+      }else{
+        const fallback=document.createElement('div')
+        fallback.className='fallback'
+        if(item.icon)fallback.append(image(item.icon))
+        fallback.append(item.loaded?'此窗口未提供预览':'正在加载预览…')
+        preview.replaceChildren(fallback)
+      }
+    }
+    updatePreviews=(id,images)=>{
+      if(id!==round)return
+      for(const item of items){
+        item.image=images[item.index];item.loaded=true
+        const preview=document.querySelector('[data-index="'+item.index+'"] figure')
+        if(preview)thumbnail(preview,item)
+      }
+      changed()
+    }
+    function card(item){
+      const b=document.createElement('button')
+      b.dataset.key=key(item)
+      if(item.index!=null)b.dataset.index=item.index
+      b.title=item.name;b.onclick=()=>select(item)
+      b.disabled=(item.kind==='camera'&&!devices.length)||(item.kind==='audio'&&!sound)||(item.kind==='region'&&!desktops.length)
+      if(b.disabled)b.title+='（当前不可用）'
+      const preview=document.createElement('figure')
+      if(icons[item.kind])
+        preview.innerHTML='<svg viewBox="0 0 24 24"><path d="'+icons[item.kind]+'"/></svg>'
+      else thumbnail(preview,item)
+      const label=document.createElement('span');label.textContent=item.name
+      b.append(preview,label)
+      return b
+    }
+    function row(item){
+      const b=document.createElement('button'), label=document.createElement('span'), src=document.createElement('span')
+      const icon=document.createElement('b')
+      icon.dataset.type=item.name.split('.').pop().toLowerCase()
+      icon.textContent=icon.dataset.type.slice(0,4).toUpperCase()
+      label.append(icon,item.name)
+      src.textContent=item.source
+      b.append(label,src);b.title=item.name
+      b.dataset.key=key(item);b.onclick=()=>select(item)
+      return b
+    }
+    const docs=files.map((file,index)=>({...file,index,kind:'document'}))
+    for(const w of windows)if(/\.(docx?|xlsx?|pptx?|pdf|odt|ods|odp|wps|et|dps|txt|md)\b|Microsoft Word|Excel|PowerPoint|WPS|在线文档|腾讯文档|飞书文档/i.test(w.name))
+      docs.push({...w,source:'已打开的窗口'})
+    function render(){
+      const q=search.value.trim().toLowerCase(),doc=tab==='docs',adv=tab==='advanced'
+      const home=!doc&&!adv, visible=home&&!q&&!app
+      const matches=(doc?docs:windows).filter(s=>(!app||s.icon===app)&&s.name.toLowerCase().includes(q))
+      $('screens').ariaPressed=String(home);$('docs').ariaPressed=String(doc)
+      $('screens').hidden=$('docs').hidden=adv
+      $('back').hidden=$('advancedPanel').hidden=!adv
+      $('advanced').hidden=!home
+      $('hint').textContent=doc?'选择项目文档或导入本机文件':adv?'选择共享方式':'选择要共享的内容'
+      search.placeholder=doc?'搜索文档':'搜索窗口'
+      search.setAttribute('aria-label',search.placeholder)
+      search.hidden=adv
+      $('import').hidden=$('documents').hidden=!doc
+      $('windows').hidden=!home
+      $('primary').hidden=!visible
+      $('filters').hidden=!home||!!q||!apps.length
+      $('windows').replaceChildren(...(home?matches.map(card):[]))
+      const heading=document.createElement('div')
+      heading.innerHTML='<span>名称</span><span>来源</span>'
+      $('documents').replaceChildren(heading,...(doc?matches.map(row):[]))
+      $('empty').hidden=adv||!!matches.length
+      $('empty').textContent=doc?'未找到文档，可从左下角导入本机文件。':'没有找到匹配的窗口'
+      main.scrollTop=0
+      select(visible?desktops[0]:doc&&selected>=0?docs[selected]:undefined)
+      selected=-1
+      changed()
+    }
+    $('primary').replaceChildren(...[...desktops,...extras].map(card))
+    $('tools').replaceChildren(...tools.map(card))
+    $('filters').replaceChildren(...['',...apps].map(icon=>{
+      const b=document.createElement('button')
+      if(icon){b.append(image(icon));b.title='筛选应用 · '+windows.find(w=>w.icon===icon).name}
+      else b.textContent='全部'
+      b.onclick=()=>{app=icon;for(const btn of $('filters').children)btn.ariaPressed=String(btn===b);render()}
+      return b
+    }))
+    for(const id of ['docs','screens','advanced','back'])$(id).onclick=()=>{
+      tab=id==='back'?'screens':id;search.value='';$('filters').firstChild.click()
+    }
+    search.oninput=render
+    $('refresh').disabled=false
+    $('import').onclick=()=>{search.value='';resolve('import')}
+    $('refresh').onclick=()=>{
+      $('start').disabled=$('refresh').disabled=true
+      $('hint').textContent='正在刷新…';resolve('refresh')
+    }
+    $('start').onclick=()=>{
+      if(!current)return
+      const kind=current.kind
+      resolve(kind==='board'?'board':{kind,index:kind==='region'?Number(display.value):kind==='camera'?Number(input.value):current.index,
+        sound:tab!=='docs'&&!$('sound').disabled&&$('sound').checked,
+        stereo:$('stereo').checked,smooth:tab!=='docs'&&$('smooth').checked,
+        pip:!$('pip').disabled&&tab!=='docs'&&kind!=='audio'&&$('pip').checked})
+    }
+    $('filters').firstChild.click()
+  })
+}
+</script>
+</html>

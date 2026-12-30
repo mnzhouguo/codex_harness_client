@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; worker-src 'self' blob:; frame-src 'none'; connect-src 'self' blob: data:; base-uri 'none'; form-action 'none'">
+<title>共享文档</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;height:100vh;background:white;color:#192333;font:16px/1.65 'Microsoft YaHei',sans-serif;overflow:hidden}
+#root,canvas{height:100%;width:100%}
+pre{font:inherit;margin:0;white-space:pre-wrap;padding:5% 8%;overflow:auto;height:100%;overflow-wrap:anywhere}
+button{cursor:pointer}
+</style>
+</head>
+<body><div id="root"></div><script type="module" src="./src/present.tsx"></script></body>
+</html>

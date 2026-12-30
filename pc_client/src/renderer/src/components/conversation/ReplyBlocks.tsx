@@ -97,7 +97,7 @@ function DataTable({ node, children }: ExtraProps & { children?: ReactNode }) {
             ))}
           </div>
         ) : (
-          <strong>{data.length} 行数据</strong>
+          <span className="sr-only">{data.length} 行数据</span>
         )}
         {(current === '趋势' || current === '图表') && metrics.length > 1 && (
           <select aria-label="图表指标" value={metric.index} onChange={(e) => choose(Number(e.target.value))}>

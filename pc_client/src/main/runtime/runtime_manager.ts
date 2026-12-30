@@ -7,14 +7,14 @@ import { config } from '../../core/client_config'
 import { resolveCodexProvider, syncCodexHomeConfig } from '../../core/llm_providers'
 import type { CodexKernel, Conversation, RunTarget } from '../../shared/models/conversation'
 import { hasKey } from '../../shared/models/llm_provider'
-import { createTimelineItem } from '../../shared/models/message'
+import { createTimelineItem, type QueuedMessage, type QueueChange } from '../../shared/models/message'
 import { AppServerSession } from './app_server_session'
 import type { SettingsService } from '../settings/settings_service'
 import { installedCodex } from './installed_codex'
 import { RuntimeSupervisor } from './runtime_supervisor'
 
 type RuntimeSettings = ReturnType<SettingsService['runtimeSettings']> & { meeting?: boolean; writableRoots?: string[] }
-type Run = RunTarget & { stopping: boolean; queued: string[] }
+type Run = RunTarget & { stopping: boolean; queued: QueuedMessage[] }
 
 let initializing = Promise.resolve()
 
@@ -106,7 +106,7 @@ export class RuntimeManager {
             ? '待回答'
             : session.pendingPrompt
               ? '待审批'
-              : session.queued
+              : session.queued.length
                 ? '下轮已排队'
                 : '执行中'
     }
@@ -171,6 +171,12 @@ export class RuntimeManager {
   async steer(target: RunTarget, chat: Conversation, text: string) {
     await this.owner(target).steer(target, chat, text)
   }
+  queueFor(id: string) {
+    return this.sessions.get(id)?.queued.slice() ?? []
+  }
+  changeQueue(target: RunTarget, change: QueueChange) {
+    this.owner(target).changeQueue(target, change)
+  }
   async stop(target: RunTarget) {
     const pending = this.waiting.get(target.conversationId)
     if (pending?.runId === target.runId) return pending.cancel()
@@ -215,7 +221,23 @@ class ConversationRuntime {
   }
 
   get queued() {
-    return this.current?.queued.length
+    return this.current?.queued ?? []
+  }
+
+  changeQueue(target: RunTarget, change: QueueChange) {
+    const run = this.requireRun(target)
+    if (run.stopping) throw Error('回合正在停止')
+    const queue = run.queued
+    if (change.kind === 'add') {
+      queue.push({ id: randomUUID(), text: change.text })
+    } else {
+      const index = queue.findIndex(item => item.id === change.id)
+      if (index < 0) throw Error('这条消息已离开队列')
+      if (change.kind === 'move' && (change.to < 0 || change.to >= queue.length)) throw Error('无效的队列位置')
+      const [message] = queue.splice(index, 1)
+      if (change.kind === 'move') queue.splice(change.to, 0, message)
+    }
+    this.changed()
   }
 
   targetFor(id?: string): RunTarget | null {
@@ -388,15 +410,16 @@ class ConversationRuntime {
         input = undefined
         if ((await response) !== 'completed' || run.stopping) break
         files = []
-        input = run.queued.shift()
+        input = run.queued.shift()?.text
         if (input !== undefined) {
           run.runId = randomUUID()
           this.changed()
-        }
+        } else chat.unreadRunId = run.runId
       }
     } finally {
-      if (input && (run.stopping || run.runId !== initialRunId)) run.queued.unshift(input)
-      if (run.queued.length) restoreDraft(run.queued.join('\n'))
+      const unsent = run.queued.map(item => item.text)
+      if (input && (run.stopping || run.runId !== initialRunId)) unsent.unshift(input)
+      if (unsent.length) restoreDraft(unsent.join('\n'))
       this.current = undefined
       this.changed()
     }
@@ -410,8 +433,7 @@ class ConversationRuntime {
       await this.session.steerTurn(text)
     } catch {
       if (this.current !== run || run.runId !== target.runId || run.stopping) throw new Error('回合已结束')
-      run.queued.push(text)
-      this.changed()
+      this.changeQueue(target, { kind: 'add', text })
       return
     }
     chat.messages.push(createTimelineItem({ id: randomUUID(), kind: 'userText', text }))
