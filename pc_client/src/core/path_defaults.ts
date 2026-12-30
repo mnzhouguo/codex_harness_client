@@ -16,7 +16,10 @@ export function resolveCodexPaths({
   const profiles = releaseFirst ? ['release', 'debug'] : ['debug', 'release']
   const candidates = resourcesPath
     ? [join(root, 'engine', 'codex.exe')]
-    : profiles.map(profile => join(root, '..', 'codex_harness', 'codex-rs', 'target', profile, 'codex.exe'))
+    : [
+        ...profiles.map(profile => join(root, '..', 'codex_harness', 'codex-rs', 'target', profile, 'codex.exe')),
+        join(root, 'runtime', 'engine', 'codex.exe'),
+      ]
   return {
     binary: candidates.find(path => exists(path)) ?? '',
     home: join(root, 'runtime', 'codex-home'),

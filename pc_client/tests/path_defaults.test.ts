@@ -25,6 +25,13 @@ it('packages release first and falls back to the sibling debug build', () => {
   expect(resolveCodexPaths({ ...options, exists: p => p === debug }).binary).toBe(debug)
 })
 
+it('uses the repository engine for development and packaging without a sibling build', () => {
+  const binary = join(root, 'runtime', 'engine', 'codex.exe')
+  const exists = (path: string) => path === binary
+  expect(resolveCodexPaths({ cwd, exists }).binary).toBe(binary)
+  expect(resolveCodexPaths({ cwd: root, releaseFirst: true, exists }).binary).toBe(binary)
+})
+
 it('persists custom paths without pinning automatic defaults to one machine', () => {
   const settings = new SettingsService()
   const saved = JSON.parse(JSON.stringify(settings.serialize()))
