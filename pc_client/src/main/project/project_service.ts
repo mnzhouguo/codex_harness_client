@@ -1,8 +1,9 @@
+import { saveRoomFile } from './room_file'
 import { projectKey, type LocalProjects } from '../workspace/local_project'
-import { canManageProject, planStages, projectOntology } from '../../shared/models/project'
+import { canManageProject, planStages } from '../../shared/models/project'
 import type { Conversation } from '../../shared/models/conversation'
 import { isProjectMember } from './team_client'
-import { callOntology } from '../conversation/ontology_mcp'
+import { chatConnectors, type ChatConnector } from '../../shared/models/connectors'
 import { config } from '../../core/client_config'
 import { assetKey } from '../../shared/models/library'
 import type { Project, WorkSnapshot } from '../../shared/models/project'
@@ -42,6 +43,17 @@ export class ProjectService {
   private personal?: ProjectAssetsStore
   private assetPoll?: NodeJS.Timeout
   private refreshing = false
+  private stopRooms?: () => void
+
+  private watchRooms(client: TeamClient) {
+    if (!this.work.roomProtocol || this.stopRooms) return
+    this.stopRooms = client.watchRooms(connected => {
+      if (this.team !== client) return
+      this.work.roomConnected = connected
+      this.work.roomSignal = (this.work.roomSignal ?? 0) + 1
+      this.changed()
+    })
+  }
 
   constructor(
     private settings: SettingsService,
@@ -76,6 +88,7 @@ export class ProjectService {
       this.work.error = '登录已失效，请重新登录'
       this.expired()
     }
+    this.watchRooms(client)
     if(!syncAssets)return
     this.assetPoll = setInterval(async () => {
       if (this.refreshing) return
@@ -146,33 +159,40 @@ export class ProjectService {
     )
   }
 
-  ontologyMode(chat: Conversation, work = this.work) {
-    const ctx = chat.environment.project
-    if (!ctx || ctx.taskId || chat.ontologyOptOut || work.error || !work.me || work.me !== chat.ownerId ||
-        chat.origin !== this.settings.cloudBaseUrl || chat.workspaceId !== this.settings.cloudWorkspaceId) return
-    const project = work.projects?.find(p => p.id === ctx.projectId)
-    if (!project || !isProjectMember(project, work.me)) return
-    const local = this.local.get(projectKey(chat.origin, chat.workspaceId, chat.ownerId, ctx.projectId))
-    const mode = projectOntology(project, local.ontologyMode, this.settings.connectorId)
-    if (mode === 'bridge' && (!this.settings.bridgeUrl || !this.settings.keyFile)) return
-    return mode
+  async connectorRequest(chat: Conversation, connection: ChatConnector, tool?: string,
+    input?: Record<string, unknown>, confirmed = false, previewId?: string) {
+    const client = this.team
+    const { project, expertEmployeeId } = chat.environment
+    const valid = () => client === this.team && chat.origin === this.settings.cloudBaseUrl &&
+      chat.workspaceId === this.settings.cloudWorkspaceId && chat.environment.expertEmployeeId === expertEmployeeId &&
+      chatConnectors(this.work, chat).some(c => c.id === connection.id && c.enabled && c.revision === connection.revision)
+    if (!client || !project || !valid()) throw Error('连接器授权已变化，请刷新项目')
+    const result = await client.request({
+      op: 'project_mcp', project: project.projectId, thread: chat.id, task: project.taskId,
+      expert: expertEmployeeId, connector: connection.id, revision: connection.revision, tool, input, confirmed, previewId,
+    })
+    if (!valid()) throw Error('连接器会话已变化')
+    return result as { tools: any[]; result: any }
   }
 
-  async ontologyRequest(chat: Conversation, tool: string, input: Record<string, unknown>, previewId?: string) {
-    const team = this.team
-    const work = await this.currentWork()
-    const mode = this.ontologyMode(chat, work)
-    if (!team || !mode) throw Error('当前项目未启用本体或授权已变更')
-    const project = chat.environment.project!.projectId
-    const scope = { project, thread: chat.id, tool }
-    const connection = this.settings.ontology
-    const valid = () => team === this.team && this.ontologyMode(chat, work) === mode &&
-      connection.bridgeUrl === this.settings.bridgeUrl && connection.keyFile === this.settings.keyFile
-    const { ticket } = await team.request({ op: 'ontology_ticket', ...scope, previewId })
-    if (!ticket || !valid()) throw Error('本体授权已失效')
-    const result = await callOntology(tool, { project, thread: chat.id, input, ticket }, connection)
-    if (!valid()) throw Error('本体会话已变更')
-    return result
+  async chatResources(chat: Conversation, ids: string[]) {
+    const client = this.team
+    const { project, expertEmployeeId } = chat.environment
+    if (!client || !project || this.work.me !== chat.ownerId || chat.origin !== this.settings.cloudBaseUrl ||
+        chat.workspaceId !== this.settings.cloudWorkspaceId) throw Error('项目身份已变化')
+    const result = await client.request({
+      op: 'chat_resources', project: project.projectId, task: project.taskId, expert: expertEmployeeId, skills: ids,
+    })
+    if (this.team !== client || this.work.me !== chat.ownerId || chat.environment.expertEmployeeId !== expertEmployeeId)
+      throw Error('对话身份已变化，请重新选择')
+    const skills = result.skills
+    if (!Array.isArray(skills) || skills.length !== ids.length ||
+        !skills.every((s, i) => s?.id === ids[i] && typeof s.name === 'string' && typeof s.content === 'string' && s.content.trim()))
+      throw Error('无法加载已授权的技能，请刷新项目')
+    return {
+      systemPrompt: typeof result.systemPrompt === 'string' ? result.systemPrompt : undefined,
+      skills: skills as { id: string; name: string; content: string }[],
+    }
   }
 
   async currentWork() {
@@ -191,7 +211,8 @@ export class ProjectService {
     try {
       const work = await this.currentWork()
       if (rev !== this.workRevision) return this.work
-      this.work = work
+      this.work = { ...work, roomSignal: this.work.roomSignal, roomConnected: this.work.roomConnected }
+      this.watchRooms(client)
       await this.bindAssets(client, work.projects ?? [], generations)
       if (rev !== this.workRevision) return this.work
       this.rememberProjects()
@@ -205,18 +226,40 @@ export class ProjectService {
 
   async request(body: WorkData) {
     if (!this.team) throw Error('请先登录员工账号')
+    if (typeof body.op === 'string' && body.op.startsWith('room_')) {
+      const client = this.team
+      if (body.scope !== this.scope) throw Error('员工身份已变化')
+      const download = body.op === 'room_download'
+      const result = await client.request(download ? { ...body, op: 'room_file' } : body)
+      if (client !== this.team) throw Error('员工身份已变化')
+      if (download) {
+        const key = projectKey(this.settings.cloudBaseUrl, this.settings.cloudWorkspaceId, this.work.me!, String(body.project))
+        return { path: await saveRoomFile(this.local.roomDirectory(key), result.name, result.data) }
+      }
+      return result
+    }
     if (body.op === 'save_task' || body.op === 'save_plan' || body.op === 'delete_plan') {
       const client = this.team
       const command = body.op === 'save_task' ? null : planCommand(this.work, body)
       try {
-        const { cloudBaseUrl, cloudWorkspaceId, ontology } = this.settings
-        const key = projectKey(cloudBaseUrl, cloudWorkspaceId, this.work.me!, String(body.project))
-        const valid = () => client === this.team && this.local.get(key).ontologyMode !== 'off' &&
-          this.work.projects?.some(p => p.id === body.project && projectOntology(p, 'bridge') === 'bridge') === true &&
-          ontology.bridgeUrl === this.settings.bridgeUrl && ontology.keyFile === this.settings.keyFile
-        if (!command) return await saveProjectTask(client, this.work, body, valid, ontology)
+        const { ontology } = this.settings
+        const projectId = String(body.project)
+        const connection = () => {
+          const project = this.work.projects?.find(p => p.id === projectId)
+          return project?.connectors?.flatMap(id => {
+            const item = this.work.catalog?.connectors?.[id]
+            return item?.projectContext && item.ready && item.revision ? [{ id, revision: item.revision }] : []
+          })[0]
+        }
+        const connector = connection()
+        const valid = () => client === this.team && connection()?.id === connector?.id &&
+          connection()?.revision === connector?.revision && this.work.projects?.some(p =>
+            p.id === projectId && p.phase !== 'archived' && (p.ontology?.enabled ?? p.ontologyEnabled) !== false) === true &&
+          (!!connector || (ontology.bridgeUrl === this.settings.bridgeUrl && ontology.keyFile === this.settings.keyFile))
+        const bridge = connector ? { ...ontology, connector } : ontology
+        if (!command) return await saveProjectTask(client, this.work, body, valid, bridge)
         const { op, project, rev, ...record } = command
-        return await submitForm(client, String(project), String(op), record, rev, valid, ontology)
+        return await submitForm(client, String(project), String(op), record, rev, valid, bridge)
       } finally {
         // 写入成功或版本冲突后均回读云端，保留服务端分配的 ID 和版本。
         if (client === this.team) await this.refresh()
@@ -254,6 +297,8 @@ export class ProjectService {
   }
 
   close() {
+    this.stopRooms?.()
+    this.stopRooms = undefined
     this.team?.stopAssetWorker()
     clearInterval(this.assetPoll)
     for (const store of this.assets.values()) store.close()

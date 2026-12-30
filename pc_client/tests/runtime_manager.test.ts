@@ -7,6 +7,7 @@ import { JsonRpcClient } from '../src/core/json_rpc_client'
 import { AppStore } from '../src/main/app_store'
 import { registerHandlers, type Handler } from '../src/main/ipc/handlers'
 import { RuntimeSupervisor } from '../src/main/runtime/runtime_supervisor'
+import * as installed from '../src/main/runtime/installed_codex'
 import { IpcChannels } from '../src/shared/ipc'
 import { createTimelineItem } from '../src/shared/models/message'
 import { resolveProject } from '../src/main/conversation/environment'
@@ -31,16 +32,161 @@ function setup() {
   const handlers = new Map<string, Handler>()
   registerHandlers(store, (key, fn) => handlers.set(key, fn))
   const calls: string[] = []
+  const requests: { method: string; params: Record<string, unknown> }[] = []
   const push = (msg: unknown) => rpc.push(JSON.stringify(msg) + '\n')
   const rpc = new JsonRpcClient((line) => {
-    const { method, id } = JSON.parse(line)
+    const { method, id, params } = JSON.parse(line)
     calls.push(method)
     if (!method || !id) return
-    push({ id, result: { thread: { id: 'thread-A' }, turn: { id: 'turn-A' } } })
+    requests.push({ method, params })
+    if (method === 'model/list') return push({ id, result: { data: [{ model: 'local-choice' }] } })
+    push({ id, result: { thread: { id: 'thread-A' }, turn: { id: 'turn-A' }, model: 'reported-model',
+      config: { model: 'default-model', privateValue: 'not-for-renderer' } } })
   })
   vi.spyOn(RuntimeSupervisor.prototype, 'start').mockResolvedValue(rpc)
-  return { root, store, handlers, calls, push, rpc }
+  return { root, store, handlers, calls, requests, push, rpc }
 }
+
+it('reads the installed default without a turn, reuses a warm session and ignores custom chats', async () => {
+  const { store, handlers, calls } = setup()
+  vi.spyOn(installed, 'installedCodex').mockResolvedValue('local.exe')
+  const id = store.chats.active()!.id
+  const read = handlers.get(IpcChannels.runtimeDefaultModel)!
+  expect(await read(id)).toBe('')
+  expect(calls).toEqual([])
+  await handlers.get(IpcChannels.settingsSave)!({ codexKernel: 'installed' })
+  expect(await read(id)).toBe('default-model')
+  expect(store.snapshot().runtimeStatus).toBe('idle')
+  await store.startRuntime()
+  expect(await read(id)).toBe('default-model')
+  expect(RuntimeSupervisor.prototype.start).toHaveBeenCalledTimes(2)
+  expect(calls).toEqual(['initialize', 'initialized', 'config/read', 'initialize', 'initialized', 'config/read'])
+  expect(JSON.stringify(store.snapshot())).not.toContain('not-for-renderer')
+  expect(JSON.stringify(store.chats.active())).not.toContain('default-model')
+})
+
+it('keeps installed choices scoped to one chat, including reload, running turns and reset', async () => {
+  const { store, handlers, root, push, requests } = setup()
+  vi.spyOn(installed, 'installedCodex').mockResolvedValue('local.exe')
+  const list = handlers.get(IpcChannels.runtimeModels)!
+  const select = handlers.get(IpcChannels.modelSelect)!
+  const chat = store.chats.active()!
+  const custom = chat.environment.model
+  expect(await list(chat.id)).toEqual([])
+  await handlers.get(IpcChannels.settingsSave)!({ codexKernel: 'installed' })
+  expect(await list(chat.id)).toEqual(['local-choice'])
+  expect(() => select(chat.id, 'unknown', true)).toThrow('可用模型')
+  select(chat.id, 'local-choice', true)
+  expect(chat.environment.model).toBe(custom)
+  const pending = store.chats.sendUserMessage('只对当前对话生效')
+  await vi.waitFor(() => expect(requests.at(-1)?.method).toBe('turn/start'))
+  select(chat.id, '', true)
+  expect(chat.installedModelOverride).toBe('local-choice')
+  expect(requests.slice(-2)).toMatchObject([
+    { method: 'thread/start', params: { model: 'local-choice' } },
+    { method: 'turn/start', params: { model: 'local-choice' } },
+  ])
+  push({ method: 'turn/completed', params: { threadId: 'thread-A', turn: { id: 'turn-A', status: 'completed' } } })
+  await pending
+  expect(store.snapshot().installedThreadModel).toBe('reported-model')
+  const draft = store.chats.createConversation()
+  expect(draft.installedModelOverride).toBeUndefined()
+  expect(() => select(chat.id, '', true)).toThrow('已切换对话')
+  await list(draft.id)
+  select(draft.id, 'local-choice', true)
+  await handlers.get(IpcChannels.settingsSave)!({ codexKernel: 'custom' })
+  expect(draft.installedModelOverride).toBeUndefined()
+  const next = new AppStore({ storeRoot: root })
+  next.load()
+  next.chats.selectConversation(chat.id)
+  expect(next.chats.active()?.installedModelOverride).toBe('local-choice')
+  store.chats.selectConversation(chat.id)
+  select(chat.id, '', true)
+  expect(chat.installedModelOverride).toBeUndefined()
+  expect(chat.threadId).toBe('thread-A')
+  expect(store.snapshot().installedThreadModel).toBe('')
+})
+
+it('switches drafts only, leaves both histories bound and sends no model overrides to installed Codex', async () => {
+  const { store, handlers, root, push, requests } = setup()
+  vi.spyOn(installed, 'installedCodex').mockResolvedValue('local.exe')
+  const save = handlers.get(IpcChannels.settingsSave)!
+  const original = store.chats.active()!
+  store.chats.selectModel('custom-choice')
+  const complete = async (text: string) => {
+    const offset = requests.length
+    const pending = store.chats.sendUserMessage(text)
+    await vi.waitFor(() => expect(requests.at(-1)?.method === 'turn/start' && requests.length > offset).toBe(true))
+    push({ method: 'turn/completed', params: { threadId: 'thread-A', turn: { id: 'turn-A', status: 'completed' } } })
+    await pending
+    return requests.slice(offset).filter(r => r.method !== 'initialize')
+  }
+  expect(await complete('自编译')).toMatchObject([
+    { method: 'thread/start', params: { modelProvider: 'alpha', model: 'custom-choice' } },
+    { method: 'turn/start', params: { model: 'custom-choice' } },
+  ])
+  const config = join(root, 'config.toml')
+  writeFileSync(config, 'model = "untouched"')
+  const draft = store.chats.createConversation()
+  const local = store.chats.createConversation()
+  await save({ codexKernel: 'installed' })
+  expect(original).toMatchObject({ codexKernel: 'custom', threadId: 'thread-A' })
+  expect(draft.codexKernel).toBe('installed')
+  expect(store.snapshot()).toMatchObject({ runtimeStatus: 'idle', activeProviderId: '', selectedModel: '', modelCatalog: [] })
+  store.chats.selectModel('must-not-override')
+  expect(local.environment.model).not.toBe('must-not-override')
+  const first = await complete('本机')
+  expect(store.snapshot().installedThreadModel).toBe('reported-model')
+  expect(JSON.stringify(local)).not.toContain('reported-model')
+  expect(RuntimeSupervisor.prototype.start).toHaveBeenLastCalledWith({ installed: true, codexBinary: 'local.exe' })
+  await save({ codexKernel: 'custom', reloadRuntime: true })
+  expect(local).toMatchObject({ codexKernel: 'installed', threadId: 'thread-A' })
+  expect(store.snapshot().selectedModel).toBe('')
+  const second = await complete('本机继续')
+  expect([...first, ...second].map(r => r.method)).toEqual(['thread/start', 'turn/start', 'thread/resume', 'turn/start'])
+  for (const { params } of [...first, ...second]) {
+    expect(params).not.toHaveProperty('model')
+    expect(params).not.toHaveProperty('modelProvider')
+    expect(params.approvalPolicy).toBe('on-request')
+  }
+  expect(first[0].params).toMatchObject({ sandbox: 'workspace-write', config: { web_search: 'disabled' } })
+  expect(readFileSync(config, 'utf8')).toBe('model = "untouched"')
+  store.chats.selectConversation(original.id)
+  expect(store.snapshot().installedThreadModel).toBe('')
+  expect((await complete('自编译继续'))[0]).toMatchObject({ method: 'thread/resume', params: { model: 'custom-choice' } })
+  expect(RuntimeSupervisor.prototype.start).toHaveBeenCalledTimes(2)
+  await save({ codexKernel: 'installed' })
+  const next = new AppStore({ storeRoot: root })
+  next.load()
+  expect(next.snapshot()).toMatchObject({ codexKernel: 'installed', selectedModel: 'custom-choice' })
+  next.chats.selectConversation(local.id)
+  expect(next.chats.active()?.codexKernel).toBe('installed')
+  expect(next.chats.createConversation()).toMatchObject({ codexKernel: 'installed', environment: { providerId: '', model: '' } })
+})
+
+it('does not switch during execution or fall back when local Codex is missing', async () => {
+  const { store, handlers } = setup()
+  const detect = vi.spyOn(installed, 'installedCodex').mockRejectedValueOnce(Error('未找到本机 Codex')).mockResolvedValue('local.exe')
+  const save = handlers.get(IpcChannels.settingsSave)!
+  await expect(save({ codexKernel: 'installed' })).rejects.toThrow('未找到本机 Codex')
+  await expect(save({ codexKernel: 'unknown' })).rejects.toThrow('无效的 Codex 内核')
+  expect(store.settings.codexKernel).toBe('custom')
+  const running = store.chats.sendUserMessage('进行中')
+  await expect(save({ codexKernel: 'installed' })).rejects.toThrow('请等待')
+  expect(store.chats.active()?.codexKernel).toBe('custom')
+  await store.runtime.stop(store.snapshot().runTarget!)
+  await running
+  store.settings.load({})
+  await save({ codexKernel: 'installed', reloadRuntime: true })
+  expect(store.snapshot()).toMatchObject({ runtimeStatus: 'ready', llmProviders: [] })
+  await save({ codexKernel: 'custom' })
+  expect(store.snapshot().runtimeStatus).toBe('idle')
+  await save({ codexKernel: 'installed' })
+  detect.mockRejectedValueOnce(Error('已卸载'))
+  await expect(store.chats.sendUserMessage('测试')).rejects.toThrow('已卸载')
+  expect(store.chats.active()?.messages).toEqual([])
+  expect(store.runtime.runningId).toBeNull()
+})
 
 it('scopes approvals to the active chat, rejects in-flight edits and resets full access on restart', async () => {
   const { store, handlers } = setup()
@@ -131,6 +277,7 @@ it('migrates legacy data, protects established cwd, keeps model and file local, 
   store.load()
   const a = store.chats.active()!
   expect(a.threadId).toBeNull()
+  expect(a.codexKernel).toBe('custom')
   store.chats.selectModel('my-model')
   writeFileSync(join(root, 'a.txt'), 'A')
   store.workspace.openWorkspaceFile(store.chats.active()!, 'a.txt')
@@ -169,6 +316,7 @@ it('limits project context to the current member and assigned task', () => {
         connectors: ['c'],
         tasks: [
           { id: 't', title: '我的任务', status: 'todo', assignee: 'me', plan: 'plan', criteria: '字段完整' },
+          { id: 'limited', title: '限制连接器', status: 'todo', assignee: 'me', connectors: ['unavailable'] },
           { id: 'c', title: '已撤销', status: 'cancelled', assignee: 'me' },
           { id: 'other', title: '其他任务', status: 'todo', assignee: 'someone' },
         ],
@@ -182,6 +330,7 @@ it('limits project context to the current member and assigned task', () => {
     skillIds: ['s'],
     connectorIds: ['c'],
   })
+  expect(resolveProject(work, 'me', 'p', 'limited').context.connectorIds).toEqual([])
   expect(JSON.parse(resolveProject(work, 'me', 'p', 't').description)).toMatchObject({ plan: '交付计划', criteria: '字段完整' })
   expect(() => resolveProject(work, 'me', 'p', 'c')).toThrow('任务已取消')
   expect(() => resolveProject(work, 'me', 'p', 'other')).toThrow()

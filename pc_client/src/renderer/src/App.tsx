@@ -1,4 +1,6 @@
 import type { AppSnapshot } from '@shared/app_snapshot'
+import { TaskAlertSync } from './components/work/ProjectAlert'
+import { RoomSync } from './components/work/room'
 import { DialogHost } from './components/AppDialog'
 import { useEffect, useState } from 'react'
 import { HashRouter, Route, Routes } from 'react-router-dom'
@@ -66,6 +68,8 @@ function Workbench() {
 
   return (
     <HashRouter>
+      <RoomSync />
+      <TaskAlertSync />
       <div className="app-root">
         <AppShell>
           <Routes>

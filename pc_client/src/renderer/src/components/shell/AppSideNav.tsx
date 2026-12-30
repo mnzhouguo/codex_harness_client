@@ -1,3 +1,5 @@
+import { ProjectAlert } from '../work/ProjectAlert'
+import { useProjectPreferences } from '../work/projectPreferences'
 import {
   Pin,
   Pencil,
@@ -13,7 +15,7 @@ import {
 } from 'lucide-react'
 import { ask, notify, requestText } from '../AppDialog'
 import { useRef, useState } from 'react'
-import { NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { Link, NavLink, useLocation, useMatch, useNavigate } from 'react-router-dom'
 import { hasUserMessage, openNewConversation, useAppStore } from '../../stores/app_store'
 import { WorkspaceIcon } from '../ui/WorkspaceIcon'
 import defaultAvatar from '../../assets/default-avatar.svg'
@@ -53,6 +55,9 @@ export function AppSideNav({ filter }: { filter: string }) {
   const activeId = useAppStore((s) => s.activeId)
   const setSettingsOpen = useAppStore((s) => s.setSettingsOpen)
   const projects = useAppStore((s) => s.work.projects) ?? []
+  const { focusedId } = useProjectPreferences()
+  const focused = focusedId && projects.find(p => p.id === focusedId)
+  const inProjects = useMatch('/projects/*')
   const location = useLocation()
   const navigate = useNavigate()
   const home = location.pathname === '/'
@@ -187,10 +192,16 @@ export function AppSideNav({ filter }: { filter: string }) {
         <MessageCirclePlus size={16} />
         新建对话
       </button>
-      <NavLink to="/projects" className="nav-row">
+      <Link
+        to={focused ? '/projects/' + focused.id : '/projects'}
+        title={focused ? '直接进入「' + focused.title + '」' : '全部项目'}
+        className={inProjects ? 'nav-row active' : 'nav-row'}
+        aria-current={inProjects ? 'page' : undefined}
+      >
         <Layers size={16} />
         项目
-      </NavLink>
+        <ProjectAlert />
+      </Link>
       <NavLink to="/tasks" className="nav-row">
         <ClipboardList size={16} />
         我的任务

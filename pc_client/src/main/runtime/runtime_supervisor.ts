@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { JsonRpcClient } from '../../core/json_rpc_client'
 
 function wireLog(direction: string, line: string): void {
@@ -16,8 +17,9 @@ export class RuntimeSupervisor {
     return this.process != null
   }
 
-  async start(opts: {
+  async start(opts: { codexBinary: string; installed: true } | {
     codexBinary: string
+    installed?: false
     codexHome: string
     extraEnv?: Record<string, string>
   }): Promise<JsonRpcClient> {
@@ -25,19 +27,18 @@ export class RuntimeSupervisor {
     const binary = opts.codexBinary.trim()
     if (!binary) throw new Error('Codex 可执行文件路径为空')
     if (!existsSync(binary)) throw new Error(`Codex 可执行文件不存在: ${binary}`)
-    const home = opts.codexHome.trim()
+    const home = opts.installed ? homedir() : opts.codexHome.trim()
     if (!home) throw new Error('CODEX_HOME 为空')
-    mkdirSync(home, { recursive: true })
+    if (!opts.installed) mkdirSync(home, { recursive: true })
 
     const env = {
       ...process.env,
-      CODEX_HOME: home,
       CODEX_INTERNAL_APP_SERVER_REMOTE_CONTROL_DISABLED: '1',
-      ...(opts.extraEnv ?? {}),
+      ...(!opts.installed && { CODEX_HOME: home, ...opts.extraEnv }),
       ...(process.platform === 'win32' ? { CODEX_WINDOWS_REGISTERED_CORE: '0' } : {}),
     }
 
-    const child = spawn(binary, ['app-server', '--stdio'], {
+    const child = spawn(binary, opts.installed ? ['app-server'] : ['app-server', '--stdio'], {
       env,
       cwd: home,
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -52,15 +53,13 @@ export class RuntimeSupervisor {
         if (this.stderrLines.length > 200) this.stderrLines.shift()
       }
     })
-    child.stdout?.on('data', (chunk: Buffer | string) => {
-      for (const line of chunk.toString().split(/\r?\n/)) {
-        if (line.trim()) wireLog('<<', line)
-      }
-    })
     const rpc = new JsonRpcClient((line) => {
       wireLog('>>', line)
       child.stdin?.write(`${line}\n`)
-    }, child.stdout ?? undefined)
+    }, child.stdout ?? undefined, (line, method) => {
+      // config/read 可能包含个人服务配置和凭证，完整响应不写入诊断日志。
+      if (method !== 'config/read') wireLog('<<', line)
+    })
     this.rpc = rpc
     child.once('error', error => rpc.close(error))
     child.stdin?.on('error', error => rpc.close(error))

@@ -1,4 +1,5 @@
-import { app, BrowserWindow, session } from 'electron'
+import { app, BrowserWindow, session, shell } from 'electron'
+import { config } from '../core/client_config'
 import dialogStyles from '../shared/dialog.css?raw'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -37,7 +38,11 @@ export function createMainWindow(startupError?: string): BrowserWindow {
   })
 
   let recovering = false
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  const connectors = new URL('/agent/connectors', config.team.baseUrl).href
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (url === connectors) void shell.openExternal(connectors)
+    return { action: 'deny' }
+  })
   win.webContents.on('will-navigate', (event, url) => {
     if (recovering) {
       event.preventDefault()
@@ -51,8 +56,10 @@ export function createMainWindow(startupError?: string): BrowserWindow {
     if (!allowed) event.preventDefault()
   })
 
-  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
-    callback(permission === 'media')
+  session.defaultSession.setPermissionCheckHandler((wc, permission) =>
+    permission === 'media' || (permission === 'notifications' && wc === win.webContents))
+  session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
+    callback(permission === 'media' || (permission === 'notifications' && wc === win.webContents && details.isMainFrame))
   })
 
   win.once('ready-to-show', () => win.show())

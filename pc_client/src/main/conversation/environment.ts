@@ -48,9 +48,12 @@ export function restoreConversation(
     messages: chat.messages,
     updatedAt: chat.updatedAt,
     pinned: chat.pinned,
-    ontologyOptOut: chat.ontologyOptOut,
+    connectorChoices: chat.connectorChoices,
     archived: chat.archived,
     engine: 'codex',
+    codexKernel: chat.codexKernel === 'installed' ? 'installed' : 'custom',
+    installedModelOverride: chat.codexKernel === 'installed' && typeof chat.installedModelOverride === 'string'
+      ? chat.installedModelOverride.trim() || undefined : undefined,
     openFilePath: chat.openFilePath,
     ownerId: chat.ownerId ?? 'signed-out',
     workspaceId: chat.workspaceId ?? workspaceId,
@@ -81,9 +84,9 @@ function projectScope(work: WorkSnapshot, owner: string, projectId: string, task
     projectTitle: project.title,
     taskId,
     taskTitle: task?.title,
-    expertIds: (task?.experts ?? project.experts ?? []).map((e) => e.id),
-    skillIds: [...(task?.skills ?? project.skills ?? [])],
-    connectorIds: [...(task?.connectors ?? project.connectors ?? [])],
+    expertIds: (project.experts ?? []).filter(e => !task?.experts || task.experts.some(t => t.id === e.id)).map(e => e.id),
+    skillIds: (project.skills ?? []).filter(id => !task?.skills || task.skills.includes(id)),
+    connectorIds: (project.connectors ?? []).filter(id => !task?.connectors || task.connectors.includes(id)),
   }
   return { context, project, task }
 }

@@ -196,6 +196,20 @@
 .attach-chip span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .suggest-list { max-height: 23vh; overflow: auto; }
 .suggest-list button { overflow-wrap: anywhere; }
+.composer .skill-suggestions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+@media (max-height: 600px) {
+  .landing:has(.skill-suggestions) .welcome-mark { display: none; }
+  .landing:has(.skill-suggestions) h1 { margin-bottom: 12px; font-size: 21px; }
+  .composer.expanded:has(.skill-suggestions) textarea { min-height: 36px; }
+}
+.skill-suggestions > small { padding: 2px 10px 5px; color: var(--chat-muted); }
+.composer .skill-suggestions button { display: flex; justify-content: flex-start; gap: 12px; border-color: transparent; text-align: left; }
+.skill-suggestions strong { font-weight: 550; max-width: 42%; flex: none; }
+.skill-suggestions span, .skill-suggestions strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.skill-suggestions span, .skill-suggestions button small { color: var(--chat-muted); font-size: 12px; }
+.skill-suggestions button small { margin-left: auto; flex: none; }
+.turn-skill { display: flex; align-items: center; gap: 5px; color: var(--chat-muted); font-size: 12px; overflow-wrap: anywhere; }
+.turn-skill svg { color: var(--chat-accent); }
 .suggest-list button[aria-pressed=true] { background: var(--chat-tint); color: var(--chat-accent); border-color: #b9dcd5; }
 
 .turn-list {

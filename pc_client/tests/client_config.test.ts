@@ -6,11 +6,10 @@ import { config, serviceUrl } from '../src/core/client_config'
 import { testProviders } from './fixtures/providers'
 import { syncCodexHomeConfig } from '../src/core/llm_providers'
 import { AppStore } from '../src/main/app_store'
-import { projectKey } from '../src/main/workspace/local_project'
+import { chatConnectors } from '../src/shared/models/connectors'
 import { SessionService } from '../src/main/account/session_service'
 import { TeamClient } from '../src/main/project/team_client'
 import { SettingsService } from '../src/main/settings/settings_service'
-import { operation } from '../src/main/conversation/ontology_tools'
 
 const roots: string[] = []
 function temp() {
@@ -125,7 +124,7 @@ it('binds the independent service to its own credential and persists the connect
   settings.update({ ontology: { ...settings.ontology, bridgeUrl: 'https://origin.example', keyFile: join(temp(), 'first.key') } })
   const changed = { ...settings.ontology, bridgeUrl: 'https://mcp.example' }
   expect(() => settings.update({ ontology: changed })).toThrow('凭证')
-  const ontology = { ...changed, keyFile: join(temp(), 'mcp.key'), connectorId: 'graph', jobs: true }
+  const ontology = { ...changed, keyFile: join(temp(), 'mcp.key'), jobs: true }
   settings.update({ ontology })
   const restored = new SettingsService()
   restored.load(settings.serialize())
@@ -139,39 +138,58 @@ it('follows project authorization, checks membership again and isolates project,
   const me = 'employee'
   const project = { id: 'random', title: '新项目', members: [me], connectors: ['graph'] }
   const other = { id: 'second', title: '另一个项目', members: [me] }
-  const work = { me, projects: [project, other] }
+  const work = { me, projects: [project, other], catalog: { skills: {}, connectors: {
+    graph: { name: 'Graph', kind: 'mcp', revision: 4, autoEnable: true, ready: true },
+  } } }
   const client = new TeamClient(base, 42)
-  const list = vi.spyOn(client, 'list').mockResolvedValue(work)
-  const request = vi.spyOn(client, 'request').mockResolvedValueOnce({ ticket: 'sample' }).mockResolvedValueOnce({ ok: true })
-  Object.assign(app.settings, { cloudWorkspaceId: 42, connectorId: 'graph', bridgeUrl: 'https://bridge.example', keyFile: join(temp(), 'test.key') })
+  const request = vi.spyOn(client, 'request').mockResolvedValue({ result: { ok: true } })
+  app.settings.cloudWorkspaceId = 42
   await app.projects.attach(client, work, true, false)
   const a = app.chats.createConversation(project.id)
   const b = app.chats.createConversation(other.id)
-  const mode = app.projects.ontologyMode.bind(app.projects)
-  expect(mode(a)).toBe('bridge')
-  expect(mode({ ...a, workspaceId: 2 })).toBeUndefined()
-  expect(mode({ ...a, ownerId: 'someone' })).toBeUndefined()
-  expect(mode({ ...a, ontologyOptOut: true })).toBeUndefined()
-  expect(mode({ ...a, environment: { ...a.environment, project: { ...a.environment.project!, taskId: 'task' } } })).toBeUndefined()
-  expect(mode(b)).toBeUndefined()
-  const key = projectKey(base, 42, me, other.id)
-  app.workspace.local.update(key, { op: 'ontology', mode: 'bridge' })
-  expect(mode(b)).toBe('bridge')
-  expect(mode(b, { me, projects: [{ ...other, ontologyEnabled: false }] })).toBeUndefined()
-  app.workspace.local.update(key, { op: 'ontology', mode: 'off' })
-  expect(mode(b, { me, projects: [{ ...other, ontologyEnabled: true }] })).toBeUndefined()
-  project.title = '改名后'
-  const transport = await import('../src/main/conversation/ontology_mcp')
-  const send = vi.spyOn(transport,'callOntology').mockResolvedValueOnce({ok:true})
-  await expect(operation(app.projects, a, 'query_objects', {})).resolves.toEqual({ ok: true })
-  const scope = { project: project.id, thread: a.id, tool: 'query_objects' }
-  expect(request).toHaveBeenNthCalledWith(1, expect.objectContaining({ op: 'ontology_ticket', ...scope }))
-  expect(send).toHaveBeenCalledWith(scope.tool,expect.objectContaining({project:scope.project,thread:a.id,input:{},ticket:'sample'}),app.settings.ontology)
-  send.mockRestore()
-  await expect(operation(app.projects, a, 'execute_action', {})).rejects.toThrow('不允许')
-  list.mockResolvedValue({ me, projects: [other] })
-  await expect(operation(app.projects, a, 'query_objects', {})).rejects.toThrow('授权')
+  const [connector] = chatConnectors(work, a)
+  expect(connector.enabled).toBe(true)
+  expect(chatConnectors(work, b)).toEqual([])
+  expect(chatConnectors(work, { ...a, ownerId: 'other' })).toEqual([])
+  expect(chatConnectors(work, { ...a, connectorChoices: { graph: false } })[0].enabled).toBe(false)
+  expect(chatConnectors(work, { ...a, environment: { ...a.environment, project: { ...a.environment.project!, taskId: 'missing' } } })).toEqual([])
+  await app.projects.connectorRequest(a, connector, 'query_objects', {})
+  expect(request).toHaveBeenCalledWith(expect.objectContaining({ op: 'project_mcp', connector: 'graph',
+    revision: 4, project: project.id, thread: a.id, tool: 'query_objects' }))
+  await expect(app.projects.connectorRequest({ ...a, workspaceId: 2 }, connector)).rejects.toThrow()
+  project.connectors = []
+  await expect(app.projects.connectorRequest(a, connector)).rejects.toThrow()
   expect(request).toHaveBeenCalledTimes(1)
+})
+
+it('binds only a new personal draft to the chosen authorized project, retaining its id and model', async () => {
+  const app = new AppStore({ storeRoot: temp() })
+  app.load()
+  const me = 'employee'
+  const project = { id: 'p', title: '研发项目', members: [me], connectors: ['graph'] }
+  const work = { me, projects: [project, { ...project, id: 'other', connectors: [] }],
+    catalog: { skills: {}, connectors: {
+      graph: { name: '本体', kind: 'mcp', revision: 1, ready: true, autoEnable: false },
+    } } }
+  await app.projects.attach(new TeamClient(config.team.baseUrl, 1), work, true, false)
+  const draft = app.chats.createConversation()
+  draft.environment.model = 'draft-model'
+  draft.environment.providerId = 'draft-provider'
+  draft.openFilePath = 'personal.md'
+  const choose = { conversationId: draft.id, connector: 'graph', enabled: true, connectorProject: 'p' }
+  expect(() => app.chats.update({ ...choose, connectorProject: 'other' })).toThrow('连接器不可用')
+  expect(draft.environment.project).toBeUndefined()
+  app.chats.update(choose)
+  expect(app.chats.active()).toBe(draft)
+  expect(draft.environment).toMatchObject({ model: 'draft-model', project: { projectId: 'p' } })
+  expect(draft.openFilePath).toBeUndefined()
+  expect(chatConnectors(work, draft)[0].enabled).toBe(true)
+  expect(() => app.chats.update(choose)).toThrow('连接器不可用')
+  const ongoing = app.chats.createConversation()
+  ongoing.messages.push({ kind: 'userText', text: 'test', id: 'msg' } as typeof ongoing.messages[number])
+  expect(() => app.chats.update({ ...choose, conversationId: ongoing.id })).toThrow('连接器不可用')
+  expect(ongoing.environment.project).toBeUndefined()
+  await app.dispose()
 })
 
 it('updates owned TOML settings without removing custom providers, features, user trust or tuning', () => {
@@ -205,9 +223,7 @@ it('ships no model, personal default, account, or independent connection in depl
   expect(settings.cloudBaseUrl).toBe(config.team.baseUrl)
   expect(settings.activeProviderId).toBe('')
   expect(settings.selectedModel).toBe('')
-  expect(settings.ontology).toEqual({ bridgeUrl: '', keyFile: '', jobs: false, connectorId: '' })
-  settings.update({ ontology: { ...settings.ontology, connectorId: 'project-catalog' } })
-  expect(settings.ontology.connectorId).toBe('project-catalog')
+  expect(settings.ontology).toEqual({ bridgeUrl: '', keyFile: '', jobs: false })
   expect(() => settings.update({ ontology: { ...settings.ontology, jobs: true } })).toThrow('服务地址')
 })
 

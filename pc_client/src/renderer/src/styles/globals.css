@@ -130,6 +130,9 @@ button { cursor: pointer; }
 .brand-sub {font-size:10px;color:#707070;margin-top:2px}
 .nav-row,.recent-row,.more-row,.branch-group summary {width:100%;height:32px;display:flex;align-items:center;text-align:left;gap:8px;flex:none;margin-bottom:2px;padding:0 12px;border-radius:7px;color:var(--ink);font-size:14px}
 .sidenav :is(button,a,summary):hover {background:#eee}
+.project-alert {display:inline-block;flex:none;min-width:18px;padding:0 5px;border-radius:10px;background:#db343e;color:white;font:600 11px/18px system-ui;text-align:center}
+.nav-row .project-alert {margin-left:auto}
+.task-unread {display:inline-block;width:7px;height:7px;border-radius:50%;background:#db343e;vertical-align:middle;margin-right:4px}
 .nav-row.selected,.nav-row.active,.recent-row.selected {background:#ebebeb;font-weight:600}
 .nav-section {margin:24px 12px 8px;color:#727272;font-size:12px;font-weight:600}
 .recent-list {flex:1;overflow:auto;scrollbar-width:thin}
@@ -231,6 +234,7 @@ button { cursor: pointer; }
 .composer-right { min-width: 0; flex: 1 1 auto; justify-content: flex-end; }
 .model-btn { display: inline-flex; align-items: center; gap: 2px; border: 0; background: transparent; color: var(--ink-muted); font-size: 12.5px; padding: 4px 2px; min-width: 0; max-width: 100%; }
 .model-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.model-menu small { display: block; padding: 8px 12px; color: var(--ink-muted); }
 .model-menu {
   position: absolute;
   right: 0;
@@ -759,5 +763,3 @@ button { cursor: pointer; }
 .bridge-settings { margin-top: 12px; }
 .bridge-settings summary { cursor: pointer; font-weight: 600; padding: 8px 0; }
 .bridge-settings .path-field { margin: 12px 0 16px; }
-.ontology-mode { flex-shrink: 0; padding: 5px 9px; font-size: 12px; border-radius: 7px; color: var(--ink-muted); }
-.ontology-mode[aria-pressed=true] { background: #e3f7f1; color: #086750; }

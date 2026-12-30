@@ -8,13 +8,11 @@ export function ApprovalPicker({ chat }: { chat: Conversation }) {
   const id = useId()
   const menu = useRef<HTMLDivElement>(null)
   const running = useAppStore(s => s.turnRunning)
-  const restricted = useAppStore(s => s.ontologyAvailable) && !chat.ontologyOptOut
   const [saving, setSaving] = useState(false)
   const mode = chat.approvalMode ?? 'ask'
-  const name = restricted ? '本地只读' : approvalModes[mode].name
-  const full = !restricted && mode === 'full'
-  const lock = restricted ? '项目本体模式下，本地文件只读。切换到「文件工具」后可更改审批方式。'
-    : running ? '本轮结束后可更改审批方式。' : ''
+  const name = approvalModes[mode].name
+  const full = mode === 'full'
+  const lock = running ? '本轮结束后可更改审批方式。' : ''
 
   async function select(next: ApprovalMode) {
     menu.current?.hidePopover()
@@ -63,10 +61,10 @@ export function ApprovalPicker({ chat }: { chat: Conversation }) {
       {lock && <p>{lock}</p>}
       {(Object.keys(approvalModes) as ApprovalMode[]).map(key => (
         <button type="button" key={key} role="menuitemradio" disabled={!!lock}
-          aria-checked={!restricted && mode === key} aria-label={approvalModes[key].name}
+          aria-checked={mode === key} aria-label={approvalModes[key].name}
           data-full={key === 'full'} onClick={() => void select(key)}>
           <span>{approvalModes[key].name}<small>{approvalModes[key].hint}</small></span>
-          {!restricted && mode === key && <Check size={16} />}
+          {mode === key && <Check size={16} />}
         </button>
       ))}
     </div>

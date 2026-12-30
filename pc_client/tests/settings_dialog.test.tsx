@@ -91,6 +91,30 @@ it('detects the host build without saving or clearing a draft on failure', async
   expect(save).not.toHaveBeenCalled()
 })
 
+it('detects the installed kernel separately and never submits hidden custom paths', async () => {
+  const save = open('/', [])
+  const path = 'C:/Codex/codex.exe'
+  vi.mocked(window.api.detectCodexBinary).mockResolvedValue(path)
+  click('高级设置')
+  expect(screen.getByRole('button', { name: '自编译' }).getAttribute('aria-pressed')).toBe('true')
+  click('引擎路径')
+  fireEvent.change(screen.getByLabelText('CODEX_HOME'), { target: { value: 'custom-home' } })
+  click('本机 Codex')
+  expect((await screen.findByDisplayValue(path) as HTMLInputElement).readOnly).toBe(true)
+  expect(window.api.detectCodexBinary).toHaveBeenCalledWith('installed')
+  expect(screen.queryByLabelText('CODEX_HOME')).toBeNull()
+  expect(save).not.toHaveBeenCalled()
+  save.mockResolvedValueOnce({ codexKernel: 'installed', runtimeStatus: 'ready', webSearch: false })
+  click('保存并加载')
+  await screen.findByText('已保存')
+  expect(save).toHaveBeenCalledWith({ codexKernel: 'installed', autoStartRuntime: false, webSearch: false, reloadRuntime: true })
+  click('模型配置')
+  expect(screen.getByText(/新对话跟随本机 Codex/)).toBeTruthy()
+  click('高级设置')
+  click('自编译')
+  expect(screen.getByDisplayValue('custom-home')).toBeTruthy()
+})
+
 it('finds fields across groups, saves only the visible page and preserves other drafts', async () => {
   const save = open()
   expect(screen.queryByText('保存并加载')).toBeNull()

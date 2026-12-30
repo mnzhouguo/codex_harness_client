@@ -1,5 +1,5 @@
 import type { LibraryMarks } from './models/library'
-import type { Conversation, RunTarget } from './models/conversation'
+import type { CodexKernel, Conversation, RunTarget } from './models/conversation'
 import type { TurnPrompt } from './models/turn_prompt'
 import type { LlmProvider } from './models/llm_provider'
 import type { BrainstormSession } from './models/brainstorm_session'
@@ -17,7 +17,6 @@ export type DeliveredFile = {
 }
 
 export type AppSnapshot = {
-  ontologyAvailable?: boolean
   ontologyJob?:{id:string;message:string}
   conversations: Conversation[]
   activeId: string | null
@@ -28,9 +27,10 @@ export type AppSnapshot = {
   webSearch?: boolean
   searchAllowed?: boolean
   encryptedStorage?: boolean
-  ontology?: { bridgeUrl: string; keyFile: string; jobs: boolean; connectorId: string }
+  ontology?: { bridgeUrl: string; keyFile: string; jobs: boolean }
   activeProviderId: string
   selectedModel: string
+  installedThreadModel: string
   modelCatalog: string[]
   openDocumentPath: string | null
   openDocumentText: string
@@ -50,6 +50,7 @@ export type AppSnapshot = {
   localWorkspace?: LocalWorkspace
   personal?: LibraryMarks & { assets: Asset[]; assetStatus: string }
   codexBinaryPath: string
+  codexKernel: CodexKernel
   codexHomePath: string
   autoStartRuntime: boolean
   runtimeStatus: 'idle' | 'ready' | 'failed'

@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto'
 import { canManageProject, taskPriority, taskStatuses, type WorkSnapshot } from '../../shared/models/project'
 import { isProjectMember, type TeamClient, type WorkData } from './team_client'
 
+type FormBridge = { bridgeUrl: string; keyFile: string; connector?: { id: string; revision: number } }
+
 function required(value: unknown, label: string, max: number) {
   if (typeof value !== 'string' || !value.trim()) throw Error('请填写' + label)
   if (value.trim().length > max) throw Error(label + '不能超过 ' + max + ' 个字')
@@ -14,7 +16,7 @@ export async function saveProjectTask(
   work: WorkSnapshot,
   body: WorkData,
   current: () => boolean,
-  bridge: { bridgeUrl: string; keyFile: string },
+  bridge: FormBridge,
 ) {
   const project = work.projects?.find(p => p.id === body.project)
   if (!project || !isProjectMember(project, work.me) || !canManageProject(project, work.me))
@@ -46,13 +48,19 @@ export async function saveProjectTask(
 
 export async function submitForm(
   team: TeamClient, project: string, operation: string, record: WorkData, rev: unknown,
-  current: () => boolean, bridge: { bridgeUrl: string; keyFile: string },
+  current: () => boolean, bridge: FormBridge,
 ) {
-  if (!bridge.bridgeUrl || !bridge.keyFile) throw Error('请先配置本体 MCP 服务')
+  if (!bridge.connector && (!bridge.bridgeUrl || !bridge.keyFile)) throw Error('请先配置本体 MCP 服务')
   const thread = randomUUID()
   async function call(tool: string, input: WorkData) {
     if (!current()) throw Error('项目本体未启用或登录身份已变化')
     const scope = { project, thread, tool }
+    if (bridge.connector) {
+      const { result } = await team.request({ op: 'project_mcp', ...scope, input, confirmed: true,
+        connector: bridge.connector.id, revision: bridge.connector.revision, previewId: input.previewId })
+      if (!current()) throw Error('登录身份已变化，请重新打开项目')
+      return result as Record<string, any>
+    }
     const { ticket } = await team.request({ op: 'ontology_ticket', ...scope, previewId: input.previewId })
     if (!ticket || !current()) throw Error('登录身份已变化，请重新打开项目')
     const result = await callOntology(tool, { project, thread, input, ticket }, bridge)

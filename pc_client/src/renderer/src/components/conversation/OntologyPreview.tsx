@@ -1,3 +1,4 @@
+import { chatConnectors } from '@shared/models/connectors'
 import { useState } from 'react'
 import type { TimelineItem } from '@shared/models/message'
 import { ask } from '../AppDialog'
@@ -19,7 +20,6 @@ export function OntologyPreview({
     [message, tell] = useState('')
   const work = useAppStore((s) => s.work)
   const chat = useAppStore(s => s.conversations.find(c => c.id === conversationId))
-  const available = useAppStore(s => s.ontologyAvailable)
   const id = item.text.slice(5, 41)
   let rows: Change[], details: any
   try {
@@ -29,7 +29,9 @@ export function OntologyPreview({
     return <p>记录不完整，请重新预览</p>
   }
   const project = work.projects?.find(p => p.id === chat?.environment.project?.projectId)
-  const blocked = !project || !available || chat?.ontologyOptOut || (details.project && details.project !== project.id)
+  const available = chat && chatConnectors(work, chat).some(c => c.id === details.connector &&
+    c.revision === details.revision && c.projectContext && c.enabled)
+  const blocked = !project || !available || (details.project && details.project !== project.id)
   const label = (row: Change) => details.presentation?.labels?.[row.id] || row.after?.title || row.before?.title || row.kind
   const expired = !details.expires || details.expires < Date.now()
   async function submit(mode: string) {
@@ -74,7 +76,7 @@ export function OntologyPreview({
       })}
       {details.presentation?.summary && <p>{details.presentation.summary}</p>}
       <small>预览编号 {id}</small>
-      {!done && blocked && <small>项目未启用本体或当前无权限</small>}
+      {!done && blocked && <small>原连接器已关闭、配置有变化或当前无权限，请检查授权后重新预览。</small>}
       {!done && !blocked && (
         <footer>
           {details.input && (

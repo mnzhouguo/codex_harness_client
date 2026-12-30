@@ -3,14 +3,17 @@ import { realpathSync } from 'node:fs'
 import { isAbsolute, relative, sep } from 'node:path'
 import { buildAdditionalContext } from '../../core/additional_context_builder'
 import { archiveChatFiles } from '../../core/chat_attachments'
+import { config } from '../../core/client_config'
 import { resolveCodexProvider, syncCodexHomeConfig } from '../../core/llm_providers'
-import type { Conversation, RunTarget } from '../../shared/models/conversation'
-import { hasKey, type LlmProvider } from '../../shared/models/llm_provider'
+import type { CodexKernel, Conversation, RunTarget } from '../../shared/models/conversation'
+import { hasKey } from '../../shared/models/llm_provider'
 import { createTimelineItem } from '../../shared/models/message'
 import { AppServerSession } from './app_server_session'
+import type { SettingsService } from '../settings/settings_service'
+import { installedCodex } from './installed_codex'
 import { RuntimeSupervisor } from './runtime_supervisor'
 
-type RuntimeSettings = { binary: string; home: string; providers: LlmProvider[]; webSearch?: boolean; meeting?: boolean; writableRoots?: string[] }
+type RuntimeSettings = ReturnType<SettingsService['runtimeSettings']> & { meeting?: boolean; writableRoots?: string[] }
 type Run = RunTarget & { stopping: boolean; queued: string[] }
 
 let initializing = Promise.resolve()
@@ -49,9 +52,39 @@ export class RuntimeManager {
   get runningId() {
     return this.active.keys().next().value ?? null
   }
-  get status() {
-    const states = [...this.sessions.values()].map((s) => s.status)
+  statusFor(kernel: CodexKernel) {
+    const states = [...this.sessions.values()].filter(s => s.kernel === kernel).map(s => s.status)
     return states.includes('ready') ? 'ready' : states.includes('failed') ? 'failed' : 'idle'
+  }
+  threadModel(chat: Conversation) {
+    return this.sessions.get(chat.id)?.modelFor(chat.threadId, chat.installedModelOverride) ?? ''
+  }
+  async defaultModel(chat: Conversation) {
+    if (chat.codexKernel !== 'installed') return ''
+    const { cwd } = chat.environment
+    return this.inspectInstalled(chat, session => session.readDefaultModel(cwd))
+  }
+  async installedModels(chat: Conversation) {
+    if (chat.codexKernel !== 'installed') return []
+    return this.inspectInstalled(chat, async session => (await session.listModels()).models)
+  }
+  private async inspectInstalled<T>(chat: Conversation, read: (session: AppServerSession) => Promise<T>) {
+    const session = await this.sessions.get(chat.id)?.installedSession
+    if (session) return read(session)
+
+    // 未加载引擎时仅短暂查询配置，不创建线程或触发对话。
+    const codexBinary = await installedCodex()
+    const probe = new RuntimeSupervisor()
+    const timer = setTimeout(() => void probe.stop(), config.transport.discoveryTimeoutMs)
+    try {
+      const rpc = await probe.start({ codexBinary, installed: true })
+      const reader = new AppServerSession(rpc, this.protocolPath)
+      await reader.initialize()
+      return await read(reader)
+    } finally {
+      clearTimeout(timer)
+      await probe.stop()
+    }
   }
   prompt(id: string) {
     return this.sessions.get(id)?.pendingPrompt ?? null
@@ -154,6 +187,7 @@ export class RuntimeManager {
 }
 
 class ConversationRuntime {
+  kernel: CodexKernel = 'custom'
   private session?: AppServerSession
   private processKey = ''
   private current?: Run
@@ -170,6 +204,14 @@ class ConversationRuntime {
 
   get status() {
     return this.session ? 'ready' : this.failed ? 'failed' : 'idle'
+  }
+
+  get installedSession() {
+    return this.kernel === 'installed' ? this.session ?? this.starting : undefined
+  }
+
+  modelFor(threadId: string | null, override?: string) {
+    return this.session?.modelFor(threadId, override)
   }
 
   get queued() {
@@ -195,6 +237,7 @@ class ConversationRuntime {
 
   private prepare(chat: Conversation, settings: RuntimeSettings): Promise<AppServerSession> {
     if (this.closing) throw new Error('运行时正在退出')
+    this.kernel = settings.kernel
     this.starting = initializing
       .then(() => this.connect(chat, settings))
       .finally(() => {
@@ -208,21 +251,25 @@ class ConversationRuntime {
   }
 
   private async connect(chat: Conversation, settings: RuntimeSettings): Promise<AppServerSession> {
-    const { binary, home, providers } = settings
+    const installed = settings.kernel === 'installed'
+    const binary = installed ? await installedCodex() : settings.binary
     const env = chat.environment
-    const provider = resolveCodexProvider(providers, env.providerId)
-    if (!provider || !env.model) throw new Error('请先在「设置 → 模型配置」中添加并选择可用的模型')
-    if (!hasKey(provider)) throw new Error('未配置 API Key')
-    if (!binary || !home) throw new Error('请配置自编译 Codex 和 CODEX_HOME')
+    const provider = installed ? null : resolveCodexProvider(settings.providers, env.providerId)
+    if (!installed) {
+      if (!provider || !env.model) throw new Error('请先在「设置 → 模型配置」中添加并选择可用的模型')
+      if (!hasKey(provider)) throw new Error('未配置 API Key')
+      if (!binary || !settings.home) throw new Error('请配置自编译 Codex 和 CODEX_HOME')
+    }
     const key = JSON.stringify([
+      settings.kernel,
       binary,
-      home,
-      provider.id,
-      provider.baseUrl,
-      provider.defaultModel,
+      settings.home,
+      provider?.id,
+      provider?.baseUrl,
+      provider?.defaultModel,
       settings.webSearch,
-      provider.envKey,
-      provider.apiKey,
+      provider?.envKey,
+      provider?.apiKey,
       chat.origin,
       chat.workspaceId,
       chat.ownerId,
@@ -232,13 +279,19 @@ class ConversationRuntime {
     if (this.session && this.processKey === key) return this.session
     await this.release()
     try {
-      syncCodexHomeConfig({ homePath: home, providers, codexProvider: provider, webSearch: settings.webSearch })
-      const rpc = await this.supervisor.start({
-        codexBinary: binary,
-        codexHome: home,
-        extraEnv: { [provider.envKey]: provider.apiKey },
-      })
-      const session = new AppServerSession(rpc, this.protocolPath, settings.meeting)
+      let rpc
+      if (provider && !installed) {
+        syncCodexHomeConfig({
+          homePath: settings.home, providers: settings.providers, codexProvider: provider, webSearch: settings.webSearch,
+        })
+        rpc = await this.supervisor.start({
+          codexBinary: binary, codexHome: settings.home, extraEnv: { [provider.envKey]: provider.apiKey },
+        })
+      } else {
+        rpc = await this.supervisor.start({ codexBinary: binary, installed: true })
+      }
+      const session = new AppServerSession(rpc, this.protocolPath, settings.meeting,
+        installed ? { webSearch: settings.webSearch } : undefined)
       session.onChanged = this.changed
       rpc.onClose(() => {
         if (this.session !== session) return
@@ -278,9 +331,12 @@ class ConversationRuntime {
     settings: RuntimeSettings,
     text: string,
     files: string[],
-    projectContext: (input: string) => Promise<string | undefined>,
+    prepareTurn: (input: string) => Promise<{
+      context: string
+      connectors?: AppServerSession['connectors']
+      skills?: AppServerSession['skills']
+    } | undefined>,
     restoreDraft: (text: string) => void,
-    getOntology?: () => AppServerSession["ontology"],
   ) {
     if (this.current || this.closing) throw new Error('其他回合正在执行，请等待结束')
     const env = chat.environment
@@ -294,26 +350,30 @@ class ConversationRuntime {
     try {
       await this.starting
       while (input !== undefined && !run.stopping) {
-        const project = await projectContext(input)
+        const { context: project, skills, connectors } = await prepareTurn(input) ?? {}
         if (run.stopping) break
         const session = await this.prepare(chat, settings)
         if (run.stopping) break
-        const ontology = getOntology?.()
-        if (Boolean(chat.ontologyThread) !== Boolean(ontology) || (ontology && chat.ontologyProtocol !== 2)) chat.threadId = null
-        chat.ontologyProtocol = ontology ? 2 : undefined
-        chat.ontologyThread=Boolean(ontology)
-        session.ontology=ontology
+        if (chat.connectorKey !== connectors?.key) chat.threadId = null
+        chat.connectorKey = connectors?.key
+        session.connectors = connectors
+        if (skills?.key !== session.skills?.key) chat.threadId = null
+        session.skills = skills
         session.approvalMode = chat.approvalMode ?? 'ask'
-        chat.threadId = await session.bindThread(env, chat.threadId)
+        chat.threadId = await session.bindThread(env, chat.threadId, chat.installedModelOverride)
         if (run.stopping) break
         const archived = files.length ? archiveChatFiles(env.cwd, chat.id, files) : []
         const additionalContext = buildAdditionalContext({
-          interactiveReply: !settings.meeting && !ontology,
+          interactiveReply: !settings.meeting,
           knowledgeBaseLabel: env.knowledgeBaseLabel,
           chatAttachments: archived.join('\n'),
           untrustedSnippets: project ? [{ key: settings.meeting ? 'meeting_transcript' : 'project_context', value: project }] : [],
         })
+        if (skills?.manual.length) additionalContext.selected_skills = { kind: 'application', value: JSON.stringify(skills.manual) }
         chat.messages.push(createTimelineItem({ id: randomUUID(), kind: 'userText', text: input, paths: archived }))
+        if (skills?.selected.length) chat.messages.push(createTimelineItem({
+          id: randomUUID(), kind: 'status', text: '已加载技能 · ' + skills.selected.join('、'),
+        }))
         if (chat.title === '新对话') chat.title = input.slice(0, 18) + (input.length > 18 ? '…' : '')
         this.changed()
         const response = session.runTurn({
@@ -346,7 +406,7 @@ class ConversationRuntime {
     const run = this.requireRun(target)
     if (chat.id !== run.conversationId || run.stopping || !text.trim()) throw new Error('当前无法插话')
     try {
-      if (!this.session) throw new Error('正在准备回合')
+      if (!this.session || /\/(?:本地)?技能「/.test(text)) throw new Error('下一轮核验技能')
       await this.session.steerTurn(text)
     } catch {
       if (this.current !== run || run.runId !== target.runId || run.stopping) throw new Error('回合已结束')

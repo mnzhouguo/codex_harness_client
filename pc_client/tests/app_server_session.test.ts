@@ -4,10 +4,11 @@ import { JsonRpcClient } from '../src/core/json_rpc_client'
 import { AppServerSession } from '../src/main/runtime/app_server_session'
 import type { TimelineItem } from '../src/shared/models/message'
 
-function harness(meeting = false) {
+function harness(meeting = false, installed = false) {
   const writes: Record<string, unknown>[] = []
   const rpc = new JsonRpcClient(line => writes.push(JSON.parse(line)))
-  const session = new AppServerSession(rpc, join(process.cwd(), 'src/assets/prompts/protocol.txt'), meeting)
+  const session = new AppServerSession(rpc, join(process.cwd(), 'src/assets/prompts/protocol.txt'), meeting,
+    installed ? { webSearch: false } : undefined)
   const messages: TimelineItem[] = []
   const push = (...objects: unknown[]) => rpc.push(objects.map(o => JSON.stringify(o)).join('\n') + '\n')
   const start = () => session.runTurn({ threadId: 'A', cwd: 'root', userText: 'test', messages,
@@ -19,15 +20,152 @@ function harness(meeting = false) {
 }
 
 describe('AppServerSession', () => {
+  it('reads only the model for the working directory and falls back to the catalog default', async () => {
+    const h = harness(false, true)
+    const read = h.session.readDefaultModel('project')
+    expect(h.writes[0]).toMatchObject({ method: 'config/read', params: { cwd: 'project', includeLayers: false } })
+    h.push({ id: 1, result: { config: { model: 'base', profile: 'work', profiles: { work: { model: 'project-model' } } } } })
+    expect(await read).toBe('project-model')
+    const fallback = h.session.readDefaultModel('')
+    h.push({ id: 2, result: { config: { model: null } } })
+    await Promise.resolve()
+    h.push({ id: 3, result: { data: [{ model: 'first' }, { isDefault: true, model: 'default' }] } })
+    expect(await fallback).toBe('default')
+    expect(h.writes.map(r => r.method)).toEqual(['config/read', 'config/read', 'model/list'])
+  })
+
+  it('lists distinct visible models across pages and finds the Codex default', async () => {
+    const h = harness(false, true)
+    const list = h.session.listModels()
+    h.push({ id: 1, result: { data: [{ model: 'a' }, { model: 'hidden', hidden: true }], nextCursor: 'more' } })
+    await Promise.resolve()
+    expect(h.writes[1]).toMatchObject({ method: 'model/list', params: { cursor: 'more' } })
+    h.push({ id: 2, result: { data: [{ model: ' a ' }, { model: 'b', isDefault: true }] } })
+    expect(await list).toEqual({ models: ['a', 'b'], defaultModel: 'b' })
+  })
+
+  it('overrides only the installed thread and restores its current default once on reset', async () => {
+    const h = harness(false, true)
+    const env = { cwd: 'root', providerId: 'custom', model: 'custom-model', expertSkillRoots: [], knowledgeBaseLabel: '' }
+    const start = h.session.bindThread(env, null, 'a')
+    h.push({ id: 1, result: { thread: { id: 'A' }, model: 'actual-a' } })
+    await start
+    expect(h.session.modelFor('A', 'a')).toBe('actual-a')
+    expect(h.session.modelFor('A', 'b')).toBe('')
+    const run = h.start()
+    h.push({ ...h.reply, id: 2 }, h.done())
+    await run
+    const resume = h.session.bindThread(env, 'A', 'b')
+    h.push({ id: 3, result: { model: 'actual-a' } })
+    await resume
+    expect(h.session.modelFor('A', 'b')).toBe('')
+    h.push({ method: 'thread/settings/updated', params: { threadId: 'A', threadSettings: { model: 'b' } } })
+    expect(h.session.modelFor('A', 'b')).toBe('b')
+    expect(h.session.modelFor('A')).toBe('')
+    const reset = h.session.bindThread(env, 'A')
+    h.push({ id: 4, result: { config: { model: 'fresh-default' } } })
+    await vi.waitFor(() => expect(h.writes).toHaveLength(5))
+    h.push({ id: 5, result: { model: 'b' } })
+    await reset
+    expect(h.session.modelFor('A')).toBe('')
+    const failed = h.start()
+    h.push({ id: 6, error: { message: 'busy' } })
+    await expect(failed).rejects.toThrow('busy')
+    const retry = h.session.bindThread(env, 'A')
+    h.push({ id: 7, result: { config: { model: 'fresh-default' } } })
+    await vi.waitFor(() => expect(h.writes).toHaveLength(8))
+    h.push({ id: 8, result: { model: 'b' } })
+    await retry
+    const restored = h.start()
+    h.push({ ...h.reply, id: 9 }, h.done())
+    await restored
+    const follow = h.session.bindThread(env, 'A')
+    h.push({ id: 10, result: { model: 'fresh-default' } })
+    await follow
+    expect(h.writes).toMatchObject([
+      { method: 'thread/start', params: { model: 'a' } },
+      { method: 'turn/start', params: { model: 'a' } },
+      { method: 'thread/resume', params: { threadId: 'A', model: 'b' } },
+      { method: 'config/read', params: { cwd: 'root' } },
+      { method: 'thread/resume', params: { threadId: 'A', model: 'fresh-default' } },
+      { method: 'turn/start', params: { model: 'fresh-default' } },
+      { method: 'config/read', params: { cwd: 'root' } },
+      { method: 'thread/resume', params: { threadId: 'A', model: 'fresh-default' } },
+      { method: 'turn/start', params: { model: 'fresh-default' } },
+      { method: 'thread/resume' },
+    ])
+    expect(h.writes[9].params).not.toHaveProperty('model')
+    for (const request of h.writes) expect(request.params).not.toHaveProperty('modelProvider')
+  })
+
+  it('tracks the installed model for the matching thread, turn and resume without overriding it', async () => {
+    const h = harness(false, true)
+    const env = { cwd: 'root', providerId: 'custom', model: 'custom-model', expertSkillRoots: [], knowledgeBaseLabel: '' }
+    const bind = h.session.bindThread(env, null)
+    h.push({ id: 1, result: { thread: { id: 'A' }, model: 'actual' } })
+    await bind
+    expect(h.session.modelFor('A')).toBe('actual')
+    expect(h.session.modelFor('B')).toBe('')
+    const changed = (threadId: string) => ({
+      method: 'thread/settings/updated', params: { threadId, threadSettings: { model: 'updated' } },
+    })
+    h.push(changed('B'))
+    expect(h.session.modelFor('A')).toBe('actual')
+    h.push(changed('A'))
+    expect(h.session.modelFor('A')).toBe('updated')
+    const run = h.start()
+    const reroute = (turnId: string, toModel: string) => ({
+      method: 'model/rerouted', params: { threadId: 'A', turnId, toModel },
+    })
+    h.push({ ...h.reply, id: 2 }, reroute('t', 'rerouted'), reroute('old', 'wrong'), h.done())
+    await run
+    expect(h.session.modelFor('A')).toBe('rerouted')
+    const resume = h.session.bindThread(env, 'A')
+    h.push({ id: 3, result: { model: 'resumed' } })
+    await resume
+    expect(h.session.modelFor('A')).toBe('resumed')
+    for (const request of h.writes) {
+      expect(request.params).not.toHaveProperty('model')
+      expect(request.params).not.toHaveProperty('modelProvider')
+    }
+    expect(env.model).toBe('custom-model')
+  })
+
+  it('routes skill calls alongside ontology tools, keeps workspace file access and hides the body from history', async () => {
+    const h = harness()
+    const load = vi.fn().mockResolvedValueOnce({ name: '上线评审', content: '专属指引' }).mockRejectedValueOnce(Error('已撤权'))
+    h.session.skills = { load, instructions: '候选技能', key: 'v1', systemPrompt: '专家工作指令', manual: [], selected: [] }
+    h.session.connectors = { key: 'test', names: ['本体'], tools: [{ name: 'mcp_test', description: '', inputSchema: {} }], call: async () => ({}) }
+    const binding = h.session.bindThread({
+      cwd: 'root', model: 'test', providerId: 'test', expertSkillRoots: [], knowledgeBaseLabel: '',
+    }, null)
+    expect(h.writes[0]).toMatchObject({ params: {
+      developerInstructions: expect.stringContaining('专家工作指令'),
+      sandbox: 'workspace-write', dynamicTools: [{ name: 'mcp_test' }, { name: 'use_project_skill' }],
+    } })
+    h.push({ id: 1, result: { thread: { id: 'A' } } })
+    await binding
+    const pending = h.start()
+    const request = { method: 'item/tool/call', params: { threadId: 'A', turnId: 't', tool: 'use_project_skill', arguments: { id: 'review' } } }
+    h.push({ ...h.reply, id: 2 }, { ...request, id: 88 })
+    await vi.waitFor(() => expect(h.writes.at(-1)).toMatchObject({ id: 88, result: { success: true } }))
+    expect(JSON.stringify(h.writes.at(-1))).toContain('专属指引')
+    h.push({ ...request, id: 89 })
+    await vi.waitFor(() => expect(h.writes.at(-1)).toMatchObject({ id: 89, result: { success: false } }))
+    expect(h.messages.map(m => m.text)).toEqual(['已加载技能 · 上线评审'])
+    h.push(h.done())
+    await pending
+  })
+
   it.each([
     ['ask', 'chat', 'on-request', 'user', 'workspace-write', 'workspaceWrite'],
     ['auto', 'chat', 'on-request', 'auto_review', 'workspace-write', 'workspaceWrite'],
     ['full', 'chat', 'never', 'user', 'danger-full-access', 'dangerFullAccess'],
     ['full', 'meeting', 'never', 'user', 'read-only', 'readOnly'],
-    ['full', 'ontology', 'never', 'user', 'read-only', 'readOnly'],
+    ['full', 'ontology', 'never', 'user', 'danger-full-access', 'dangerFullAccess'],
   ] as const)('applies %s permissions consistently for %s', async (mode, context, approvalPolicy, approvalsReviewer, sandbox, type) => {
     const h = harness(context === 'meeting')
-    if (context === 'ontology') h.session.ontology = async () => ({})
+    if (context === 'ontology') h.session.connectors = { key: 'test', names: ['本体'], tools: [{ name: 'mcp_test', description: '', inputSchema: {} }], call: async () => ({}) }
     h.session.approvalMode = mode
     const env = { cwd: 'root', providerId: 'test', model: 'test', knowledgeBaseLabel: '', expertSkillRoots: [] }
     for (const [i, method] of ['thread/start', 'thread/resume'].entries()) {

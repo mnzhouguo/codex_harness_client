@@ -48,7 +48,7 @@ export function summarizeMeeting(
         { ...settings.runtimeSettings(), meeting: true },
         skill,
         [],
-        async () => text,
+        async () => ({ context: text }),
         () => {},
       )
       const last = chat.messages.at(-1)

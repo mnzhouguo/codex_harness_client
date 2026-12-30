@@ -10,6 +10,7 @@ export function LlmProviderSettings() {
   const providers = useAppStore(s => s.llmProviders)
   const current = useAppStore(s => s.defaultProviderId ?? s.activeProviderId)
   const encrypted = useAppStore(s => s.encryptedStorage)
+  const installed = useAppStore(s => s.codexKernel === 'installed')
   const [id, select] = useState(current || providers[0]?.id || '')
   const [showKey, reveal] = useState(false)
   const [drafts, set] = useState<Record<string, Partial<LlmProvider>>>({})
@@ -61,7 +62,8 @@ export function LlmProviderSettings() {
       <header>
         <div>
           <h2>模型提供商</h2>
-          <p>{active ? '新对话默认使用 ' + active.name + '，历史对话保留原来的模型。' : '请先添加一个模型服务，保存后将用于新对话。'}</p>
+          <p>{installed ? '此处仅配置自编译内核。新对话跟随本机 Codex 的默认模型。'
+            : active ? '新对话默认使用 ' + active.name + '，历史对话保留原来的模型。' : '请先添加一个模型服务，保存后将用于新对话。'}</p>
         </div>
         {providers.length > 0 && <button type="button" disabled={busy} className="outline-btn" onClick={() => choose('')}>新增</button>}
       </header>

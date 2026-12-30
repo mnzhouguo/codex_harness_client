@@ -1,9 +1,12 @@
+import { useNewTasks } from './ProjectAlert'
+import { useProjectPreferences } from './projectPreferences'
 import { ProjectAssets } from './ProjectAssets'
 import { LocalWorkspaceDialog } from './LocalWorkspaceDialog'
 import {
   FolderClosed,
   RefreshCw,
   Settings2,
+  Star,
   Folder,
   MessageSquarePlus,
   PanelRight,
@@ -18,21 +21,70 @@ import {
 import { canManageProject } from '@shared/models/project'
 import { ProjectPlans } from './ProjectPlans'
 import { ProjectTasks } from './ProjectTasks'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { openNewConversation, useAppStore } from '../../stores/app_store'
 import { ProjectActivity } from './ProjectActivity'
 
-const tabs = ['动态', '目标计划', '任务', '资产']
+import { ProjectRoom } from './ProjectRoom'
+import { useInbox, type RoomRef } from './room'
+import { notify } from '../AppDialog'
+
+const tabs = ['沟通', '动态', '目标计划', '任务', '资产']
 
 export function WorkProjectWorkspace() {
   const { id } = useParams()
   const navigate = useNavigate()
   const work = useAppStore((s) => s.work)
   const project = work.projects?.find((p) => p.id === id)
+  const { focusedId, update } = useProjectPreferences()
+  const focused = focusedId === id
   const [params] = useSearchParams()
   const taskId = params.get('task')
-  const [tab, setTab] = useState(taskId ? 2 : 0)
+  const room = params.get('room')
+  const entry = taskId ? 3 : room ? 0 : 1
+  const [tab, setTab] = useState(entry)
+  const [linked, setLinked] = useState<RoomRef>()
+  const opening = useRef(0)
+  function returnToRoom() {
+    setLinked(undefined)
+    setTab(0)
+  }
+  const openReference = useCallback(async (ref: RoomRef) => {
+    const token = ++opening.current
+    try {
+      // Recheck membership and retrieve the latest project state before opening an old link.
+      const before = useAppStore.getState().work
+      const fresh = await window.api.workList()
+      if (token !== opening.current || fresh.me !== work.me) return
+      if (fresh.error) throw Error(fresh.error)
+      const current = fresh.projects?.find(p => p.id === id)
+      if (!current) return notify('项目已删除或你已不在项目中。')
+      if (ref.kind === 'member') {
+        const user = fresh.people?.find(p => p.id === ref.id)
+        if (!user || ![current.owner, current.developer, current.tester, ...(current.members ?? [])].includes(ref.id))
+          return notify('该成员已退出项目。')
+        return notify([user.name, user.position].filter(Boolean).join(' · '), user.fullName || '项目成员')
+      }
+      const exists = ref.kind === 'file' ? current.assets?.some(a => a.id === ref.id && a.kind === 'file')
+        : ref.kind === 'plan' ? current.plans?.some(p => p.id === ref.id)
+        : current.tasks?.some(t => t.id === ref.id)
+      if (!exists) return notify('引用的内容已删除或当前无权查看。', '无法打开引用')
+      const state = useAppStore.getState()
+      if (state.work.me !== work.me) return
+      // 新增的对象可能先收到消息，再收到主进程推送的项目快照。
+      if (state.work === before) useAppStore.setState({ work: fresh })
+      setTaskPlan('')
+      setFocusId(ref.kind === 'task' ? ref.id : null)
+      setLinked(ref)
+      setTab(ref.kind === 'file' ? 4 : ref.kind === 'plan' ? 2 : 3)
+    } catch {
+      if (token === opening.current) notify('暂时无法获取项目内容，请检查网络后重试。', '无法打开引用')
+    }
+  }, [id, work.me])
+  const [roomTarget, setRoomTarget] = useState(Number(room))
+  const newTasks = useNewTasks(id ?? '')
+  const inbox = useInbox(s => s.rooms.find(r => r.project === id))
   const [planList, setPlanList] = useState(false)
   const [taskPlan, setTaskPlan] = useState('')
   const [focusId, setFocusId] = useState(taskId)
@@ -43,14 +95,17 @@ export function WorkProjectWorkspace() {
     void window.api.workList()
   }, [id])
   useEffect(() => {
-    setTab(taskId ? 2 : 0)
+    setLinked(undefined)
+    setRoomTarget(Number(room))
+    setTab(entry)
     setFocusId(taskId)
     setTaskPlan('')
     setPlanList(false)
     setConfig(false)
     setLocalOpen(false)
     setError('')
-  }, [id, taskId])
+    return () => { opening.current++ }
+  }, [id, taskId, entry, room, work.me])
   const startChat = async (taskId?: string) => {
     if (!id || !project) return
     try {
@@ -84,12 +139,13 @@ export function WorkProjectWorkspace() {
   } = project
   const manage = canManageProject(project, work.me)
   const canChat = project.phase !== 'archived'
+  const peopleById = new Map(work.people?.map(p => [p.id, p]))
   const person = (id?: string, fallback = '未识别成员') => {
-    const member = work.people?.find((p) => p.id === id)
+    const member = peopleById.get(id ?? '')
     return member?.fullName || member?.name || fallback
   }
   const agent = (id: string) => work.agents?.find((a) => a.id === id)?.role || '当前不可用'
-  const counts = [0, project.plans?.length ?? 0, tasks.length, assets.length]
+  const counts = [inbox?.unread ?? 0, 0, project.plans?.length ?? 0, tasks.length, assets.length]
   return (
     <main className="work-page project-workspace project-detail">
       <header className="projects-header">
@@ -100,22 +156,32 @@ export function WorkProjectWorkspace() {
           onClick={() => navigate('/projects')}
         >
           <FolderClosed size={15} />
-          项目
+          全部项目
         </button>
         <span aria-hidden="true">/</span>
         <h1 title={title}>{title || '未命名项目'}</h1>
+        <button
+          className="project-follow"
+          aria-pressed={focused}
+          title={focused ? '取消关注，点击「项目」时显示全部项目' : '关注后，点击「项目」直接进入此项目'}
+          onClick={() => update({ focusedId: focused ? undefined : project.id })}
+        >
+          <Star size={15} />
+          {focused ? '已关注' : '关注当前项目'}
+        </button>
         <span className="project-members">
           <span className="project-role">{owner && owner === work.me ? '我创建' : '我参与'}</span>
           <Users size={15} />
           {members.length} 位成员
         </span>
+        {linked && <button className="project-btn" onClick={returnToRoom}>返回沟通</button>}
         <button className="project-btn" disabled={!canChat} onClick={() => setLocalOpen(true)}>
           <Settings2 size={15} />项目工作空间
         </button>
         <button className="project-btn icon-only" title="刷新项目" onClick={() => void window.api.workList()}>
           <RefreshCw size={15} />
         </button>
-        {tab !== 1 && tab !== 2 && <button className="project-btn primary" disabled={!canChat} onClick={() => void startChat()}>
+        {tab !== 2 && tab !== 3 && <button className="project-btn primary" disabled={!canChat} onClick={() => void startChat()}>
           <MessageSquarePlus size={16} />
           发起项目对话
         </button>}
@@ -124,10 +190,17 @@ export function WorkProjectWorkspace() {
       <nav className="project-tabs" aria-label="项目视图">
         {tabs.map((label, i) => (
           <button key={label} aria-current={tab === i ? 'page' : undefined} onClick={() => {
-            if (i !== 2) setFocusId(null)
+            opening.current++
+            if (linked && i === 0) return returnToRoom()
+            if (linked && i === tab) return
+            setLinked(undefined)
+            if (i !== 3) setFocusId(null)
+            if (i === 0) setRoomTarget(inbox?.mention || 0)
             setTab(i)
           }}>
             <span>{label}</span>
+            {i === 0 && !!inbox?.mention && <small className="room-mention">@我</small>}
+            {i === 3 && !!newTasks?.length && <i className="task-unread" title="有新任务" />}
             {counts[i] > 0 && <b>{counts[i]}</b>}
           </button>
         ))}
@@ -144,29 +217,32 @@ export function WorkProjectWorkspace() {
       <div className="project-body">
         <section
           key={id}
-          className={tab === 3 ? 'project-pane asset-pane' : 'project-pane'}
+          className={tab === 0 ? 'project-pane room-pane' : tab === 4 ? 'project-pane asset-pane' : 'project-pane'}
           aria-label={tabs[tab]}
         >
-          {tab === 0 && (
+          {(tab === 0 || linked) && <ProjectRoom key={work.me + ':' + roomTarget} project={project} person={person}
+            inbox={inbox} target={roomTarget} hidden={!!linked} onOpen={openReference} />}
+          {tab === 1 && (
             <ProjectActivity project={project} person={person} offline={!!work.error}
-              onPlans={() => setTab(1)}
+              onPlans={() => setTab(2)}
               onTasks={task => {
                 setTaskPlan('')
-                setTab(2)
+                setTab(3)
                 setFocusId(task ?? null)
               }} />
           )}
-          {tab === 1 && (
-            <ProjectPlans project={project} list={planList} setList={setPlanList} person={person} manage={manage}
-              onTasks={plan => { setTaskPlan(plan); setTab(2) }} />
-          )}
           {tab === 2 && (
-            <ProjectTasks project={project} startChat={startChat} person={person} focusId={focusId}
-              filter={taskPlan} onFilter={setTaskPlan} onPlans={() => setTab(1)} />
+            <ProjectPlans initialId={linked?.id} onReturn={linked && returnToRoom} project={project} list={planList} setList={setPlanList} person={person} manage={manage}
+              onTasks={plan => { setTaskPlan(plan); setTab(3) }} />
           )}
           {tab === 3 && (
+            <ProjectTasks onReturn={linked && returnToRoom} project={project} startChat={startChat} person={person} focusId={focusId}
+              filter={taskPlan} onFilter={setTaskPlan} onPlans={() => setTab(2)} />
+          )}
+          {tab === 4 && (
             <ProjectAssets
               key={id}
+              initialId={linked?.id}
               assets={assets}
               project={project.id}
               title={title}
@@ -184,6 +260,9 @@ export function WorkProjectWorkspace() {
                 <X size={16} />
               </button>
             </header>
+            <section>
+              <button className="project-btn" disabled={!canChat} onClick={() => setLocalOpen(true)}><Folder size={15} />对话的文件存储目录</button>
+            </section>
             <section>
               <h3>
                 <AlignLeft size={16} />
@@ -232,11 +311,16 @@ export function WorkProjectWorkspace() {
               </h3>
               {connectors.length ? (
                 <ul>
-                  {connectors.map((key) => (
-                    <li key={key} title={key}>
-                      {work.catalog?.connectors?.[key]?.name || '未命名连接器'}
+                  {connectors.map(key => {
+                    const item = work.catalog?.connectors?.[key]
+                    const roles = work.agents?.filter(a => a.connectorIds?.includes(key) &&
+                      project.experts?.some(e => e.id === a.id)).map(a => a.role)
+                    return <li key={key} title={item?.description}>
+                      {item?.name || '未命名连接器'}
+                      <small>{!item?.ready ? '待配置' : item.autoEnable ? '默认启用' : '可独立选择'}</small>
+                      {!!roles?.length && <small>{roles.join('、')}</small>}
                     </li>
-                  ))}
+                  })}
                 </ul>
               ) : (
                 <p>暂无可用连接器</p>

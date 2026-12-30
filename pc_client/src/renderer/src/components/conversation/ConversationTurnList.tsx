@@ -301,6 +301,9 @@ export function ConversationTurnList({
                 /* Keep original receipt visible. */
               }
             }
+            if (block.kind === 'status' && block.item?.text.startsWith('已加载技能 · ')) {
+              return <div key={block.item.id} className="turn-skill"><WorkspaceIcon name="check" size={14} />{block.item.text}</div>
+            }
             if (block.kind === 'status') {
               return (
                 <div

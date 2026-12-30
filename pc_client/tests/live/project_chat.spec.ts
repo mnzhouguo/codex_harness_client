@@ -15,7 +15,7 @@ test('旧项目对话可以选择新增授权的专家，撤权后发送前拦�
     await page.getByLabel('项目目标').fill('核对授权变化')
     await button('创建项目').click()
     await button('发起项目对话').click()
-    const picker = page.getByTitle('选择本对话专家（能力随专家隔离）')
+    const picker = page.getByTitle('选择本对话专家')
     await expect(picker).toContainText('选择专家')
     const id = randomUUID()
     team.agents.push({ id, role: '交付专家' })

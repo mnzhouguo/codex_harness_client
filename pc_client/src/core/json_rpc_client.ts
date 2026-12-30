@@ -13,6 +13,7 @@ export type JsonRpcInbound =
   | { type: 'request'; id: unknown; method: string; params: Record<string, unknown> }
 
 type Pending = {
+  method: string
   resolve: (value: Record<string, unknown>) => void
   reject: (err: Error) => void
 }
@@ -29,6 +30,7 @@ export class JsonRpcClient {
   constructor(
     private readonly writeLine: JsonRpcWriteLine,
     stdout?: NodeJS.ReadableStream,
+    private readonly traceInbound?: (line: string, requestMethod?: string) => void,
   ) {
     stdout?.setEncoding('utf8')
     stdout?.on('data', (chunk: string) => this.push(chunk))
@@ -54,7 +56,7 @@ export class JsonRpcClient {
     const payload: Record<string, unknown> = { id, method }
     if (params) payload.params = params
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject })
+      this.pending.set(id, { method, resolve, reject })
       try {
         this.writeLine(JSON.stringify(payload))
       } catch (error) {
@@ -110,6 +112,7 @@ export class JsonRpcClient {
     }
 
     const id = msg.id
+    if (msg.method || this.pending.has(id)) this.traceInbound?.(trimmed, this.pending.get(id)?.method)
     const err = msg.error
     if (id != null && err != null) {
       const pending = this.pending.get(id)

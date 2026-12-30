@@ -27,6 +27,8 @@ function taskProgress(tasks: Project['tasks']) {
 }
 
 type Props = {
+  initialId?: string
+  onReturn?: () => void
   project: Project
   list: boolean
   setList: (list: boolean) => void
@@ -36,12 +38,15 @@ type Props = {
 }
 type Editor = { stage: Plan['stage']; plan?: Plan }
 
-export function ProjectPlans({ project, list, setList, person, manage, onTasks }: Props) {
+export function ProjectPlans({ initialId, onReturn, project, list, setList, person, manage, onTasks }: Props) {
   const [scope, setScope] = useState('')
   const [query, search] = useState('')
   const { heading, compare } = useDueSort()
   const { me, people, error: offline } = useAppStore(s => s.work)
-  const [editor, edit] = useState<Editor>()
+  const [editor, edit] = useState<Editor | undefined>(() => {
+    const plan = project.plans?.find(p => p.id === initialId)
+    return plan && { stage: plan.stage, plan }
+  })
   const [dirty, mark] = useState(false)
   const [busy, saving] = useState(false)
   const [error, fail] = useState('')
@@ -66,6 +71,7 @@ export function ProjectPlans({ project, list, setList, person, manage, onTasks }
     if (dirty && !await ask({ title: '放弃未保存的修改？', action: '放弃修改', danger: true })) return
     fail('')
     edit(undefined)
+    onReturn?.()
   }
 
   async function change(fields: Record<string, unknown>, original?: Plan, remove = false) {
@@ -88,6 +94,7 @@ export function ProjectPlans({ project, list, setList, person, manage, onTasks }
       }
       if (!original) resetFilters()
       edit(undefined)
+      onReturn?.()
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e)
       const reason = /fetch failed|timeout/i.test(message)

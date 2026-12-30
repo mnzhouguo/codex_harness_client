@@ -1,10 +1,13 @@
-import { ChevronRight, FolderClosed, LogOut, Plus, RefreshCw, Search, X } from 'lucide-react'
+import type { Project } from '@shared/models/project'
+import { ChevronRight, FolderClosed, LayoutGrid, List, LogOut, Plus, RefreshCw, Search, Star, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAppStore } from '../../stores/app_store'
 import { NewProjectDialog } from './NewProjectDialog'
 import { Phase } from './Phase'
+import { ProjectAlert } from './ProjectAlert'
 import { projectDate, ProjectFolder, projectPlans } from './ProjectDetails'
+import { useProjectPreferences } from './projectPreferences'
 
 function PlanProgress({ items }: { items: ReturnType<typeof projectPlans> }) {
   if (!items.length) return <span>—</span>
@@ -19,13 +22,59 @@ function PlanProgress({ items }: { items: ReturnType<typeof projectPlans> }) {
   )
 }
 
+function ProjectEntry({ project, cards, focused }: { project: Project; cards: boolean; focused: boolean }) {
+  const navigate = useNavigate()
+  const { id, title, goal, phase, members, tasks, events, updatedAt, created } = project
+  const updated = projectDate(updatedAt ?? events?.[0]?.created ?? created) || '—'
+  const progress = <PlanProgress items={projectPlans(project)} />
+  const people = Array.isArray(members) ? members.length : 0
+  const count = Array.isArray(tasks) ? tasks.length : 0
+  return (
+    <button
+      className={cards ? 'project-card' : 'directory-row project-entry'}
+      onClick={() => navigate('/projects/' + id)}
+    >
+      <span className="project-name">
+        <ProjectFolder />
+        <span>
+          <strong title={title}>{title || '未命名项目'}</strong>
+          {!cards && goal && <small>{goal}</small>}
+        </span>
+        {focused && <Star className="project-star" size={15} aria-label="已关注" />}
+        <ProjectAlert project={id} />
+        {phase && <Phase value={phase} />}
+      </span>
+      {cards ? (
+        <>
+          <span className="card-goal" title={goal}>{goal || '未填写项目目标'}</span>
+          <span className="card-progress">目标计划进度{progress}</span>
+          <span className="card-meta">
+            <span>成员 {people}</span>
+            <span>任务 {count}</span>
+            <span title="最近更新">{updated}</span>
+          </span>
+        </>
+      ) : (
+        <>
+          {progress}
+          <span>{people} 人</span>
+          <span>{count} 项</span>
+          <span>{updated}</span>
+          <ChevronRight size={16} />
+        </>
+      )}
+    </button>
+  )
+}
+
 export function WorkProjectsHome() {
   const work = useAppStore((s) => s.work)
   const [query, setQuery] = useState('')
   const [issue, setIssue] = useState('')
   const [refreshing, setRefreshing] = useState(false)
   const [creating, setCreating] = useState(false)
-  const navigate = useNavigate()
+  const { view, focusedId, update } = useProjectPreferences()
+  const cards = view === 'cards'
   const { account, error } = work
 
   async function refresh() {
@@ -48,7 +97,6 @@ export function WorkProjectsHome() {
       .toLowerCase()
       .includes(query.trim().toLowerCase()),
   )
-  const count = (value: unknown) => (Array.isArray(value) ? value.length : 0)
   return (
     <main className="work-page projects-home">
       <header className="projects-header">
@@ -91,6 +139,14 @@ export function WorkProjectsHome() {
           >
             <RefreshCw size={16} className={refreshing ? 'animate-spin' : ''} />
           </button>
+          <div className="task-scopes plan-switch" role="group" aria-label="项目展示方式">
+            <button aria-pressed={!cards} title="列表视图" onClick={() => update({ view: 'list' })}>
+              <List size={16} />列表
+            </button>
+            <button aria-pressed={cards} title="卡片视图" onClick={() => update({ view: 'cards' })}>
+              <LayoutGrid size={15} />卡片
+            </button>
+          </div>
           <button
             className="project-btn primary"
             disabled={!account?.canCreate}
@@ -104,15 +160,17 @@ export function WorkProjectsHome() {
         {account && !account.canCreate && <p className="access-hint">如需创建项目，请联系管理员开通权限。</p>}
         {issue && <p role="alert">{issue}</p>}
         <section aria-label="全部项目" aria-busy={refreshing}>
-          <div className="directory-row directory-columns">
-            <span>
-              项目名称 <b>{projects.length}</b>
-            </span>
-            <span>目标计划进度</span>
-            <span>成员</span>
-            <span>任务</span>
-            <span>最近更新</span>
-          </div>
+          {!cards && (
+            <div className="directory-row directory-columns">
+              <span>
+                项目名称 <b>{projects.length}</b>
+              </span>
+              <span>目标计划进度</span>
+              <span>成员</span>
+              <span>任务</span>
+              <span>最近更新</span>
+            </div>
+          )}
           {projects.length === 0 ? (
             <div className="project-empty" role="status">
               <FolderClosed size={30} />
@@ -137,31 +195,11 @@ export function WorkProjectsHome() {
               )}
             </div>
           ) : (
-            projects.map((p) => (
-              <button
-                key={String(p.id)}
-                className="directory-row project-entry"
-                onClick={() => navigate('/projects/' + p.id)}
-              >
-                <span className="project-name">
-                  <ProjectFolder />
-                  <span>
-                    <strong>{String(p.title || '未命名项目')}</strong>
-                    {Boolean(p.goal) && <small>{String(p.goal)}</small>}
-                  </span>
-                  {Boolean(p.phase) && <Phase value={String(p.phase)} />}
-                </span>
-                <PlanProgress items={projectPlans(p)} />
-                <span>{count(p.members)} 人</span>
-                <span>{count(p.tasks)} 项</span>
-                <span>
-                  {projectDate(
-                    p.updatedAt ?? ((Array.isArray(p.events) && p.events[0]?.created) || p.created),
-                  ) || '—'}
-                </span>
-                <ChevronRight size={16} />
-              </button>
-            ))
+            <div className={cards ? 'project-cards' : undefined}>
+              {projects.map(p => (
+                <ProjectEntry key={p.id} project={p} cards={cards} focused={p.id === focusedId} />
+              ))}
+            </div>
           )}
         </section>
       </div>

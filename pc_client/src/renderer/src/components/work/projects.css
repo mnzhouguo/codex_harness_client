@@ -6,6 +6,7 @@
 }
 .projects-header,
 .project-back,
+.project-follow,
 .directory-tools,
 .project-search,
 .project-name,
@@ -79,8 +80,9 @@
 .directory-tools {
   margin-bottom: 20px;
 }
-.directory-tools .primary {
+.directory-tools .task-scopes {
   margin-left: auto;
+  font-size: 13px;
 }
 .project-search {
   background: #f6f6f6;
@@ -158,6 +160,57 @@
 .project-entry:hover > svg {
   color: var(--ink);
 }
+.project-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+}
+.project-card {
+  min-width: 0;
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  text-align: left;
+  color: var(--ink-muted);
+  font-size: 13px;
+}
+.project-card:hover {
+  border-color: #cdd5df;
+  box-shadow: 0 3px 12px #1e36500d;
+}
+.project-card .project-name {
+  gap: 8px;
+}
+.project-card .phase {
+  margin-left: auto;
+}
+.card-goal {
+  color: var(--ink-faint);
+  line-height: 20px;
+  height: 40px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.card-progress, .card-meta {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.card-progress { justify-content: space-between; }
+.card-progress .project-progress { flex: 1; justify-content: end; }
+.card-progress .project-progress > span { flex: 1; }
+.card-meta {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  color: var(--ink-faint);
+  font-size: 12px;
+}
+.card-meta > :last-child { margin-left: auto; }
 .project-name {
   min-width: 0;
   gap: 14px;
@@ -255,6 +308,20 @@
 }
 .project-back:hover {
   color: var(--ink);
+}
+.project-follow {
+  flex: none;
+  gap: 5px;
+  border-radius: var(--radius-sm);
+  padding: 5px 8px;
+  color: var(--ink-muted);
+}
+.project-follow:hover { background: var(--accent-soft); }
+.project-follow[aria-pressed='true'] { color: #895406; background: var(--warn-soft); }
+.project-follow[aria-pressed='true'] svg, .project-star {
+  flex: none;
+  fill: #f9bf46;
+  color: #c48416;
 }
 .project-detail .projects-header h1 {
   color: var(--ink);
@@ -391,6 +458,7 @@
   font-size: 12px;
   border-radius: 6px;
 }
+.project-config li small { display: block; color: var(--ink-muted); font-size: 11px; margin-top: 3px; }
 .project-config ol { list-style: decimal; padding-left: 18px; }
 .project-config ol li { background: none; line-height: 1.7; padding: 2px 0; }
 [data-stage='todo'] {

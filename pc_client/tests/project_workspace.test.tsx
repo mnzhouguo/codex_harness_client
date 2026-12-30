@@ -3,6 +3,9 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { DialogHost } from '../src/renderer/src/components/AppDialog'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { ProjectAlert, TaskAlertSync } from '../src/renderer/src/components/work/ProjectAlert'
+import { adjustRefs, outgoingText } from '../src/renderer/src/components/work/RoomReferences'
+import { useInbox } from '../src/renderer/src/components/work/room'
 import { WorkProjectWorkspace } from '../src/renderer/src/components/work/WorkProjectWorkspace'
 import { WorkProjectsHome } from '../src/renderer/src/components/work/WorkProjectsHome'
 import { DocumentOutline, pageList } from '../src/renderer/src/components/preview/DocumentOutline'
@@ -71,6 +74,44 @@ afterEach(() => {
   useAppStore.setState({ work: useAppStore.getInitialState().work })
 })
 
+it('combines unread messages with newly assigned tasks and clears them independently', () => {
+  open('/projects/pc')
+  const alerts = () => render(<><TaskAlertSync /><ProjectAlert /></>)
+  const badge = () => document.querySelector('.project-alert')?.textContent
+  const sync = (tasks: Project['tasks'], me = 'a') => act(() => {
+    useAppStore.setState({ work: { me, projects: [{ ...project, tasks }] } })
+  })
+  const view = alerts()
+  expect(badge()).toBeUndefined()
+  const assigned = { ...project.tasks![1], assignee: 'a', rev: 1, status: 'todo' }
+  const tasks = [project.tasks![0], assigned]
+  sync(tasks)
+  expect(badge()).toBe('1')
+  act(() => useInbox.setState({ rooms: [{ project: 'pc', unread: 2, seen: 0, mention: 0, muted: 0, latest: 2, firstId: 1 }] }))
+  expect(badge()).toBe('3')
+  act(() => useInbox.setState({ rooms: [] }))
+  expect(badge()).toBe('1')
+  sync(undefined)
+  sync(tasks)
+  expect(badge()).toBe('1')
+  fireEvent.click(screen.getByRole('button', { name: /^任务/ }))
+  fireEvent.click(screen.getByTitle('测试'))
+  expect(badge()).toBeUndefined()
+  view.unmount()
+  alerts()
+  sync([tasks[0], { ...assigned, rev: 2 }])
+  expect(badge()).toBeUndefined()
+  sync(project.tasks)
+  sync(tasks)
+  expect(badge()).toBe('1')
+  sync(tasks, 'b')
+  expect(badge()).toBeUndefined()
+  sync(tasks)
+  expect(badge()).toBe('1')
+  sync([tasks[0], { ...assigned, status: 'done' }])
+  expect(badge()).toBeUndefined()
+})
+
 it('creates a project using only its name and goal and opens the draft for discussion', async () => {
   open('/projects', [{ ...project, phase: 'draft', tasks: [], plans: [] }], true)
   vi.mocked(window.api.workRequest).mockResolvedValueOnce({ id: project.id })
@@ -108,6 +149,7 @@ it('keeps project access and plan progress consistent from directory to board', 
   expect(screen.getByRole('button', { name: '新建项目' }).hasAttribute('disabled')).toBe(true)
   fireEvent.click(screen.getByText('1 / 2'))
   expect(Array.from(document.querySelectorAll('.project-tabs button span'), (el) => el.textContent)).toEqual([
+    '沟通',
     '动态',
     '目标计划',
     '任务',
@@ -121,6 +163,190 @@ it('keeps project access and plan progress consistent from directory to board', 
   expect(screen.queryByRole('complementary')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '项目配置' }))
   expect(screen.getByRole('complementary')).toBeTruthy()
+})
+
+it('opens the project room without changing the default tab and keeps the draft separate from AI', async () => {
+  open('/projects/pc')
+  const room = screen.getByRole('button', { name: '沟通' })
+  expect(screen.getByText('动态').closest('button')?.getAttribute('aria-current')).toBe('page')
+  vi.mocked(window.api.workRequest).mockResolvedValue({items:[],cursor:0,seen:0,more:false})
+  act(() => useAppStore.setState(s => ({work:{...s.work,roomProtocol:1}})))
+  fireEvent.click(room)
+  await screen.findByText('还没有消息，和项目成员打个招呼吧')
+  fireEvent.change(screen.getByLabelText('项目消息输入框'),{target:{value:'团队讨论'}})
+  fireEvent.click(screen.getByText('动态'))
+  fireEvent.click(room)
+  await screen.findByText('还没有消息，和项目成员打个招呼吧')
+  expect((screen.getByLabelText('项目消息输入框') as HTMLTextAreaElement).value).toBe('团队讨论')
+  await act(async () => { fireEvent.click(screen.getByRole('button',{name:'发送'})) })
+  expect(window.api.workRequest).toHaveBeenCalledWith(expect.objectContaining({op:'room_send',project:'pc',body:'团队讨论'}))
+  expect(window.api.createConversation).not.toHaveBeenCalled()
+})
+
+it('filters mentions and replaces only the typed token at the caret', async () => {
+  open('/projects/pc', [{ ...project, members: ['a', 'b', 'c'] }])
+  vi.mocked(window.api.workRequest).mockResolvedValue({ items: [], cursor: 0, seen: 0, more: false })
+  const people = [{ id: 'a', name: '自己' }, { id: 'b', name: '张三' }, { id: 'c', name: '李四' }]
+  act(() => useAppStore.setState(s => ({ work: { ...s.work, roomProtocol: 1, people } })))
+  fireEvent.click(screen.getByText('沟通'))
+  await screen.findByText('还没有消息，和项目成员打个招呼吧')
+  const input = screen.getByLabelText('项目消息输入框') as HTMLTextAreaElement
+  fireEvent.change(input, { target: { value: '请@确认', selectionStart: 2, selectionEnd: 2 } })
+  expect(screen.getAllByRole('option').map(el => el.title)).toEqual(['张三', '李四'])
+  fireEvent.keyDown(input, { key: 'ArrowDown' })
+  expect(screen.getByRole('option', { selected: true }).title).toBe('李四')
+  fireEvent.change(input, { target: { value: '请@李确认', selectionStart: 3, selectionEnd: 3 } })
+  expect(screen.getAllByRole('option')).toHaveLength(1)
+  fireEvent.keyDown(input, { key: 'Enter' })
+  expect(input.value).toBe('请@李四 确认')
+  expect(screen.queryByRole('listbox')).toBeNull()
+  fireEvent.change(input, { target: { value: '@' } })
+  fireEvent.keyDown(input, { key: 'Escape' })
+  expect(screen.queryByRole('listbox')).toBeNull()
+  fireEvent.change(input, { target: { value: '' } })
+})
+
+it('selects everyone separately from a same-named person and sends a structured group mention', async () => {
+  open('/projects/pc')
+  vi.mocked(window.api.workRequest).mockResolvedValue({ items: [], cursor: 0, seen: 0, more: false })
+  const people = [{ id: 'a', name: '自己' }, { id: 'b', name: '所有人' }]
+  act(() => useAppStore.setState(s => ({ work: { ...s.work, roomProtocol: 3, people } })))
+  fireEvent.click(screen.getByText('沟通'))
+  await screen.findByText('还没有消息，和项目成员打个招呼吧')
+  const input = screen.getByLabelText('项目消息输入框') as HTMLTextAreaElement
+  fireEvent.change(input, { target: { value: '@' } })
+  fireEvent.change(input, { target: { value: '@所有人' } })
+  expect(screen.getAllByRole('option')).toHaveLength(2)
+  fireEvent.click(screen.getByRole('option', { name: /所有人 All/ }))
+  expect(input.value).toBe('@所有人 ')
+  fireEvent.keyDown(input, { key: 'Backspace' })
+  expect(input.value).toBe('')
+  fireEvent.click(screen.getByTitle('提及成员'))
+  fireEvent.change(input, { target: { value: '@ALL' } })
+  fireEvent.keyDown(input, { key: 'Enter' })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '发送' })) })
+  expect(window.api.workRequest).toHaveBeenCalledWith(expect.objectContaining({
+    op: 'room_send', body: '@所有人', mentions: [], refs: [{ kind: 'all', id: 'all', start: 0, end: 4 }],
+  }))
+})
+
+it('retains the right same-name ID after edits and never notifies a namesake for a task', () => {
+  const body = '@同名 @同名 '
+  const first = { kind: 'task' as const, id: 'one', start: 0, end: 3 }
+  const second = { ...first, id: 'two', start: 4, end: 7 }
+  expect(adjustRefs(body, '@同名 ', 4, [first, second])).toEqual([first])
+  const remaining = adjustRefs(body, '@同名 ', 0, [first, second])
+  expect(remaining).toEqual([{ ...first, id: 'two' }])
+  const edited = '  😀@同名 '
+  const refs = adjustRefs('@同名 ', edited, 4, remaining)
+  expect(outgoingText(edited, refs, new Map([['b', '同名']]))).toEqual({
+    body: '😀@同名', mentions: [], refs: [{ ...second, start: 2, end: 5 }],
+  })
+  expect(adjustRefs(edited, '  😀@名字 ', 7, refs)).toEqual([])
+})
+
+it('keeps @ for members and inserts checked resources at the saved caret in selection order', async () => {
+  open('/projects/pc')
+  vi.mocked(window.api.workRequest).mockResolvedValue({ items: [], cursor: 0, seen: 0, more: false })
+  act(() => useAppStore.setState(s => ({ work: { ...s.work, roomProtocol: 2 } })))
+  fireEvent.click(screen.getByText('沟通'))
+  await screen.findByText('还没有消息，和项目成员打个招呼吧')
+  const input = screen.getByLabelText('项目消息输入框') as HTMLTextAreaElement
+  fireEvent.change(input, { target: { value: '@' } })
+  expect(screen.getAllByRole('option')).toHaveLength(1)
+  fireEvent.change(input, { target: { value: '@周报' } })
+  expect(screen.queryByRole('option')).toBeNull()
+  fireEvent.change(input, { target: { value: '请看 详情', selectionStart: 3, selectionEnd: 3 } })
+  fireEvent.click(screen.getByTitle('引用任务'))
+  fireEvent.click(screen.getByRole('checkbox', { name: /生成周报/ }))
+  fireEvent.click(screen.getByRole('button', { name: '取消' }))
+  expect(input.value).toBe('请看 详情')
+  fireEvent.click(screen.getByTitle('引用计划'))
+  const filter = screen.getByLabelText('搜索计划')
+  fireEvent.change(filter, { target: { value: '汇总' } })
+  fireEvent.click(screen.getByRole('checkbox', { name: /汇总任务/ }))
+  fireEvent.change(filter, { target: { value: '导出' } })
+  fireEvent.click(screen.getByRole('checkbox', { name: /导出周报/ }))
+  expect(screen.getByText('已选 2 项')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '插入' }))
+  expect(input.value).toBe('请看 汇总任务 导出周报 详情')
+  input.setSelectionRange(8, 8)
+  fireEvent.keyDown(input, { key: 'Backspace' })
+  expect(input.value).toBe('请看 导出周报 详情')
+  await act(async () => { fireEvent.keyDown(input, { key: 'Enter' }) })
+  expect(window.api.workRequest).toHaveBeenCalledWith(expect.objectContaining({
+    op: 'room_send', body: '请看 导出周报 详情', mentions: [],
+    refs: [{ kind: 'plan', id: '1', start: 3, end: 7 }],
+  }))
+})
+
+it('uses the asset hierarchy and ordering for multi-select, including nested search results', async () => {
+  const [first, second] = project.assets!
+  const folder = { ...first, kind: 'folder' as const }
+  const assets = [
+    { ...folder, id: 'req', name: '原始需求', sortIndex: 2 },
+    { ...second, name: '说明.md', parent: 'req' },
+    { ...folder, id: 'arch', name: '技术架构', sortIndex: 1 },
+    { ...folder, id: 'design', name: '设计', parent: 'arch' },
+    { ...first, name: '说明.md', parent: 'design' },
+    { ...folder, id: 'empty', name: '空目录' },
+  ]
+  open('/projects/pc', [{ ...project, assets }])
+  fireEvent.click(screen.getByRole('button', { name: /资产/ }))
+  const tree = () => Array.from(document.querySelectorAll('.asset-tree .asset-item'), row =>
+    [row.querySelector('.asset-label > span')?.textContent ?? row.textContent, (row as HTMLElement).style.paddingLeft])
+  const original = tree()
+  expect(original.map(([label]) => label)).toEqual(
+    ['全部文件', '技术架构', '设计', '说明.md', '原始需求', '说明.md', '空目录'])
+  vi.mocked(window.api.workRequest).mockResolvedValue({ items: [], cursor: 0, seen: 0, more: false })
+  act(() => useAppStore.setState(s => ({ work: { ...s.work, roomProtocol: 2 } })))
+  fireEvent.click(screen.getByText('沟通'))
+  await screen.findByText('还没有消息，和项目成员打个招呼吧')
+  fireEvent.click(screen.getByTitle('引用文档'))
+  expect(tree()).toEqual(original)
+  const dialog = within(screen.getByRole('dialog', { name: '选择文档' }))
+  expect(dialog.getAllByRole('checkbox')).toHaveLength(2)
+  fireEvent.click(dialog.getAllByRole('checkbox')[0])
+  fireEvent.click(dialog.getByRole('button', { name: '技术架构' }))
+  expect(dialog.queryByText('设计')).toBeNull()
+  fireEvent.click(dialog.getByRole('checkbox'))
+  const input = dialog.getByLabelText('搜索文档')
+  fireEvent.change(input, { target: { value: '设计' } })
+  expect(dialog.getByRole('button', { name: '技术架构' }).getAttribute('aria-expanded')).toBe('true')
+  expect(dialog.queryByText('原始需求')).toBeNull()
+  expect(dialog.getByRole('checkbox', { checked: true })).toBeTruthy()
+  fireEvent.change(input, { target: { value: '' } })
+  expect(dialog.queryByText('设计')).toBeNull()
+  fireEvent.click(dialog.getByRole('button', { name: '全部文件' }))
+  expect(dialog.getAllByRole('checkbox', { checked: true })).toHaveLength(2)
+  fireEvent.click(dialog.getByRole('button', { name: '插入' }))
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '发送' })) })
+  expect(window.api.workRequest).toHaveBeenCalledWith(expect.objectContaining({
+    op: 'room_send', body: '说明.md 说明.md', refs: [
+      { kind: 'file', id: 'v1', start: 0, end: 5 },
+      { kind: 'file', id: 'v2', start: 6, end: 11 },
+    ],
+  }))
+})
+
+it('coalesces room updates without dropping a response that is still in flight', async () => {
+  open('/projects/pc')
+  let finish!: (value:unknown) => void
+  const request = vi.mocked(window.api.workRequest)
+  request.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  request.mockResolvedValue({items:[],cursor:12,seen:0,more:false})
+  function push(roomSignal:number) {
+    act(() => useAppStore.setState(s => ({work:{...s.work, roomProtocol:1, roomSignal}})))
+  }
+  push(1)
+  fireEvent.click(screen.getByText('沟通'))
+  push(2)
+  push(3)
+  expect(request).toHaveBeenCalledTimes(1)
+  await act(async () => finish({items:[{id:12,body:'第一批消息',sender:'a',created:Date.now(),revision:12}],cursor:12,seen:0,more:false}))
+  expect(screen.getByText('第一批消息')).toBeTruthy()
+  expect(request).toHaveBeenCalledTimes(2)
+  expect(request).toHaveBeenLastCalledWith(expect.objectContaining({op:'room_history',after:12}))
 })
 
 it('summarizes project events by day and operator and filters progress independently of team changes', () => {

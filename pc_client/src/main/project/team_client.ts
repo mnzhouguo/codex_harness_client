@@ -1,3 +1,4 @@
+import WebSocket from 'ws'
 import { config, serviceUrl } from '../../core/client_config'
 import type { WorkSnapshot } from '../../shared/models/project'
 import type { Worker, WorkerOptions } from 'node:worker_threads'
@@ -31,6 +32,52 @@ export class TeamClient {
     private token = '',
   ) {
     assertWorkBase(base)
+  }
+
+  watchRooms(update: (connected: boolean) => void) {
+    const url = new URL(this.base.replace(/\/+$/, '') + config.team.route + '/rooms')
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+    let socket: WebSocket
+    let timer: NodeJS.Timeout
+    let flush: NodeJS.Timeout | undefined
+    let last = 0
+    // 空闲后立即推送第一条，连续到达的更新在 40 ms 内合并。
+    const deliver = () => {
+      flush = undefined
+      last = Date.now()
+      update(true)
+    }
+    let stopped = false
+    let delay = 1000
+    const connect = () => {
+      socket = new WebSocket(url, { handshakeTimeout: 10000, headers: {
+        authorization: 'Bearer ' + this.token, 'x-workspace-id': String(this.space),
+      } })
+      const heartbeat = () => {
+        clearTimeout(timer)
+        timer = setTimeout(() => socket.terminate(), 60000)
+      }
+      socket.on('open', () => { delay = 1000; heartbeat(); update(true) })
+      socket.on('ping', heartbeat)
+      socket.on('message', () => {
+        if (flush || stopped) return
+        const wait = 40 - (Date.now() - last)
+        if (wait <= 0) deliver()
+        else flush = setTimeout(deliver, wait)
+      })
+      socket.on('error', () => socket.terminate())
+      socket.on('close', () => {
+        clearTimeout(timer)
+        clearTimeout(flush)
+        flush = undefined
+        if (stopped) return
+        update(false)
+        timer = setTimeout(connect, delay + Math.random() * 500)
+        delay = Math.min(delay * 2, 30000)
+      })
+    }
+    connect()
+    return () => { stopped = true; clearTimeout(flush); clearTimeout(timer); socket.terminate() }
   }
 
   stopAssetWorker() {

@@ -36,16 +36,6 @@ export type Task = {
   experts?: { id: string }[]
 }
 
-export type OntologyMode = 'auto' | 'off' | 'bridge'
-
-export function projectOntology(project: Project | undefined, mode: OntologyMode = 'auto', connector?: string) {
-  if (!project || project.phase === 'archived' || mode === 'off') return
-  const enabled = project.ontology?.enabled ?? project.ontologyEnabled
-  if (enabled === false) return
-  if (mode === 'bridge') return mode
-  if (enabled || (connector && project.connectors?.includes(connector))) return 'bridge' as const
-}
-
 export type Project = {
   ontologyEnabled?: boolean
   ontology?: { enabled?: boolean; version?: string }
@@ -108,10 +98,17 @@ export type Plan = {
   description?: string
 }
 export type WorkSnapshot = {
-  agents?: { id: string; role: string }[]
+  roomProtocol?: number
+  roomSignal?: number
+  roomConnected?: boolean
+  skillProtocol?: number
+  agents?: { id: string; role: string; skillIds?: string[]; connectorIds?: string[] }[]
   catalog?: {
-    skills: Record<string, { name: string; description: string }>
-    connectors: Record<string, { name: string }>
+    skills: Record<string, { name: string; description: string; ready?: boolean; owner?: string; revision?: number }>
+    connectors: Record<string, {
+      name: string; kind?: string; description?: string; revision?: number
+      ready?: boolean; autoEnable?: boolean; projectContext?: boolean
+    }>
   }
   account?: { name: string; avatarUrl?: string; workspaceName?: string; canCreate: boolean; admin: boolean }
   people?: {

@@ -1,3 +1,4 @@
+import { readTask, useNewTasks } from './ProjectAlert'
 import { useEffect, useState } from 'react'
 import {
   ChevronDown, ChevronRight, ListChecks, ListFilter, Plus, Search, X,
@@ -9,6 +10,7 @@ import { TaskDialog } from './TaskDialog'
 import { Assignee, ProjectToolbar, useDueSort } from './ProjectListTools'
 
 type Props = {
+  onReturn?: () => void
   project: Project
   startChat: (task: string) => void
   person: (id: string) => string
@@ -18,10 +20,14 @@ type Props = {
   onPlans: () => void
 }
 
-export function ProjectTasks({ project, startChat, person, filter, focusId, onFilter, onPlans }: Props) {
+export function ProjectTasks({ onReturn, project, startChat, person, filter, focusId, onFilter, onPlans }: Props) {
   const { me, error: offline } = useAppStore(s => s.work)
+  const unread = useNewTasks(project.id)
   const manage = canManageProject(project, me) && !offline
-  const [editor, edit] = useState<{ task?: Task }>()
+  const [editor, edit] = useState<{ task?: Task } | undefined>(() => {
+    const task = onReturn && project.tasks?.find(t => t.id === focusId)
+    return task && { task }
+  })
   const [scope, setScope] = useState('全部任务')
   const [query, search] = useState('')
   const [status, setStatus] = useState('')
@@ -52,9 +58,10 @@ export function ProjectTasks({ project, startChat, person, filter, focusId, onFi
   useEffect(() => {
     if (!focusId) return
     const el = document.getElementById('task-' + focusId)
+    if (el) readTask(project.id, focusId)
     el?.querySelector('button')?.focus({ preventScroll: true })
     el?.scrollIntoView?.({ block: 'nearest' })
-  }, [focusId])
+  }, [focusId, project.id])
 
   function resetFilters(plan = '') {
     setScope('全部任务')
@@ -113,9 +120,9 @@ export function ProjectTasks({ project, startChat, person, filter, focusId, onFi
           <tbody>
             {shown.map(({ task: t, plan, name, late }) => (
               <tr key={t.id} id={'task-' + t.id} aria-current={focusId === t.id ? 'true' : undefined}
-                onClick={() => edit({ task: t })}>
+                onClick={() => { readTask(project.id, t.id); edit({ task: t }) }}>
                 <th scope="row">
-                  <button title={t.title}><span>{t.title}</span></button>
+                  <button title={t.title}><span>{unread?.includes(t.id) && <i className="task-unread" title="新任务" />}{t.title}</span></button>
                   <small className="task-subtitle">{plan}</small>
                 </th>
                 <td className="task-plan" title={plan}>{plan}</td>
@@ -151,6 +158,7 @@ export function ProjectTasks({ project, startChat, person, filter, focusId, onFi
           if (saved && !editor.task) resetFilters(selected && saved)
           else if (selected && saved) onFilter(saved)
           edit(undefined)
+          onReturn?.()
         }} />}
     </section>
   )

@@ -2,7 +2,7 @@ import type { TaskOutput } from './models/library'
 import type { AppSnapshot } from './app_snapshot'
 import type { WorkSnapshot } from './models/project'
 import type { LocalAction, WorkspaceDetails } from './models/local_workspace'
-import type { RunTarget } from './models/conversation'
+import type { CodexKernel, RunTarget } from './models/conversation'
 import type { MeetingInput } from './models/brainstorm_session'
 import { IpcChannels, type IpcChannel } from './ipc'
 
@@ -49,8 +49,10 @@ export function createApi(invoke: Invoke, onState: Subscribe) {
     brainstormSummarize: (id: string) => invoke<void>(IpcChannels.brainstormSummarize, id),
     brainstormPick: (id: string, index: number, selected: boolean) =>
       invoke<void>(IpcChannels.brainstormPick, id, index, selected),
-    selectModel: (id: string, model: string) => invoke<AppSnapshot>(IpcChannels.modelSelect, id, model),
-    detectCodexBinary: () => invoke<string>(IpcChannels.runtimeDetect),
+    selectModel: (id: string, model: string, installed = false) => invoke<AppSnapshot>(IpcChannels.modelSelect, id, model, installed),
+    detectCodexBinary: (kernel?: CodexKernel) => invoke<string>(IpcChannels.runtimeDetect, kernel),
+    getCodexDefaultModel: (id: string) => invoke<string>(IpcChannels.runtimeDefaultModel, id),
+    getCodexModels: (id: string) => invoke<string[]>(IpcChannels.runtimeModels, id),
     stopRuntime: () => invoke<AppSnapshot>(IpcChannels.runtimeStop),
   }
 }

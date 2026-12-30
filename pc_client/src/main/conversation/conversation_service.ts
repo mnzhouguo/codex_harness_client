@@ -7,13 +7,15 @@ import type { RuntimeManager } from '../runtime/runtime_manager'
 import type { SettingsService } from '../settings/settings_service'
 import type { WorkspaceService } from '../workspace/workspace_service'
 import { resolveProject, restoreConversation } from './environment'
-import {operation,dynamicOntology} from './ontology_tools'
-import { ontologyContext } from './ontology'
+import { operation, prepareConnectors } from './connector_tools'
+import { prepareSkills } from './skills'
+import { chatConnectors } from '../../shared/models/connectors'
 
 export class ConversationService {
   conversations: Conversation[] = []
   activeId: string | null = null
   private drafts = new Map<string, string>()
+  private installedModels = new WeakMap<Conversation, string[]>()
 
   constructor(
     private settings: SettingsService,
@@ -83,21 +85,21 @@ export class ConversationService {
     )
   }
 
-  private defaultEnvironment(): ConversationEnvironment {
+  private defaultEnvironment(installed = false): ConversationEnvironment {
     return {
       cwd: this.workspace.workDirectory,
-      providerId: this.settings.activeProviderId,
-      model: this.settings.selectedModel,
+      providerId: installed ? '' : this.settings.activeProviderId,
+      model: installed ? '' : this.settings.selectedModel,
       knowledgeBaseLabel: '',
       expertSkillRoots: [],
     }
   }
 
-  createConversation(projectId?: string, taskId?: string): Conversation {
+  private buildConversation(projectId?: string, taskId?: string): Conversation {
     const project = projectId
       ? resolveProject(this.projects.work, this.ownerId, projectId, taskId).context
       : undefined
-    const environment = this.defaultEnvironment()
+    const environment = this.defaultEnvironment(this.settings.codexKernel === 'installed')
     if (project) {
       environment.project = project
       environment.cwd = ''
@@ -113,6 +115,7 @@ export class ConversationService {
       messages: [],
       threadId: null,
       engine: 'codex',
+      codexKernel: this.settings.codexKernel,
     }
     const local = this.workspace.local.forChat(conv)
     if (local?.defaultExpert) environment.localExpert = local.defaultExpert
@@ -121,6 +124,11 @@ export class ConversationService {
       environment.expertEmployeeId = agent?.id
       environment.expertRole = agent?.role
     }
+    return conv
+  }
+
+  createConversation(projectId?: string, taskId?: string): Conversation {
+    const conv = this.buildConversation(projectId, taskId)
     this.activate(conv)
     this.conversations.unshift(conv)
     this.persist()
@@ -159,12 +167,29 @@ export class ConversationService {
     this.emit()
   }
 
-  private activate(chat: Conversation) {
-    if (!chat.environment.providerId && this.settings.activeProviderId) {
+  syncDraftKernels() {
+    for (const chat of this.visible) {
+      if (chat.messages.length) continue
+      void this.runtime.releaseChat(chat.id)
+      this.syncKernel(chat)
+    }
+  }
+
+  private syncKernel(chat: Conversation) {
+    if (!chat.messages.length && chat.codexKernel !== this.settings.codexKernel) {
+      chat.codexKernel = this.settings.codexKernel
+      delete chat.installedModelOverride
+      this.installedModels.delete(chat)
+    }
+    if (chat.codexKernel !== 'installed' && !chat.environment.providerId && this.settings.activeProviderId) {
       chat.environment.providerId = this.settings.activeProviderId
       chat.environment.model = this.settings.selectedModel
       chat.threadId = null
     }
+  }
+
+  private activate(chat: Conversation) {
+    this.syncKernel(chat)
     if (chat.environment.project && !this.runtime.targetFor(chat.id))
       this.workspace.ensureProjectDirectory(chat, this.visible)
     this.activeId = chat.id
@@ -182,10 +207,25 @@ export class ConversationService {
     this.emit()
   }
 
-  selectModel(model: string): void {
+  async listInstalledModels(id: unknown) {
+    const chat = this.requireActive(id)
+    if (chat.codexKernel !== 'installed') return []
+    const models = await this.runtime.installedModels(chat)
+    this.installedModels.set(chat, models)
+    return models
+  }
+
+  selectModel(model: string, installed = false): void {
     const chat = this.active()
-    if (!chat || this.runtime.targetFor(chat.id) || chat.environment.model === model) return
-    chat.environment = { ...chat.environment, model }
+    if (!chat || installed !== (chat.codexKernel === 'installed') || this.runtime.targetFor(chat.id)) return
+    if (installed) {
+      if (model && !this.installedModels.get(chat)?.includes(model)) throw Error('请重新获取本机 Codex 可用模型')
+      if (chat.installedModelOverride === (model || undefined)) return
+      chat.installedModelOverride = model || undefined
+    } else {
+      if (chat.environment.model === model) return
+      chat.environment = { ...chat.environment, model }
+    }
     this.persist()
     this.emit()
   }
@@ -200,13 +240,27 @@ export class ConversationService {
       const mode = data.approvalMode
       if (!isApprovalMode(mode)) throw Error('无效的审批模式')
       if (this.runtime.targetFor(chat.id)) throw Error('请等待当前对话执行完成')
-      if (this.projects.ontologyMode(chat)) throw Error('项目本体模式下不能更改文件权限')
       chat.approvalMode = mode
     }
-    if (typeof data.ontologyOptOut === 'boolean') {
+    if (typeof data.connector === 'string') {
       const chat = this.requireActive(data.conversationId)
       if (this.runtime.targetFor(chat.id)) throw Error('请等待当前对话执行完成')
-      chat.ontologyOptOut = data.ontologyOptOut
+      const start = typeof data.connectorProject === 'string' ? data.connectorProject : undefined
+      const item = chatConnectors(this.projects.work, chat, start).find(c => c.id === data.connector && c.ready)
+      if (!item) throw Error('连接器不可用，请刷新项目')
+      if (start) {
+        if (data.enabled !== true) throw Error('请选择要启用的连接器')
+        const next = this.buildConversation(start)
+        // Retain the unsent draft and model, while dropping personal directory and file context.
+        const { providerId, model } = chat.environment
+        chat.environment = { ...next.environment, providerId, model }
+        chat.title = next.title
+        chat.openFilePath = undefined
+        this.activate(chat)
+      }
+      const choices = chat.connectorChoices ??= {}
+      if (typeof data.enabled === 'boolean') choices[item.id] = data.enabled
+      else delete choices[item.id]
       chat.threadId = null
     }
     if (data.feedback && typeof data.feedback === 'object') {
@@ -246,7 +300,7 @@ export class ConversationService {
     }
   }
 
-  private async projectContext(chat: Conversation, text: string, enable?: () => void) {
+  private async projectContext(chat: Conversation, text?: string) {
     const project = chat.environment.project
     if (!project) return
     const work = await this.projects.currentWork()
@@ -261,18 +315,11 @@ export class ConversationService {
         chat.threadId = null
       }
     }
-    const mode = this.projects.ontologyMode(chat, work)
-    if (mode) {
-      enable?.()
-      const previous = chat.messages.slice().reverse().find(m => m.kind === 'status' && m.text.startsWith('本体预览 ') && m.detail)
-      const draft = previous?.detail && JSON.parse(previous.detail)
-      const ontology = await ontologyContext(work, project.projectId, chat.workspaceId,
-        this.settings.ontology)
-      return JSON.stringify({ project: current.context.projectTitle, ontology,
-        previousDraft: draft?.project === project.projectId ? draft.input : undefined })
-    }
+    if (text === undefined) return
+    const skills = await prepareSkills(this.projects, this.workspace.local, chat, work, text)
+    const connectors = await prepareConnectors(this.projects, chat, work)
     const local = this.workspace.local.context(chat, text)
-    return JSON.stringify({ ...JSON.parse(current.description), local })
+    return { skills, connectors, context: JSON.stringify({ ...JSON.parse(current.description), local, connectors: connectors?.names ?? [] }) }
   }
 
   async sendUserMessage(text: string, attachments: string[] = []): Promise<void> {
@@ -293,34 +340,32 @@ export class ConversationService {
         const [,mode,approval]=command
         const card=chat.messages.find(m=>m.kind==='status'&&m.text.startsWith('本体预览 '+approval+'（'))
         if(!card)throw Error('请先在当前会话预览变更')
-        await this.projectContext(chat, text)
-        const source = card.detail && JSON.parse(card.detail).project
-        if (source && source !== chat.environment.project.projectId) throw Error('预览所属项目已变化')
+        await this.projectContext(chat)
+        const source = card.detail && JSON.parse(card.detail)
+        const connector = chatConnectors(this.projects.work, chat).find(c => c.id === source?.connector &&
+          c.revision === source.revision && c.projectContext && c.enabled)
+        if (!connector || source.project !== chat.environment.project.projectId)
+          throw Error('连接器或项目已变化，请重新生成预览')
         if(mode==='重新预览'){
-          const params=card.detail&&JSON.parse(card.detail).input
+          const params = source.input
           if(!params)throw Error('旧预览已过期，请在对话中重新生成方案')
-          await operation(this.projects,chat,'preview_action',params)
+          await operation(this.projects, chat, connector, 'preview_action', params, true)
           return
         }
         const dry=mode==='验证回滚'
-        const receipt=await operation(this.projects,chat,dry?'verify_action':'execute_action',{previewId:approval},approval)
+        const receipt=await operation(this.projects, chat, connector, dry ? 'verify_action' : 'execute_action', { previewId: approval }, true, approval)
         chat.messages.push(createTimelineItem({id:randomUUID(),kind:'userText',text}),createTimelineItem({id:randomUUID(),kind:'status',text:(dry?'事务验证回执 ':'本体写回回执 ')+JSON.stringify(receipt)}))
         if(!dry)await this.projects.refresh()
         return
       }
-      let useOntology = false
       const paths = this.workspace.local.forChat(chat)?.paths
       await this.runtime.execute(
         chat,
-        { ...this.settings.runtimeSettings(), writableRoots: paths ? [paths.outputs, paths.cache] : [] },
+        { ...this.settings.runtimeSettings(chat.codexKernel), writableRoots: paths ? [paths.outputs, paths.cache] : [] },
         text,
         attachments,
-        (input) => {
-          useOntology = false
-          return this.projectContext(chat, input, () => { useOntology = true })
-        },
-        (draft) => this.drafts.set(chat.id, draft),
-        () => useOntology ? args => dynamicOntology(this.projects, chat, args) : undefined,
+        input => this.projectContext(chat, input),
+        draft => this.drafts.set(chat.id, draft),
       )
     } catch (error) {
       if (chat.messages.length === before) throw error

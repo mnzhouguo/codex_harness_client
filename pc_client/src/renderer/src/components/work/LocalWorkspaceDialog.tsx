@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
-import { projectOntology } from '@shared/models/project'
-import { Network, Bot, BookOpen, Brain, FolderOpen, HardDrive, Plus, Wrench } from 'lucide-react'
+import { Bot, BookOpen, Brain, FolderOpen, HardDrive, Plus, Wrench } from 'lucide-react'
 import { directoryDefaults, directoryNames, localKinds,
   type Folder, type LocalAction, type LocalKind, type PathInput, type WorkspaceDetails,
 } from '@shared/models/local_workspace'
@@ -10,7 +9,6 @@ import './local-workspace.css'
 
 const sections = [
   ['paths', '存储目录', HardDrive],
-  ['ontology', '本体能力', Network],
   ['experts', '专家', Bot],
   ['skills', 'Skill', Wrench],
   ['rules', '项目规则', BookOpen],
@@ -27,12 +25,10 @@ type Draft = Omit<Item, 'revision'> & { revision?: string }
 
 export function LocalWorkspaceDialog({ id, onClose }: { id: string; onClose: () => void }) {
   const work = useAppStore(s => s.work)
-  const connection = useAppStore(s => s.ontology)
-  const bridgeReady = !!connection?.bridgeUrl && !!connection.keyFile
   const project = work.projects?.find(p => p.id === id)
   const agents = work.agents?.filter(a => project?.experts?.some(e => e.id === a.id)) ?? []
   const [data, setData] = useState<WorkspaceDetails>()
-  const [section, setSection] = useState<LocalKind | 'paths' | 'ontology'>('paths')
+  const [section, setSection] = useState<LocalKind | 'paths'>('paths')
   const [paths, setPaths] = useState<PathInput>({})
   const [draft, edit] = useState<Draft>()
   const [busy, setBusy] = useState(false)
@@ -71,8 +67,6 @@ export function LocalWorkspaceDialog({ id, onClose }: { id: string; onClose: () 
     if (key === 'cache' && paths.ai) return 'AI 能力目录 / cache'
     return '项目根目录 / ' + full.slice(defaults.root.length + 1).replaceAll('\\', ' / ')
   }
-  const automatic = projectOntology(project, 'auto', connection?.connectorId)
-  const denied = (project?.ontology?.enabled ?? project?.ontologyEnabled) === false
   const items = data?.items.filter(i => i.kind === section) ?? []
   const selected = data?.cloudExpert ? 'cloud:' + data.cloudExpert : data?.defaultExpert ? 'local:' + data.defaultExpert : ''
   const dirty = draft ? !data?.items.some(i => i.revision === draft.revision && i.name === draft.name &&
@@ -88,6 +82,9 @@ export function LocalWorkspaceDialog({ id, onClose }: { id: string; onClose: () 
     inform('')
   }
   const savePaths = async () => {
+    const onlyRoom = data && paths.room !== data.overrides.room &&
+      (Object.keys(directoryNames) as Folder[]).every(k => k === 'room' || paths[k] === data.overrides[k])
+    if (onlyRoom) return update({ op: 'roomDirectory', path: paths.room })
     if (data?.configured && defaults.ai !== data.paths.ai && !await ask({
       title: '切换 AI 能力目录？', message: '原文件会保留。新目录中的能力需要重新确认并启用。', action: '切换目录',
     })) return
@@ -110,13 +107,13 @@ export function LocalWorkspaceDialog({ id, onClose }: { id: string; onClose: () 
           {sections.map(([key, label, Icon]) =>
             <button key={key} aria-current={section === key ? 'page' : undefined} disabled={busy} onClick={() => void go(key)}>
               <Icon size={16} />{label}
-              {key !== 'paths' && key !== 'ontology' && <span>{data?.items.filter(i => i.kind === key).length || ''}</span>}
+              {key !== 'paths' && <span>{data?.items.filter(i => i.kind === key).length || ''}</span>}
             </button>
           )}
         </nav>
         <div className="ui-form" key={section + (draft ? 'edit' : '')}>
           {data && (section === 'paths' ? <>
-            <small>仅用于本项目的新对话和任务。修改这里的路径不会改变个人默认工作目录。</small>
+            <small>沟通附件按需下载到「对话的文件存储目录」。更改目录不会移动已下载的文件。</small>
             {(Object.keys(directoryNames) as Folder[]).map(key =>
               <div className="local-path" key={key}>
                 <label htmlFor={'local-' + key}>{directoryNames[key]}</label>
@@ -131,23 +128,7 @@ export function LocalWorkspaceDialog({ id, onClose }: { id: string; onClose: () 
               </div>
             )}
             {!!data.missing.length && <small role="alert">无法读取 {data.missing.join('、')}。请恢复文件，或保存目录以移除已丢失文件的关联。</small>}
-            <small>留空使用默认路径，保存时创建缺少的目录。历史对话沿用原工作目录。<br />设置仅对本机当前账号生效。相关路径和选用的内容会发送给当前模型。</small>
-          </> : section === 'ontology' ? <>
-            <h3>项目本体能力</h3>
-            <small>项目对话通过 MCP 查询和预览。目标计划和任务表单也需要连接本体 MCP。</small>
-            {denied && <small>团队已停用此项目的本体能力。</small>}
-            {([
-              ['auto', '跟随项目配置', automatic ? '已获项目授权，需连接本体 MCP 服务。' : '当前未启用。团队下发本体开关或授权连接器后自动启用。'],
-              ['bridge', '使用独立 MCP 服务', bridgeReady ? '使用本机已设置的独立服务，服务须支持此项目。' : '请先在「设置 → 账号与团队」填写独立服务地址和凭证文件。'],
-              ['off', '关闭', '仅使用常规对话和文件工具。'],
-            ] as const).map(([mode, label, desc]) =>
-              <label className="ontology-choice" key={mode}>
-                <input type="radio" name="ontology" checked={mode === (data.ontologyMode ?? 'auto')}
-                  disabled={busy || (mode === 'bridge' && !bridgeReady) || (denied && mode === 'bridge')}
-                  onChange={() => void update({ op: 'ontology', mode })} />
-                <span><strong>{label}</strong><small>{desc}</small></span>
-              </label>)}
-            <small>选择后自动保存。对话输入框中可以临时切换回文件工具。</small>
+            <small>留空使用默认路径，保存时创建缺少的目录。历史对话沿用原工作目录。<br />设置仅对本机当前账号生效。沟通文件目录不自动提供给模型。</small>
           </> : !data.configured ? <>
             <h3>{localKinds[section]}</h3>
             <p>请先保存存储目录，再管理本项目的本地能力。</p>

@@ -8,8 +8,12 @@ import { SessionService } from '../../src/main/account/session_service'
 import { AppStore } from '../../src/main/app_store'
 import { config } from '../../src/core/client_config'
 import { loadLiveEnv } from './support/codex_test_env'
-import { projectKey } from '../../src/main/workspace/local_project'
-import { operation } from '../../src/main/conversation/ontology_tools'
+import { chatConnectors } from '../../src/shared/models/connectors'
+import { AppServerSession } from '../../src/main/runtime/app_server_session'
+import { RuntimeSupervisor } from '../../src/main/runtime/runtime_supervisor'
+import { prepareSkills } from '../../src/main/conversation/skills'
+import { homedir } from 'node:os'
+import { operation, prepareConnectors } from '../../src/main/conversation/connector_tools'
 
 async function run() {
   const env = loadLiveEnv()
@@ -26,13 +30,74 @@ async function run() {
     store.load()
     store.persist = () => {}
     store.settings.load({ ...env.state, codexBinaryPath: env.binary, codexHomePath: join(root, 'home') })
+    if (process.env.MCP_TEST_PROVIDER) {
+      const provider = store.settings.llmProviders.find(p => p.name === process.env.MCP_TEST_PROVIDER)
+      assert(provider)
+      store.settings.activeProviderId = provider.id
+      store.settings.selectedModel = process.env.MCP_TEST_MODEL || provider.defaultModel
+    }
     store.settings.cloudWorkspaceId = session.space
-    store.workspace.local.update(projectKey(base, session.space, work.me!, p.id), { op: 'ontology', mode: 'bridge' })
     await store.projects.attach(session.client, work, true, false)
     const chat = store.chats.createConversation(p.id)
     store.workspace.setWorkDirectory(chat, root, true)
+    const connector = chatConnectors(work, chat).find(c => c.projectContext && c.enabled)
+    assert(connector, '项目未授权连接器')
+    if (process.env.MCP_SMOKE) {
+      const expert = work.agents?.find(e => e.connectorIds?.includes(connector.id) && p.experts?.some(x => x.id === e.id))
+      assert(expert, '项目没有已关联专家')
+      const { tools } = await store.projects.connectorRequest(chat, connector)
+      assert(tools.some(t => t.name === 'query_objects') && !tools.some(t => t.name === 'execute_action'))
+      const data = await operation(store.projects, chat, connector, 'query_objects', {})
+      console.log('project', p.title, connector.name, expert.role, 'tools', tools.length, 'plans', data.plans.length, 'tasks', data.tasks.length)
+      await assert.rejects(operation(store.projects, chat, connector, 'execute_action', {}))
+      await assert.rejects(session.client.request({ op: 'project_mcp', project: p.id, thread: chat.id,
+        connector: connector.id, revision: connector.revision - 1 }))
+      if (data.canManage) {
+        const preview = await operation(store.projects, chat, connector, 'preview_action', {
+          action: 'SetRule', kind: 'Overdue', enabled: !data.effects.Overdue,
+        })
+        const check = await operation(store.projects, chat, connector, 'verify_action', { previewId: preview.previewId }, true, preview.previewId)
+        assert(check.rolledBack)
+        assert.equal(data.digest, (await operation(store.projects, chat, connector, 'query_objects', {})).digest)
+        console.log('rollback verified')
+      }
+      if (process.env.MCP_SMOKE === 'api') return
+      for (const withExpert of [false, true]) {
+        const turn = store.chats.createConversation(p.id)
+        store.workspace.setWorkDirectory(turn, root, true)
+        store.chats.update({ conversationId: turn.id, chatEdit: { expert: withExpert ? expert.id : '' } })
+        const question = withExpert
+          ? '请帮我查一下项目当前实际有几项任务和几个目标计划，给出简短汇总。不要修改项目。'
+          : '请查询当前项目最新目标计划和任务总数，保存一份简短摘要到当前目录的 summary.md。不要修改项目数据。'
+        if (process.env.MCP_CLI) {
+          const supervisor = new RuntimeSupervisor()
+          try {
+            const rpc = await supervisor.start({ codexBinary: process.env.MCP_CLI, codexHome: process.env.CODEX_HOME || join(homedir(), '.codex') })
+            const modelSession = new AppServerSession(rpc, join(process.cwd(), 'src/assets/prompts/protocol.txt'))
+            await modelSession.initialize()
+            modelSession.connectors = await prepareConnectors(store.projects, turn, work)
+            modelSession.skills = await prepareSkills(store.projects, undefined, turn, work, question)
+            const model = process.env.MCP_TEST_MODEL!
+            const threadId = await modelSession.bindThread({ ...turn.environment, cwd: root, providerId: 'openai', model }, null)
+            modelSession.onChanged = () => {
+              if (modelSession.pendingPrompt) modelSession.submitPromptAnswer(modelSession.pendingPrompt.requestId, {decision:'decline'})
+            }
+            await modelSession.runTurn({ threadId, cwd: root, userText: question, model, messages: turn.messages, additionalContext: {} })
+          } finally {
+            await supervisor.stop()
+          }
+        } else await store.chats.sendUserMessage(question)
+        const calls = turn.messages.filter(m => m.text.startsWith('已调用连接器')).map(m => m.text)
+        const answer = turn.messages.some(m => m.kind === 'assistantText')
+        console.log(withExpert ? 'expert' : 'independent', calls, 'answer', answer, 'file', existsSync(join(root, 'summary.md')))
+        if (!answer || !calls.length) console.log('diagnostic', turn.messages.map(m=>m.kind), turn.messages.filter(m=>m.kind==='status').at(-1)?.text.slice(0,130))
+        assert(answer && calls.some(x => x.endsWith('query_objects')))
+        if (!withExpert) assert(existsSync(join(root, 'summary.md')))
+      }
+      return
+    }
     const call = (tool: string, input: Record<string, unknown> = {}) =>
-      operation(store.projects, chat, tool, input)
+      operation(store.projects, chat, connector, tool, input)
     for (const tool of ['search_ontology', 'describe_type', 'list_actions', 'get_events', 'traverse_links'])
       assert(await call(tool))
     const info = await call('query_objects')
@@ -52,27 +117,27 @@ async function run() {
       const complete = await call('preview_action', { action: 'CompleteEvent', id: ready[0].id })
       const checked = await operation(
         store.projects,
-        chat,
+        chat, connector,
         'verify_action',
         { previewId: complete.previewId },
-        complete.previewId,
+        true, complete.previewId,
       )
       assert(checked.rolledBack)
       assert.equal((await call('query_objects')).digest, info.digest)
     }
     const verify = async (previewId: string) =>
-      operation(store.projects, chat, 'verify_action', { previewId }, previewId)
+      operation(store.projects, chat, connector, 'verify_action', { previewId }, true, previewId)
     const rule = await call('preview_action', {
       action: 'SetRule',
       kind: 'Overdue',
       enabled: !info.effects.Overdue,
     })
     assert((await verify(rule.previewId)).rolledBack)
-    await assert.rejects(operation(store.projects, chat, 'execute_action', { previewId: rule.previewId }))
+    await assert.rejects(operation(store.projects, chat, connector, 'execute_action', { previewId: rule.previewId }))
     const engine = await call('execute_function', { name: 'match', text: '项目管理验收' })
     console.log('match', engine.candidates.length, engine.requiresGrant.length)
     await store.chats.sendUserMessage(
-      '项目本体验收。必须仅用 enterprise_ontology 工具，先 query_objects 查询项目和 candidates，再 preview_action 实际预览。保留现有全部计划和上线任务，禁止修改现有任务，新增项目级知识库功能构建计划，关联原始需求第6段。已有的“团队空间知识库功能构建”计划下新增任务 A 团队库开发3天，B 团队库验收2天；新计划下任务 C 项目库开发3天，D 归档联验2天。A、B责任人童石。B与C必须同时依赖A，D同时依赖B和C，dependencies 填完整对应标题。若可见项目管理专家候选，顶层 grantExpert 填该专家ID，B的experts关联它。只预览，不操作文件，不执行，简要报告关键路径。',
+      '项目本体验收。必须仅用当前项目连接器，先 query_objects 查询项目和 candidates，再 preview_action 实际预览。保留现有全部计划和上线任务，禁止修改现有任务，新增项目级知识库功能构建计划，关联原始需求第6段。已有的“团队空间知识库功能构建”计划下新增任务 A 团队库开发3天，B 团队库验收2天；新计划下任务 C 项目库开发3天，D 归档联验2天。A、B责任人童石。B与C必须同时依赖A，D同时依赖B和C，dependencies 填完整对应标题。若可见项目管理专家候选，顶层 grantExpert 填该专家ID，B的experts关联它。只预览，不操作文件，不执行，简要报告关键路径。',
     )
     const card = chat.messages
       .filter(
@@ -132,8 +197,8 @@ async function run() {
     const other = store.chats.createConversation(p.id)
     assert.notEqual(other.id, chat.id)
     const id = card.text.slice(5, 41)
-    await assert.rejects(operation(store.projects, other, 'verify_action', { previewId: id }, id))
-    const reread = await operation(store.projects, other, 'query_objects', {})
+    await assert.rejects(operation(store.projects, other, connector, 'verify_action', { previewId: id }, true, id))
+    const reread = await operation(store.projects, other, connector, 'query_objects', {})
     assert.equal(reread.digest, info.digest)
     assert.deepEqual(reread.tasks, info.tasks)
     assert.deepEqual(reread.plans, info.plans)

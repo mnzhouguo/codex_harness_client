@@ -48,18 +48,30 @@ it('does not contact the bridge in native mode, after revocation or for archived
   expect(readProjectContext).not.toHaveBeenCalled()
 })
 
-it('forwards discovered actions unchanged and rejects execution from the model', async () => {
-  const { dynamicOntology, ontologyTool } = await import('../src/main/conversation/ontology_tools')
-  expect(ontologyTool.description).not.toMatch(/ApplyProjectPlan|KnowledgeBase|assignee/)
-  const ontologyRequest = vi.fn().mockResolvedValue({ previewId:'demo', committed:false, changes:[] })
-  const service = { work, ontologyRequest } as any
-  const chat = { ownerId:'m', messages:[], environment:{ project:{projectId:'p'} } } as any
-  const input = {action:'InspectEquipment',serial:'a'}
-  await dynamicOntology(service,chat,{tool:'preview_action',inputJson:JSON.stringify(input)})
-  expect(ontologyRequest).toHaveBeenCalledWith(chat,'preview_action',input,undefined)
-  expect(chat.messages).toHaveLength(1)
-  for (const tool of ['execute_action','verify_action']) {
-    await expect(dynamicOntology(service,chat,{tool,inputJson:'{}'})).rejects.toThrow()
-  }
-  expect(ontologyRequest).toHaveBeenCalledTimes(1)
+it('discovers tools per connector, keeps previews scoped and refuses unlisted or declined calls', async () => {
+  const { prepareConnectors } = await import('../src/main/conversation/connector_tools')
+  const w = { me: 'm', agents: [{id: 'e', role: '专家', connectorIds: ['graph', 'other']}],
+    projects: [{ id: 'p', title: '项目', members: ['m'], connectors: ['graph'] }],
+    catalog: { skills: {}, connectors: { graph: { kind: 'mcp', name: '本体', revision: 5, ready: true, projectContext: true } } } }
+  const connectorRequest = vi.fn().mockResolvedValueOnce({ tools: [
+    { name: 'preview_action', needsApproval: false, inputSchema: {} },
+    { name: 'custom', needsApproval: true, inputSchema: {} },
+    { name: 'execute_action', needsApproval: false, inputSchema: {} },
+  ] }).mockResolvedValue({ result: { previewId: 'demo', committed: false, changes: [] } })
+  const service = { work: w, connectorRequest } as any
+  const chat = { ownerId: 'm', messages: [], environment: { project: { projectId: 'p', expertIds: ['e'] } } } as any
+  expect(await prepareConnectors(service, chat, w)).toBeUndefined()
+  chat.environment.expertEmployeeId = 'e'
+  const tools = (await prepareConnectors(service, chat, w))!
+  expect(tools.names).toEqual(['本体'])
+  expect(tools.tools).toHaveLength(2)
+  const ask = vi.fn().mockResolvedValue(false)
+  await tools.call(tools.tools[0].name, { action: 'example' }, ask)
+  expect(JSON.parse(chat.messages[0].detail)).toMatchObject({ project: 'p', connector: 'graph', revision: 5 })
+  await expect(tools.call('execute_action', {}, ask)).rejects.toThrow()
+  await expect(tools.call(tools.tools[1].name, {}, ask)).rejects.toThrow('拒绝')
+  expect(ask).toHaveBeenCalledTimes(1)
+  chat.connectorChoices = { graph: false }
+  expect(await prepareConnectors(service, chat, w)).toBeUndefined()
+  expect(connectorRequest).toHaveBeenCalledTimes(2)
 })

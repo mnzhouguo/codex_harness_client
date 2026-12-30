@@ -56,10 +56,8 @@ function OntologySettings() {
     finally { wait(false) }
   }
   return <div className="settings-card">
-    <header><div><h2>项目本体</h2>
-      <p>填写本体 MCP 地址和凭证文件，再到「项目工作空间 → 本体能力」启用。</p></div></header>
-    <SettingsField label="团队本体连接器 ID" description="项目授权此连接器时自动启用。留空则仅按项目开关判断。"
-      value={draft.connectorId} disabled={busy} onChange={e => change({ connectorId: e.target.value })} />
+    <header><div><h2>本机后台服务</h2>
+      <p>项目对话使用云端授权的连接器。仅独立服务和后台任务需要本机配置。</p></div></header>
     <details className="bridge-settings">
       <summary>独立 MCP 服务与后台任务</summary>
       <SettingsField label="本体服务地址" description="仅用于独立服务。切换时请更换对应的凭证文件。"

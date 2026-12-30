@@ -4,6 +4,7 @@ import type { AppStore } from '../app_store'
 import type { LocalAction } from '../../shared/models/local_workspace'
 import { resolveProject } from '../conversation/environment'
 import { projectKey } from '../workspace/local_project'
+import { installedCodex } from '../runtime/installed_codex'
 
 export type Handler = (...args: unknown[]) => unknown
 
@@ -17,11 +18,13 @@ export function registerHandlers(store: AppStore, handle: (channel: IpcChannel, 
     const key = projectKey(settings.cloudBaseUrl, settings.cloudWorkspaceId, chats.ownerId, id)
     if (input != null) {
       const action = input as LocalAction
+      if (action.op === 'roomDirectory') {
+        workspace.local.update(key, action)
+        return workspace.local.inspect(key)
+      }
       if (action.op === 'default' && action.cloudExpert &&
           (action.expert || !context.expertIds.includes(action.cloudExpert) ||
             !projects.work.agents?.some(a => a.id === action.cloudExpert))) throw Error('专家未授权')
-      if (action.op === 'ontology' && action.mode === 'bridge' && (!settings.bridgeUrl || !settings.keyFile))
-        throw Error('请先在「账号与团队」配置独立 MCP 服务')
       const related = chats.visible.filter(chat => chat.environment.project?.projectId === id)
       if (related.some(chat => store.runtime.targetFor(chat.id))) throw Error('请等待本项目的对话执行完成')
       const config = workspace.local.update(key, action)
@@ -114,7 +117,9 @@ export function registerHandlers(store: AppStore, handle: (channel: IpcChannel, 
   })
   handle(IpcChannels.modelProbe, (input) => settings.probe(input))
   handle(IpcChannels.settingsGet, () => store.snapshot())
-  handle(IpcChannels.runtimeDetect, () => settings.detectCodexPaths().binary)
+  handle(IpcChannels.runtimeDetect, kernel => kernel === 'installed' ? installedCodex() : settings.detectCodexPaths().binary)
+  handle(IpcChannels.runtimeDefaultModel, id => store.runtime.defaultModel(chats.requireActive(id)).catch(() => ''))
+  handle(IpcChannels.runtimeModels, id => chats.listInstalledModels(id))
   handle(IpcChannels.runtimeStop, async () => {
     await store.stopRuntime()
     return store.snapshot()
@@ -123,7 +128,9 @@ export function registerHandlers(store: AppStore, handle: (channel: IpcChannel, 
     if (!patch || typeof patch !== 'object') throw new Error('参数无效')
     const data = patch as Record<string, unknown>
     if ('cloudBaseUrl' in data) throw Error('团队服务地址由部署配置统一管理')
-    if ((data.provider || data.ontology || typeof data.webSearch === 'boolean') &&
+    if (data.codexKernel === 'installed') await installedCodex()
+    const switching = 'codexKernel' in data && data.codexKernel !== settings.codexKernel
+    if ((switching || data.provider || data.ontology || typeof data.webSearch === 'boolean') &&
         (store.runtime.runningId || store.ontologyJob)) throw Error('请等待正在执行的任务结束')
     if (data.conversationId != null) chats.requireActive(data.conversationId)
     chats.update(data)
@@ -144,18 +151,19 @@ export function registerHandlers(store: AppStore, handle: (channel: IpcChannel, 
       )
     }
     settings.update(data)
+    if (switching) chats.syncDraftKernels()
     if (data.provider) {
-      if (active && (!active.messages.length || !active.environment.providerId)) {
+      if (active && active.codexKernel !== 'installed' && (!active.messages.length || !active.environment.providerId)) {
         active.environment.providerId = settings.activeProviderId
         active.environment.model = settings.selectedModel
         active.threadId = null
       }
       for (const chat of chats.conversations) {
-        if (chat.environment.providerId === (data.provider as { id?: string }).id) chat.threadId = null
+        if (chat.codexKernel !== 'installed' && chat.environment.providerId === (data.provider as { id?: string }).id) chat.threadId = null
       }
     }
     store.commit()
-    if (data.reloadRuntime === true) await store.startRuntime()
+    if (data.reloadRuntime === true && active?.codexKernel === settings.codexKernel) await store.startRuntime()
     return store.snapshot()
   })
   handle(IpcChannels.asrStart, (id, token) => store.meetings.start(id, token, settings.doubaoAsrApiKey))
@@ -169,10 +177,10 @@ export function registerHandlers(store: AppStore, handle: (channel: IpcChannel, 
   handle(IpcChannels.brainstormSave, (input) => store.meetings.save(input, projects.work))
   handle(IpcChannels.brainstormSummarize, (id) => store.summarizeMeeting(id))
   handle(IpcChannels.brainstormPick, (id, index, selected) => store.meetings.pick(id, index, selected))
-  handle(IpcChannels.modelSelect, (id, model) => {
+  handle(IpcChannels.modelSelect, (id, model, installed) => {
     chats.requireActive(id)
     if (typeof model !== 'string') throw new Error('参数无效')
-    chats.selectModel(model)
+    chats.selectModel(model, installed === true)
     return store.snapshot()
   })
 }

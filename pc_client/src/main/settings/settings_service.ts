@@ -4,6 +4,7 @@ import { isAbsolute, join } from 'node:path'
 import { config, serviceUrl } from '../../core/client_config'
 import { findProvider } from '../../core/llm_providers'
 import { resolveCodexPaths } from '../../core/path_defaults'
+import type { CodexKernel } from '../../shared/models/conversation'
 import type { LlmProvider } from '../../shared/models/llm_provider'
 import type { SessionStorage } from '../account/session_service'
 
@@ -15,6 +16,7 @@ export class SettingsService {
   activeProviderId = ''
   selectedModel = ''
   private readonly defaults = this.detectCodexPaths()
+  codexKernel: CodexKernel = 'custom'
   codexBinaryPath = this.defaults.binary
   codexHomePath = this.defaults.home
   autoStartRuntime = false
@@ -27,7 +29,6 @@ export class SettingsService {
   bridgeUrl = ''
   keyFile = ''
   jobs = false
-  connectorId = ''
 
   constructor(private storage?: SessionStorage) {}
 
@@ -53,6 +54,7 @@ export class SettingsService {
     this.selectedModel = provider ? String(data.codexModel || provider.defaultModel) : ''
     this.cloudWorkspaceId = Number(data.cloudWorkspaceId) || 0
     this.doubaoAsrApiKey = secrets.voice ?? String(data.doubaoAsrApiKey ?? '').trim()
+    this.codexKernel = data.codexKernel === 'installed' ? 'installed' : 'custom'
     this.codexBinaryPath = String(data.codexBinaryPath ?? this.codexBinaryPath)
     this.codexHomePath = String(data.codexHomePath ?? this.codexHomePath)
     this.autoStartRuntime = data.autoStartRuntime === true
@@ -62,17 +64,16 @@ export class SettingsService {
   }
 
   get ontology() {
-    return { bridgeUrl: this.bridgeUrl, keyFile: this.keyFile, jobs: this.jobs, connectorId: this.connectorId }
+    return { bridgeUrl: this.bridgeUrl, keyFile: this.keyFile, jobs: this.jobs }
   }
 
   private setOntology(input: unknown, restoring = false) {
-    const { bridgeUrl = '', keyFile = '', jobs, connectorId = '' } = input as typeof this.ontology
+    const { bridgeUrl = '', keyFile = '', jobs } = input as typeof this.ontology
     const url = bridgeUrl.trim() ? serviceUrl(bridgeUrl) : ''
     const key = expandHome(keyFile.trim())
     if (!!url !== !!key || (jobs && !url)) throw Error('请同时填写本体服务地址和凭证文件')
     if (key && !isAbsolute(key)) throw Error('请选择本机的本体凭证文件')
     if (!restoring && url && url !== this.bridgeUrl && key === this.keyFile) throw Error('更换本体地址时请同时指定新服务的凭证文件')
-    this.connectorId = connectorId.trim()
     this.bridgeUrl = url
     this.keyFile = key
     this.jobs = jobs === true
@@ -110,7 +111,7 @@ export class SettingsService {
     })
     if (!res.ok) throw Error('模型服务返回 ' + res.status + '，请检查服务地址和密钥')
     const result = await res.json()
-    const list: unknown[] = Array.isArray(result) ? result : result.data
+    const list: unknown[] = Array.isArray(result) ? result : (result as { data: unknown[] }).data
     const models = Array.isArray(list) ? [...new Set(list.map(m => typeof m === 'string' ? m : (m as { id?: string })?.id)
       .filter((id): id is string => typeof id === 'string' && !!id.trim()))] : []
     if (!models.length) throw Error('未发现模型，可手动填写模型 ID')
@@ -118,6 +119,10 @@ export class SettingsService {
   }
 
   update(data: Record<string, unknown>) {
+    if ('codexKernel' in data) {
+      if (data.codexKernel !== 'custom' && data.codexKernel !== 'installed') throw Error('无效的 Codex 内核')
+      this.codexKernel = data.codexKernel
+    }
     if (data.provider) {
       const p = this.providerDraft(data.provider)
       const activate = data.activate === true || !this.activeProviderId
@@ -148,6 +153,7 @@ export class SettingsService {
       encryptedKeys, webSearch: this.searchPreference, ontology: this.ontology,
       activeProviderId: this.activeProviderId,
       codexModel: this.selectedModel,
+      codexKernel: this.codexKernel,
       cloudWorkspaceId: this.cloudWorkspaceId,
       codexBinaryPath: this.codexBinaryPath === this.defaults.binary ? undefined : this.codexBinaryPath,
       codexHomePath: this.codexHomePath === this.defaults.home ? undefined : this.codexHomePath,
@@ -156,8 +162,11 @@ export class SettingsService {
     }
   }
 
-  runtimeSettings() {
+  // 对话显式传入绑定的内核，会议纪要和后台本体任务沿用原配置。
+  runtimeSettings(kernel: CodexKernel = 'custom') {
+    if (kernel === 'installed') return { kernel, webSearch: this.webSearch } as const
     return {
+      kernel,
       binary: this.codexBinaryPath.trim() || this.detectCodexPaths().binary,
       home: this.codexHomePath.trim() || this.defaults.home,
       providers: this.llmProviders,

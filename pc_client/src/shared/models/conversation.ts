@@ -6,6 +6,7 @@ export const approvalModes = {
   full: { name: '完全访问权限', hint: '可直接修改工作区外的文件并访问网络' },
 }
 export type ApprovalMode = keyof typeof approvalModes
+export type CodexKernel = 'custom' | 'installed'
 export function isApprovalMode(mode: unknown): mode is ApprovalMode {
   return typeof mode === 'string' && Object.hasOwn(approvalModes, mode)
 }
@@ -47,11 +48,12 @@ export type Conversation = {
   archived?: boolean
   updatedAt: string
   messages: TimelineItem[]
-  ontologyThread?: boolean
-  ontologyProtocol?: number
-  ontologyOptOut?: boolean
+  connectorChoices?: Record<string, boolean>
+  connectorKey?: string
   threadId: string | null
   engine: 'codex'
+  codexKernel?: CodexKernel
+  installedModelOverride?: string
   openFilePath?: string
 }
 

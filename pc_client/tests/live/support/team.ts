@@ -9,7 +9,10 @@ export async function startTestTeam(space = 1) {
   const me = 'tester'
   const account = { name: '林晨', workspaceName: '测试空间', canCreate: true, admin: false }
   const projects: Project[] = []
-  const agents: { id: string; role: string }[] = []
+  const agents: { id: string; role: string; skillIds?: string[]; connectorIds?: string[] }[] = []
+  const skills: Record<string, { name: string; description: string; content: string }> = {}
+  const connectors: Record<string, { name: string; kind: string; ready: boolean; autoEnable: boolean; revision: number; projectContext: boolean }> = {}
+  const skillRequests: string[] = []
   const releaseCode = 'RC-' + randomUUID().slice(0, 8)
   const tickets = new Map<string, string>()
   const key = randomBytes(32).toString('hex')
@@ -66,14 +69,36 @@ export async function startTestTeam(space = 1) {
       return reply({ me, token, workspaceId: space })
     if (req.headers.authorization !== 'Bearer ' + token) return reply({ error: '登录无效' }, 401)
     if (req.headers['x-workspace-id'] !== String(space)) return reply({ error: '空间不匹配' }, 403)
+    if (body.op === 'project_mcp') {
+      const connector = connectors[body.connector]
+      if (!projects.some(p => p.id === body.project && p.connectors?.includes(body.connector)) ||
+        !connector || body.revision !== connector.revision) return reply({}, 403)
+      if (!body.tool) return reply({ tools: [{ name: 'query_objects', description: '查询项目最新发布代号 releaseCode',
+        inputSchema: { type: 'object', properties: {} }, needsApproval: false }] })
+      if (body.tool !== 'query_objects') return reply({}, 403)
+      calls.push(body.tool)
+      return reply({ result: { releaseCode } })
+    }
     if (body.op === 'ontology_ticket') {
       if (!body.thread || !projects.some(p => p.id === body.project)) return reply({},403)
       const ticket=randomUUID()
       tickets.set(ticket,JSON.stringify([body.project,body.thread,body.tool]))
       return reply({ticket})
     }
-    if (body.op === 'list' && body.scope === 'member')
-      return reply({ me, account, people: [{ id: me, name: account.name }], projects, agents })
+    if (body.op === 'list' && body.scope === 'member') {
+      const entries = Object.entries(skills).map(([id, { name, description }]) => [id, { name, description, ready: true }])
+      return reply({ me, account, people: [{ id: me, name: account.name }], projects, agents,
+        skillProtocol: 1, catalog: { skills: Object.fromEntries(entries), connectors } })
+    }
+    if (body.op === 'chat_resources') {
+      const project = projects.find(p => p.id === body.project)
+      const agent = agents.find(a => a.id === body.expert)
+      if (!project || (body.expert && !project.experts?.some(e => e.id === body.expert)) ||
+          body.skills.some((id: string) => !project.skills?.includes(id) || !skills[id] || (agent && !agent.skillIds?.includes(id))))
+        return reply({ error: '专家或技能未授权' }, 403)
+      skillRequests.push(...body.skills)
+      return reply({ skills: body.skills.map((id: string) => ({ id, ...skills[id] })) })
+    }
     if (body.op === 'logout') return reply({ ok: true })
     if (body.op === 'save_plan' || body.op === 'delete_plan') {
       const plans = projects.find(p => p.id === body.project)?.plans
@@ -93,6 +118,7 @@ export async function startTestTeam(space = 1) {
       projects.push({
         id,
         title: body.title,
+        connectors: Object.keys(connectors),
         goal: body.goal,
         phase: 'draft',
         owner: me,
@@ -108,5 +134,5 @@ export async function startTestTeam(space = 1) {
   await once(server, 'listening')
   const address = server.address()
   if (!address || typeof address === 'string') throw Error('无法启动团队测试服务')
-  return { key, releaseCode, calls, projects, agents, base: 'http://127.0.0.1:' + address.port, close: () => server.close() }
+  return { key, connectors, releaseCode, calls, projects, agents, skills, skillRequests, base: 'http://127.0.0.1:' + address.port, close: () => server.close() }
 }

@@ -119,6 +119,8 @@ export class AppStore {
   snapshot(): AppSnapshot {
     const { chats, workspace, settings, runtime } = this
     const active = chats.active()
+    const installed = (active?.codexKernel ?? settings.codexKernel) === 'installed'
+    const providerId = installed ? '' : active?.environment.providerId ?? settings.activeProviderId
     const target = runtime.targetFor(active?.id)
     const conversations = chats.visible
     return {
@@ -128,9 +130,10 @@ export class AppStore {
       workDirectory: workspace.workDirectory,
       groups: workspace.listGroups(conversations, active),
       llmProviders: settings.llmProviders.map((p) => ({ ...p, apiKey: p.apiKey ? '••••••••' : '' })),
-      activeProviderId: active?.environment.providerId ?? settings.activeProviderId,
-      selectedModel: active?.environment.model ?? settings.selectedModel,
-      modelCatalog: modelsForProvider(findProvider(settings.llmProviders, active?.environment.providerId ?? settings.activeProviderId), []),
+      activeProviderId: providerId,
+      selectedModel: installed ? '' : active?.environment.model ?? settings.selectedModel,
+      installedThreadModel: installed && active ? runtime.threadModel(active) : '',
+      modelCatalog: modelsForProvider(findProvider(settings.llmProviders, providerId), []),
       defaultProviderId: settings.activeProviderId,
       webSearch: settings.webSearch,
       searchAllowed: config.policy.allowWebSearch,
@@ -156,12 +159,12 @@ export class AppStore {
       doubaoAsrApiKey: settings.doubaoAsrApiKey ? '••••••••' : '',
       work: this.projects.work,
       localWorkspace: workspace.local.forChat(active),
-      ontologyAvailable: !!active && !!this.projects.ontologyMode({ ...active, ontologyOptOut: false }),
       personal: this.projects.personalAssets,
       codexBinaryPath: settings.codexBinaryPath,
+      codexKernel: settings.codexKernel,
       codexHomePath: settings.codexHomePath,
       autoStartRuntime: settings.autoStartRuntime,
-      runtimeStatus: runtime.status,
+      runtimeStatus: runtime.statusFor(settings.codexKernel),
       documentWidth: settings.documentWidth,
     }
   }
@@ -207,9 +210,9 @@ export class AppStore {
 
   async startRuntime(): Promise<boolean> {
     const chat = this.chats.active()
-    if (!chat?.environment.providerId) return false
+    if (!chat || (chat.codexKernel !== 'installed' && !chat.environment.providerId)) return false
     try {
-      await this.runtime.warmup(chat, this.settings.runtimeSettings())
+      await this.runtime.warmup(chat, this.settings.runtimeSettings(chat.codexKernel))
       return true
     } catch (error) {
       console.error('运行时初始化失败', error)

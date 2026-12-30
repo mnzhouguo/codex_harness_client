@@ -6,7 +6,7 @@ import type { AppSnapshot } from '@shared/app_snapshot'
 type Draft = { quotes?: string[]; answers?:Record<string,string>; text: string; files: string[]; error: string }
 export const blankDraft: Draft = { quotes: [], text: '', files: [], error: '' }
 
-type SettingsTab = 'directories' | 'cloud' | 'models' | 'voice'
+type SettingsTab = 'directories' | 'cloud' | 'models' | 'voice' | 'runtime'
 
 type Store = AppSnapshot & {
   drafts: Record<string, Draft>
@@ -30,6 +30,7 @@ const empty: AppSnapshot = {
   llmProviders: [],
   activeProviderId: '',
   selectedModel: '',
+  installedThreadModel: '',
   modelCatalog: [],
   openDocumentPath: null,
   openDocumentText: '',
@@ -47,6 +48,7 @@ const empty: AppSnapshot = {
   doubaoAsrApiKey: '',
   work: { projects: [], error: '连接任务平台…' },
   codexBinaryPath: '',
+  codexKernel: 'custom',
   codexHomePath: '',
   autoStartRuntime: false,
   runtimeStatus: 'idle',

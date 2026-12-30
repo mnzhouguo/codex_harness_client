@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1920" height="1080" viewBox="0 0 1920 1080" role="img" aria-labelledby="title desc" font-family="Noto Sans SC, Source Han Sans SC, Microsoft YaHei, PingFang SC, sans-serif">
+  <title id="title">企业 AI 空间 · 技术架构图</title>
+  <desc id="desc">面向鸿蒙、Windows 和 macOS 的 Flutter 三端目标架构。三端共享界面和业务框架，分别适配平台插件与 Codex 运行时。外部服务提供团队协作、语音识别和模型推理。</desc>
+  <defs>
+    <linearGradient id="blueBand" x1="0%" y1="0%" x2="100%" y2="0%"><stop stop-color="#e7f1ff"/><stop offset="1" stop-color="#f1f7ff"/></linearGradient>
+    <linearGradient id="blueHead" x1="0%" y1="0%" x2="100%" y2="0%"><stop stop-color="#cde3ff"/><stop offset="1" stop-color="#d9ebff"/></linearGradient>
+    <linearGradient id="greenBand" x1="0%" y1="0%" x2="100%" y2="0%"><stop stop-color="#e0f7f3"/><stop offset="1" stop-color="#edfbf7"/></linearGradient>
+    <linearGradient id="greenHead" x1="0%" y1="0%" x2="100%" y2="0%"><stop stop-color="#bcf0e5"/><stop offset="1" stop-color="#d0f6ec"/></linearGradient>
+    <linearGradient id="leftSide" x1="0%" y1="0%" x2="12%" y2="100%"><stop stop-color="#e4f1ff"/><stop offset="1" stop-color="#f2f8ff"/></linearGradient>
+    <linearGradient id="rightSide" x1="0%" y1="0%" x2="12%" y2="100%"><stop stop-color="#dff8f3"/><stop offset="1" stop-color="#f0fcf8"/></linearGradient>
+    <linearGradient id="centerBand" x1="0%" y1="0%" x2="100%" y2="30%"><stop stop-color="#123fcb"/><stop offset="1" stop-color="#1873f4"/></linearGradient>
+    <linearGradient id="ink" x1="0%" y1="0%" x2="86%" y2="25%"><stop stop-color="#1244c5"/><stop offset="1" stop-color="#1768e9"/></linearGradient>
+    <linearGradient id="glass" x1="0%" y1="0%" x2="50%" y2="100%"><stop stop-color="#eaf8ff"/><stop offset="1" stop-color="#94c5ff"/></linearGradient>
+    <linearGradient id="shard" x1="0%" y1="0%" x2="60%" y2="100%"><stop stop-color="#f3fcff"/><stop offset="1" stop-color="#badfff"/></linearGradient>
+    <linearGradient id="primary" x1="0%" y1="0%" x2="75%" y2="100%"><stop stop-color="#519bff"/><stop offset="1" stop-color="#154ad4"/></linearGradient>
+    <linearGradient id="secondary" x1="0%" y1="0%" x2="85%" y2="100%"><stop stop-color="#99ddff"/><stop offset="1" stop-color="#0863fa"/></linearGradient>
+    <linearGradient id="tab" x1="0%" y1="0%" x2="40%" y2="100%"><stop stop-color="#89d6ff"/><stop offset="1" stop-color="#357afa"/></linearGradient>
+    <linearGradient id="paper" x1="0%" y1="0%" x2="80%" y2="100%"><stop stop-color="#fff"/><stop offset="1" stop-color="#eff7ff"/></linearGradient>
+    <linearGradient id="edge"><stop stop-color="#9dcaff"/><stop offset=".25" stop-color="#e4f6ff"/><stop offset=".5" stop-color="#91c3ff"/><stop offset=".78" stop-color="#e5f7ff"/><stop offset="1" stop-color="#8ec1ff"/></linearGradient>
+    <radialGradient id="halo"><stop stop-color="#7eb8ff" stop-opacity=".36"/><stop offset="1" stop-color="#8cc9ff" stop-opacity="0"/></radialGradient>
+    <g id="team"><circle cx="12" cy="7" r="3.3"/><path d="M5.8 20v-1.7a6.2 5.5 0 0 1 12.4 0V20zM5.4 5.2a3 3 0 0 0 0 5.7M4.3 13.1Q1.7 14 1.7 17.6V19h1.5M18.6 5.2a3 3 0 0 1 0 5.7M19.7 13.1q2.6.9 2.6 4.5V19h-1.5"/></g>
+    <g id="layers"><path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></g>
+    <g id="assets"><ellipse cx="12" cy="5.6" rx="8.3" ry="3.4"/><path d="M3.7 5.6v12.8a8.3 3.4 0 0 0 16.6 0V5.6M3.7 12a8.3 3.4 0 0 0 16.6 0"/></g>
+    <g id="monitor"><rect x="1.6" y="3" width="20.8" height="14.2" rx="2"/><path d="M12 17.2v4M7.6 21.2h8.8"/></g>
+    <g id="terminal"><rect x="1.6" y="3.9" width="20.8" height="16.2" rx="2.5"/><path d="m6.1 8.4 3.5 3.5-3.5 3.5M12.5 15.4h5.4"/></g>
+    <g id="cloud"><path d="M6.3 19a5 5 0 0 1-.4-10 6.4 6.4 0 0 1 12.5.3 4.9 4.9 0 0 1-.8 9.7z"/></g>
+    <g id="mic"><rect x="8" y="1.7" width="8" height="13" rx="4"/><path d="M4.5 10.5a7.5 7.5 0 0 0 15 0M12 18v4m-3.4 0h6.8"/></g>
+    <g id="chip"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6" rx=".8"/><path d="M8 2v3m4-3v3m4-3v3M8 19v3m4-3v3m4-3v3M2 8h3m-3 4h3m-3 4h3M19 8h3m-3 4h3m-3 4h3"/></g>
+    <g id="base"><ellipse cx="0" cy="23" rx="102" ry="31" fill="url(#halo)"/><path d="M-75 0v10q0 5 8 8l56 20q11 4 22 0l56-20q8-3 8-8V0" fill="url(#edge)" stroke="#90c5ff"/><path d="M-67-6l56-20q11-4 22 0l56 20q16 6 0 12L11 26q-11 4-22 0L-67 6q-16-6 0-12Z" fill="url(#shard)" stroke="#80b8ff" stroke-width="1.4"/><path d="M-71 2l60 22q11 4 22 0L71 2" fill="none" stroke="#fff" stroke-width="2"/><ellipse cy="-1" rx="58" ry="17" fill="url(#halo)"/></g>
+    <g id="plate"><path d="M-47 0v10l42 19q5 2 10 0l42-19V0" fill="url(#primary)" stroke="#165aed"/><path d="M-44-4-5-21q5-2 10 0L44-4q7 4 0 8L5 21q-5 2-10 0L-44 4q-7-4 0-8Z" fill="url(#tab)" stroke="#478ef9" stroke-width="1.6"/><path d="M-46 2-5 20q5 2 10 0L46 2" fill="none" stroke="#deefff" stroke-width="2"/></g>
+  </defs>
+  <rect width="1920" height="1080" fill="#fff"/>
+  <g id="heading">
+    <text x="49" y="87.55" font-size="64" font-weight="860" fill="url(#ink)" text-anchor="start">企业 AI 空间</text><text x="433" y="87.55" font-size="64" font-weight="850" fill="#102345" text-anchor="start">· 技术架构图</text>
+    <text x="52" y="146.04" font-size="30" font-weight="540" fill="#455e7d" text-anchor="start">Flutter 三端目标架构  ·  鸿蒙（HarmonyOS） / Windows / macOS</text>
+  </g>
+  <g id="illustration" transform="translate(59,0)">
+    <path d="M1324 93H1722" stroke="#cde5ff" stroke-width="7"/><path d="M1324 93H1722" stroke="#7fb8ff" stroke-width="2"/><g fill="#fff" stroke="#70b4ff" stroke-width="3"><circle cx="1423" cy="93" r="4"/><circle cx="1623" cy="93" r="4"/></g>
+    <use xlink:href="#base" transform="translate(1323 119)"/>
+    <use xlink:href="#base" transform="translate(1523 119)"/>
+    <use xlink:href="#base" transform="translate(1723 119)"/>
+    <g id="screen" transform="translate(1323 115) skewY(-16)"><rect x="-23" y="-2" width="47" height="10" rx="4" fill="url(#tab)" stroke="#2b72ef"/><path d="M-10-25v25h20v-25" fill="url(#primary)"/><rect x="-45" y="-91" width="96" height="72" rx="6" fill="url(#primary)" stroke="#2d69e2" stroke-width="2"/><rect x="-51" y="-94" width="96" height="72" rx="6" fill="url(#glass)" stroke="#538efa" stroke-width="2"/><rect x="-45" y="-88" width="84" height="60" rx="3" fill="url(#tab)" stroke="#fff" stroke-width="2"/><path d="M-44-87h53l-41 58h-12z" fill="#fff" opacity=".18"/></g>
+    <g id="stack" transform="translate(1523 95)"><use xlink:href="#plate"/><use xlink:href="#plate" y="-23"/><use xlink:href="#plate" y="-46"/><path d="M-18-46 0-54 18-46 0-38z" fill="#a9e2ff" stroke="white" stroke-width="2.4"/></g>
+    <g id="cloud-service" transform="translate(1723 70) skewY(-14)"><path d="M-35 37a23 23 0 0 1-3-46 32 32 0 0 1 62-3 25 25 0 0 1 2 49Z" fill="url(#primary)" stroke="#236df1" stroke-width="1.6"/><path d="M-29 39a23 23 0 0 1-3-46 32 32 0 0 1 62-3 25 25 0 0 1 2 49Z" fill="url(#glass)" stroke="#4389ff" stroke-width="1.7"/><path d="M-50 11A21 21 0 0 1-30-5a30 30 0 0 1 57-6" fill="none" stroke="#fff" stroke-width="2.5"/></g>
+  </g>
+  <g id="monitor-layer">
+    <rect x="48" y="186" width="1110" height="149" rx="18" fill="url(#blueBand)" stroke="#aacdfb" stroke-width="1.7"/>
+    <use xlink:href="#monitor" transform="translate(86 222.5) scale(3.17)" fill="none" stroke="#1252c6" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/><path d="M198 210v101" fill="none" stroke="#a6c6ed" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="229" y="241.62" font-size="37" font-weight="780" fill="#102345" text-anchor="start">Flutter 界面层</text><text x="1128" y="238.94" font-size="27" font-weight="620" fill="#15438a" text-anchor="end">Dart · Widgets</text>
+    <rect x="229" y="262" width="168.8" height="52" rx="9" fill="#fff"/><text x="313.4" y="297.2" font-size="25" font-weight="620" fill="#122b4c" text-anchor="middle">项目与任务</text>
+    <rect x="411.8" y="262" width="168.8" height="52" rx="9" fill="#fff"/><text x="496.2" y="297.2" font-size="25" font-weight="620" fill="#122b4c" text-anchor="middle">AI 对话</text>
+    <rect x="594.6" y="262" width="168.8" height="52" rx="9" fill="#fff"/><text x="679" y="297.2" font-size="25" font-weight="620" fill="#122b4c" text-anchor="middle">会议纪要</text>
+    <rect x="777.4" y="262" width="168.8" height="52" rx="9" fill="#fff"/><text x="861.8" y="297.2" font-size="25" font-weight="620" fill="#122b4c" text-anchor="middle">资料库</text>
+    <rect x="960.2" y="262" width="168.8" height="52" rx="9" fill="#fff"/><text x="1044.6" y="297.2" font-size="25" font-weight="620" fill="#122b4c" text-anchor="middle">文档预览</text>
+  </g>
+  <g id="ui-events">
+    <path d="M199 353v40m-9-10 9 10 9-10" fill="none" stroke="#1252c6" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/><text x="224" y="382.2" font-size="25" font-weight="580" fill="#122b4c" text-anchor="start">用户操作</text>
+    <text x="605" y="382.57" font-size="26" font-weight="620" fill="#15438a" text-anchor="middle">Dart 方法调用</text>
+    <path d="M864 393v-40m-9 10 9-10 9 10" fill="none" stroke="#1252c6" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/><text x="890" y="382.2" font-size="25" font-weight="580" fill="#122b4c" text-anchor="start">状态更新</text>
+  </g>
+  <g id="flutter-framework">
+    <rect x="48" y="411" width="1110" height="198" rx="18" fill="url(#centerBand)"/>
+    <g transform="translate(83 463)"><path d="M2 47 48 1H77L16 62Z" fill="#fff"/><path d="M24 69 49 44H78L39 83Z" fill="#fff"/><path d="M24 69 39 54 78 94H49Z" fill="#b3e7ff"/><path d="M24 69 39 54 53 69 39 83Z" fill="#f9fcff"/></g>
+    <path d="M198 435v150" fill="none" stroke="#83abff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="229" y="467.62" font-size="37" font-weight="790" fill="#fff" text-anchor="start">Flutter 跨平台业务框架</text><text x="1130" y="464.57" font-size="26" font-weight="590" fill="#f4f9ff" text-anchor="end">AppStore · ChangeNotifier</text>
+    <text x="316" y="523.2" font-size="25" font-weight="580" fill="#fff" text-anchor="middle">账号与会话</text>
+    <text x="490" y="523.2" font-size="25" font-weight="580" fill="#fff" text-anchor="middle">项目与任务</text>
+    <path d="M403 502v24" fill="none" stroke="#8eb7ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="651.5" y="523.2" font-size="25" font-weight="580" fill="#fff" text-anchor="middle">对话管理</text>
+    <path d="M577 502v24" fill="none" stroke="#8eb7ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="800.5" y="523.2" font-size="25" font-weight="580" fill="#fff" text-anchor="middle">会议转写</text>
+    <path d="M726 502v24" fill="none" stroke="#8eb7ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="961" y="523.2" font-size="25" font-weight="580" fill="#fff" text-anchor="middle">文件与资产</text>
+    <path d="M875 502v24" fill="none" stroke="#8eb7ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="1088.5" y="523.2" font-size="25" font-weight="580" fill="#fff" text-anchor="middle">设置</text>
+    <path d="M1047 502v24" fill="none" stroke="#8eb7ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M229 544h901" fill="none" stroke="#6ba2ff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="311" y="583.2" font-size="25" font-weight="620" fill="#fff" text-anchor="middle">权限复核</text>
+    <path d="M397 574h32m-9-8 9 8-9 8" fill="none" stroke="#d6ebff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="534" y="583.2" font-size="25" font-weight="620" fill="#fff" text-anchor="middle">上下文构建</text>
+    <path d="M635 574h32m-9-8 9 8-9 8" fill="none" stroke="#d6ebff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="772" y="583.2" font-size="25" font-weight="620" fill="#fff" text-anchor="middle">运行时调度</text>
+    <path d="M878 574h32m-9-8 9 8-9 8" fill="none" stroke="#d6ebff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="1025" y="583.2" font-size="25" font-weight="620" fill="#fff" text-anchor="middle">审批与结果处理</text>
+  </g>
+  <g id="runtime-events">
+    <path d="M199 627v40m-9-10 9 10 9-10" fill="none" stroke="#1252c6" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/><text x="224" y="656.2" font-size="25" font-weight="580" fill="#122b4c" text-anchor="start">执行请求</text>
+    <text x="605" y="656.57" font-size="26" font-weight="620" fill="#15438a" text-anchor="middle">统一运行时接口</text>
+    <path d="M864 667v-40m-9 10 9-10 9 10" fill="none" stroke="#1252c6" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/><text x="890" y="656.2" font-size="25" font-weight="580" fill="#122b4c" text-anchor="start">流式事件与审批请求</text>
+  </g>
+  <g id="terminal-layer">
+    <rect x="48" y="685" width="1110" height="145" rx="18" fill="url(#blueBand)" stroke="#aacdfb" stroke-width="1.7"/>
+    <use xlink:href="#terminal" transform="translate(86 719.5) scale(3.17)" fill="none" stroke="#1252c6" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/><path d="M198 709v97" fill="none" stroke="#a6c6ed" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="229" y="740.62" font-size="37" font-weight="780" fill="#102345" text-anchor="start">Codex 运行时接入</text><text x="1128" y="737.94" font-size="27" font-weight="620" fill="#15438a" text-anchor="end">按平台适配</text>
+    <rect x="229" y="757" width="214.5" height="52" rx="9" fill="#fff"/><text x="336.25" y="792.2" font-size="25" font-weight="620" fill="#122b4c" text-anchor="middle">会话管理</text>
+    <rect x="457.5" y="757" width="214.5" height="52" rx="9" fill="#fff"/><text x="564.75" y="792.2" font-size="25" font-weight="620" fill="#122b4c" text-anchor="middle">模型调用</text>
+    <rect x="686" y="757" width="214.5" height="52" rx="9" fill="#fff"/><text x="793.25" y="792.2" font-size="25" font-weight="620" fill="#122b4c" text-anchor="middle">工具执行</text>
+    <rect x="914.5" y="757" width="214.5" height="52" rx="9" fill="#fff"/><text x="1021.75" y="792.2" font-size="25" font-weight="620" fill="#122b4c" text-anchor="middle">结果回传</text>
+  </g>
+  <g id="services">
+    <rect x="1370" y="186" width="502" height="644" rx="18" fill="#f7fbff" stroke="#b8d6fb" stroke-width="1.7"/>
+    <path d="M1388 187H1854q17 0 17 17v81h-500v-81q0-17 17-17" fill="url(#blueHead)"/>
+    <use xlink:href="#cloud" transform="translate(1409.5 203.5) scale(2.71)" fill="none" stroke="#1252c6" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><text x="1504" y="249.62" font-size="37" font-weight="770" fill="#102345" text-anchor="start">外部服务</text>
+    <g id="service-team">
+      <rect x="1387" y="303" width="468" height="174" rx="14" fill="url(#greenBand)" stroke="#9bdfd1" stroke-width="1.6"/>
+      <use xlink:href="#team" transform="translate(1416 361) scale(2.42)" fill="none" stroke="#047d72" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M1502 329v122" fill="none" stroke="#a1d9cf" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="1531" y="362.41" font-size="31" font-weight="760" fill="#074e4d" text-anchor="start">团队服务</text>
+      <text x="1532" y="407.46" font-size="23" font-weight="530" fill="#122b4c" text-anchor="start">身份认证与能力授权</text>
+      <text x="1532" y="442.46" font-size="23" font-weight="530" fill="#122b4c" text-anchor="start">项目协作与资产同步</text>
+      <text x="1264" y="431.1" font-size="22" font-weight="650" fill="#15438a" text-anchor="middle">HTTP(S)</text>
+      <path d="M1172 450h183m-172-9-11 9 11 9m161-18 11 9-11 9" fill="none" stroke="#1252c6" stroke-width="3.3" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g id="service-mic">
+      <rect x="1387" y="495" width="468" height="148" rx="14" fill="url(#greenBand)" stroke="#9bdfd1" stroke-width="1.6"/>
+      <use xlink:href="#mic" transform="translate(1416 540) scale(2.42)" fill="none" stroke="#047d72" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M1502 521v96" fill="none" stroke="#a1d9cf" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="1531" y="556.41" font-size="31" font-weight="760" fill="#074e4d" text-anchor="start">语音识别服务</text>
+      <text x="1532" y="602.46" font-size="23" font-weight="530" fill="#122b4c" text-anchor="start">实时音频转写</text>
+      <text x="1264" y="546.1" font-size="22" font-weight="650" fill="#15438a" text-anchor="middle">WebSocket</text>
+      <path d="M1172 565h183m-172-9-11 9 11 9m161-18 11 9-11 9" fill="none" stroke="#1252c6" stroke-width="3.3" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g id="service-chip">
+      <rect x="1387" y="661" width="468" height="151" rx="14" fill="url(#greenBand)" stroke="#9bdfd1" stroke-width="1.6"/>
+      <use xlink:href="#chip" transform="translate(1416 707.5) scale(2.42)" fill="none" stroke="#047d72" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M1502 687v99" fill="none" stroke="#a1d9cf" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="1531" y="723.91" font-size="31" font-weight="760" fill="#074e4d" text-anchor="start">模型服务</text>
+      <text x="1532" y="769.96" font-size="23" font-weight="530" fill="#122b4c" text-anchor="start">推理与流式响应</text>
+      <text x="1264" y="733.1" font-size="22" font-weight="650" fill="#15438a" text-anchor="middle">Responses API</text>
+      <path d="M1172 752h183m-172-9-11 9 11 9m161-18 11 9-11 9" fill="none" stroke="#1252c6" stroke-width="3.3" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </g>
+  <g id="platforms">
+    <rect x="48" y="852" width="1824" height="117" rx="16" fill="url(#blueBand)" stroke="#aacdfb" stroke-width="1.6"/>
+    <use xlink:href="#layers" transform="translate(93 880) scale(2.5)" fill="none" stroke="#1252c6" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><text x="196" y="922.51" font-size="34" font-weight="740" fill="#102345" text-anchor="start">平台适配层</text>
+    <path d="M414 875v71" fill="none" stroke="#a6c6ee" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="657" y="899.41" font-size="31" font-weight="755" fill="#102345" text-anchor="middle">鸿蒙 HarmonyOS</text><text x="657" y="942.83" font-size="24" font-weight="535" fill="#25466a" text-anchor="middle">OHOS 适配与原生插件</text>
+    <path d="M900 875v71" fill="none" stroke="#a6c6ee" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="1143" y="899.41" font-size="31" font-weight="755" fill="#102345" text-anchor="middle">Windows</text><text x="1143" y="942.83" font-size="24" font-weight="535" fill="#25466a" text-anchor="middle">Windows Runner 与插件</text>
+    <path d="M1386 875v71" fill="none" stroke="#a6c6ee" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="1629" y="899.41" font-size="31" font-weight="755" fill="#102345" text-anchor="middle">macOS</text><text x="1629" y="942.83" font-size="24" font-weight="535" fill="#25466a" text-anchor="middle">macOS Runner 与插件</text>
+  </g>
+  <g id="storage">
+    <rect x="48" y="982" width="1824" height="61" rx="13" fill="#f1f6fc" stroke="#cbdff5" stroke-width="1.5"/>
+    <use xlink:href="#assets" transform="translate(105 994) scale(1.5)" fill="none" stroke="#1252c6" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><text x="196" y="1021.57" font-size="26" font-weight="720" fill="#102345" text-anchor="start">本地存储</text><path d="M414 999v27" fill="none" stroke="#bad1e8" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="1143" y="1020.83" font-size="24" font-weight="540" fill="#122b4c" text-anchor="middle">客户端数据与会话记录　　·　　工作目录与交付成果　　·　　引擎配置与执行记录</text>
+  </g>
+</svg>

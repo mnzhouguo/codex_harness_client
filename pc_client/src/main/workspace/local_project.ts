@@ -38,7 +38,7 @@ function configure(input: PathInput, suggestedRoot: string, old: LocalWorkspace)
     ? old.items.filter(i => existsSync(itemPath(paths.ai, i.kind, i.name))) : []
   const defaultExpert = items.some(i => i.kind === 'experts' && i.name === old.defaultExpert)
     ? old.defaultExpert : undefined
-  return { ontologyMode: old.ontologyMode, configured: true, overrides, paths, suggestedRoot, items, defaultExpert, cloudExpert: old.cloudExpert }
+  return { configured: true, overrides, paths, suggestedRoot, items, defaultExpert, cloudExpert: old.cloudExpert }
 }
 
 function ensureSubdir(path: string) {
@@ -79,9 +79,15 @@ export class LocalProjects {
     const data: LocalWorkspace = saved ? JSON.parse(saved) : {
       configured: false, suggestedRoot, overrides: {}, paths: directoryDefaults(suggestedRoot, {}), items: [],
     }
-    if (!['auto', 'off', 'bridge'].includes(data.ontologyMode ?? 'auto')) data.ontologyMode = 'auto'
+    data.paths.room ??= directoryDefaults(data.paths.root, data.overrides).room
     this.cache.set(key, data)
     return data
+  }
+
+  roomDirectory(key: string) {
+    const path = this.get(key).paths.room
+    if (ensure(path) !== path) throw Error('对话的文件存储目录已变化，请重新设置')
+    return path
   }
 
   forChat(chat?: Conversation) {
@@ -124,12 +130,15 @@ export class LocalProjects {
   update(key: string, action: LocalAction) {
     const old = this.get(key)
     let next: LocalWorkspace = { ...old }
-    if (action.op === 'configure') next = configure(action.paths, old.suggestedRoot, old)
-    else if (action.op === 'ontology') {
-      if (!['auto', 'off', 'bridge'].includes(action.mode)) throw Error('无效的本体模式')
-      next.ontologyMode = action.mode
-    } else if (action.op === 'reset') {
-      next = { ontologyMode: old.ontologyMode, configured: false, suggestedRoot: old.suggestedRoot, paths: directoryDefaults(old.suggestedRoot, {}), overrides: {}, items: [] }
+    if (action.op === 'roomDirectory') {
+      next.overrides = { ...old.overrides }
+      if (action.path?.trim()) next.overrides.room = ensure(action.path.trim())
+      else delete next.overrides.room
+      next.paths = { ...old.paths, room: directoryDefaults(old.paths.root, next.overrides).room }
+      if (ensure(next.paths.room) !== next.paths.room) throw Error('请选择实际目录')
+    } else if (action.op === 'configure') next = configure(action.paths, old.suggestedRoot, old)
+    else if (action.op === 'reset') {
+      next = { configured: false, suggestedRoot: old.suggestedRoot, paths: directoryDefaults(old.suggestedRoot, {}), overrides: {}, items: [] }
     } else {
       if (!old.configured) throw Error('请先保存存储目录')
       if (action.op === 'default') {

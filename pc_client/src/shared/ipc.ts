@@ -36,6 +36,8 @@ export const IpcChannels = {
   brainstormPick: 'brainstorm:pick',
   modelSelect: 'model:select',
   runtimeDetect: 'runtime:detect',
+  runtimeDefaultModel: 'runtime:default-model',
+  runtimeModels: 'runtime:models',
   runtimeStop: 'runtime:stop',
 } as const
 

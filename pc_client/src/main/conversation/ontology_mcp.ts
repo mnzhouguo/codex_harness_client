@@ -33,7 +33,7 @@ export async function callOntology(name: string, args: Record<string, unknown>, 
     })
     if (!res.ok) throw Error('本体服务不可用')
     if (id === undefined) return
-    const msg = await res.json()
+    const msg = await res.json() as { id: number; jsonrpc: string; error?: unknown; result?: Record<string, any> }
     if (msg.result?.isError && msg.result.structuredContent?.error)
       throw Error(msg.result.structuredContent.error)
     if (msg.id !== id || msg.jsonrpc !== '2.0' || msg.error || msg.result?.isError)
@@ -48,5 +48,6 @@ export async function callOntology(name: string, args: Record<string, unknown>, 
   if (init?.protocolVersion !== options.protocol) throw Error('不支持的 MCP 版本')
   await rpc('notifications/initialized', {})
   const response = await rpc('tools/call', { name, arguments: args }, 2)
+  if (!response?.structuredContent) throw Error('本体服务未返回结果')
   return response.structuredContent
 }

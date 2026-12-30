@@ -1,11 +1,13 @@
-import { Paperclip, Folder, Bot, Hammer, Link2, X } from 'lucide-react'
+import { ComposerTools } from './ComposerTools'
+import { X } from 'lucide-react'
+import { projectSkills, skillLabel } from '@shared/models/project_skills'
 import { ApprovalPicker } from './ApprovalPicker'
 import { useEffect, useMemo, useState } from 'react'
 import { activeConversation, blankDraft, useAppStore } from '../../stores/app_store'
 import { cn } from '../../lib/utils'
 import { QuotedMessage } from './ReaderLink'
 import { TurnPromptPanel } from './TurnPromptPanel'
-import { ModelPicker } from './ModelPicker'
+import { InstalledModelPicker, ModelPicker } from './ModelPicker'
 import { FileTypeIcon } from '../preview/FileTypeIcon'
 import { WorkspaceIcon } from '../ui/WorkspaceIcon'
 import { MaterialIcon } from '../ui/MaterialIcon'
@@ -23,11 +25,11 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
   const { turnRunning: running, pendingPrompt: prompt, runTarget, composerDraft, editDraft } = state
   const conv = activeConversation(state)
   const id = conv?.id ?? ''
-  const needsModel = !state.selectedModel || !state.llmProviders.some(p => p.id === state.activeProviderId && p.apiKey)
+  const installed = conv?.codexKernel === 'installed'
+  const needsModel = !installed && (!state.selectedModel || !state.llmProviders.some(p => p.id === state.activeProviderId && p.apiKey))
   const project = conv?.environment.project
   const { text, files, error, quotes = [] } = state.drafts[id] ?? blankDraft
   const message = [...quotes, text].filter(Boolean).join('\n\n')
-  const [menu, setMenu] = useState(false)
   const [expertMenu, setExpertMenu] = useState(false)
   const [checkingExperts, setCheckingExperts] = useState(false)
   const tokens = useMemo(() => contextTokens(conv?.messages ?? [], message), [conv?.messages, message])
@@ -39,9 +41,8 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
   }, [id, composerDraft, running, editDraft])
 
   useEffect(() => {
-    if (!menu && !expertMenu) return
+    if (!expertMenu) return
     const close = () => {
-      setMenu(false)
       setExpertMenu(false)
     }
     const escape = (e: KeyboardEvent) => {
@@ -53,27 +54,28 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
       window.removeEventListener('mousedown', close)
       window.removeEventListener('keydown', escape)
     }
-  }, [menu, expertMenu])
+  }, [expertMenu])
 
   const [index, setIndex] = useState(0)
   const [dismissed, setDismissed] = useState('')
-  const query = text.match(/(?:^|\s)([@/])([^\s]*)$/)
+  const query = text.match(/(?:^|\s)([@/])([^\s「」]*)$/)
   const current = state.work.projects?.find((p) => p.id === project?.projectId)
   const experts = state.work.agents?.filter((a) => project?.expertIds.includes(a.id)) ?? []
   const selectedExpert = conv?.environment.expertEmployeeId
   const unavailable = selectedExpert && !experts.some(a => a.id === selectedExpert)
   const local = project ? state.localWorkspace : undefined
   const localExperts = local?.items.filter(i => i.kind === 'experts') ?? []
-  const localSkills = local?.items.filter(i => i.kind === 'skills') ?? []
-  const items =
+  const skills = conv && project
+    ? projectSkills(state.work, conv.environment, local)
+    : []
+  const items: { name: string; value: string; source?: string; description?: string }[] =
     !query || dismissed === text
       ? []
       : (query[1] === '/'
-          ? [...localSkills.map(i => ({ name: i.name + ' · 本机', value: i.name, local: true })),
-            ...(project?.skillIds ?? []).flatMap((key) => {
-              const skill = state.work.catalog?.skills[key]
-              return skill ? [{ name: skill.name, value: skill.description }] : []
-            })]
+          ? skills.map(skill => ({
+              name: skillLabel(skill, skills), value: skill.local ? '本地技能' : '技能',
+              source: skill.local ? '本机' : skill.owner ? '专属' : '共享', description: skill.description,
+            }))
           : [
               ...(local ? [
                 { name: '本机资料', value: local.paths.documents },
@@ -89,15 +91,16 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
             ]
         )
           .filter((item) => item.name.toLowerCase().includes(query[2].toLowerCase()))
-          .slice(0, 6)
-  const pick = (item: { name: string; value: string; local?: boolean }) => {
-    editDraft(id, {
-      text: text.slice(0, text.lastIndexOf(query![1])) + query![1] + (item.local ? '本地技能' : item.name) + '「' + item.value + '」 ',
-    })
+          .slice(0, query[1] === '/' ? skills.length : 6)
+  useEffect(() => {
+    document.querySelector('.skill-suggestions [aria-pressed=true]')?.scrollIntoView({ block: 'nearest' })
+  }, [index])
+  const pick = (item: (typeof items)[number]) => {
+    const token = 'source' in item ? '/' + item.value + '「' + item.name + '」' : '@' + item.name + '「' + item.value + '」'
+    editDraft(id, { text: text.slice(0, text.lastIndexOf(query![1])) + token + ' ', error: '' })
     setIndex(0)
   }
   const toggleExperts = () => {
-    setMenu(false)
     setExpertMenu(!expertMenu)
     if (expertMenu || !project || checkingExperts || experts.length) return
     setCheckingExperts(true)
@@ -111,6 +114,33 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
       .saveSettings({ conversationId: id, chatEdit: { expert, localExpert } })
       .catch((e) => editDraft(id, { error: String(e) }))
   }
+  const expertOptions = <>
+    {skills.length > 0 && <small>可用技能 {skills.length} · 自动匹配或输入 / 指定</small>}
+    <button type="button" onClick={() => chooseExpert('')}>
+      {!conv?.environment.expertEmployeeId && !conv?.environment.localExpert && <WorkspaceIcon name="check" size={16} />}{' '}
+      不指定专家
+    </button>
+    {experts.map((a) => (
+      <button key={a.id} type="button" onClick={() => chooseExpert(a.id)}>
+        {conv?.environment.expertEmployeeId === a.id && (
+          <WorkspaceIcon name="check" size={16} />
+        )}
+        {a.role}
+      </button>
+    ))}
+    {localExperts.map(i => (
+      <button key={'local-' + i.name} type="button" onClick={() => chooseExpert('', i.name)}>
+        {conv?.environment.localExpert === i.name && <WorkspaceIcon name="check" size={16} />}
+        {i.name} · 本机
+      </button>
+    ))}
+    {!experts.length && !localExperts.length && <small>
+      {checkingExperts ? '正在核对专家授权…'
+        : state.work.error ? '暂时无法核对授权，请刷新项目'
+        : project?.taskId ? '当前任务没有可用专家'
+        : project ? '当前账号在此项目中没有可用专家' : '请在项目对话中选择专家'}
+    </small>}
+  </>
   const permissions = conv && <ApprovalPicker key={id} chat={conv} />
   if (prompt) return <TurnPromptPanel key={id + prompt.requestId} />
 
@@ -151,7 +181,6 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
   const canSend = text.trim().length > 0 || files.length > 0
   const canStop = running && !canSend
   const attach = (kind: 'file' | 'folder') => {
-    setMenu(false)
     const pick = kind === 'file' ? window.api.pickFile() : window.api.openDirectory()
     void pick
       .then((picked) => {
@@ -170,14 +199,15 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
           {query && dismissed !== text && !items.length && (
             <small className="suggest-empty" role="status">
               {query[1] === '/'
-                ? project?.skillIds.length
+                ? skills.length
                   ? '没有匹配的技能'
-                  : '当前对话没有可用的项目技能'
+                  : selectedExpert ? '这位专家没有可用技能，请检查专家关联和项目授权' : '当前对话没有可用的项目技能'
                 : '没有匹配的文件或项目资料'}
             </small>
           )}
           {items.length > 0 && (
-            <div className="suggest-list">
+            <div className={cn('suggest-list', query?.[1] === '/' && 'skill-suggestions')}>
+              {query?.[1] === '/' && <small>模型会按需选用技能，也可以手动指定多项</small>}
               {items.map((item, i) => (
                 <button
                   key={i}
@@ -186,7 +216,11 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => pick(item)}
                 >
-                  {item.name}
+                  {'source' in item ? <>
+                    <strong>{item.name}</strong>
+                    <span title={item.description}>{item.description}</span>
+                    <small>{item.source}</small>
+                  </> : item.name}
                 </button>
               ))}
             </div>
@@ -263,66 +297,21 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
           />
           <div className="composer-bar">
             <div className="composer-left">
-              <div className="attach-wrap" onMouseDown={(e) => e.stopPropagation()}>
-                <button
-                  type="button"
-                  className="ghost"
-                  title="新增文件"
-                  aria-expanded={menu}
-                  onClick={() => {
-                    setExpertMenu(false)
-                    setMenu(!menu)
-                  }}
-                >
-                  {menu ? <X size={16} /> : <WorkspaceIcon name="plusComposer" size={20} />}
-                </button>
-                {menu && (
-                  <div className="attach-menu">
-                    <button type="button" onClick={() => attach('file')}>
-                      <Paperclip size={16} />
-                      添加文件
-                    </button>
-                    <button type="button" onClick={() => attach('folder')}>
-                      <Folder size={16} />
-                      引用文件夹
-                    </button>
-                    <hr />
-                    <button
-                      onClick={toggleExperts}
-                      disabled={running}
-                    >
-                      <Bot size={16} />
-                      专家
-                    </button>
-                    <button
-                      onClick={() => {
-                        setMenu(false)
-                        editDraft(id, { text: text + (text ? ' ' : '') + '/' })
-                        document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus()
-                      }}
-                    >
-                      <Hammer size={16} />
-                      技能
-                    </button>
-                    <button
-                      onClick={() => {
-                        setMenu(false)
-                        state.setDeliveryTab('运行环境')
-                        state.setDeliveryVisible(true)
-                      }}
-                    >
-                      <Link2 size={16} />
-                      连接器
-                    </button>
-                  </div>
-                )}
-              </div>
+              {conv && <ComposerTools key={id} chat={conv} attach={attach} running={running} experts={expertOptions}
+                skills={skills.length ? skills.map(skill => {
+                  const label = skillLabel(skill, skills)
+                  return <button type="button" key={skill.id} title={skill.description} onClick={() => {
+                    const token = '/' + (skill.local ? '本地技能' : '技能') + '「' + label + '」 '
+                    editDraft(id, { text: text + (text ? ' ' : '') + token, error: '' })
+                    document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus()
+                  }}>{label}</button>
+                }) : <small>{project ? '当前对话没有可用技能' : '请在项目对话中选择技能'}</small>} />}
               <div className="expert-wrap" onMouseDown={(e) => e.stopPropagation()}>
                 {(project || conv?.environment.expertRole) && (
                   <button
                     type="button"
                     className="expert-chip"
-                    title="选择本对话专家（能力随专家隔离）"
+                    title="选择本对话专家"
                     disabled={running}
                     aria-expanded={expertMenu}
                     onClick={toggleExperts}
@@ -336,39 +325,10 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
                 )}
                 {expertMenu && (
                   <div className="attach-menu expert-menu">
-                    <button type="button" onClick={() => chooseExpert('')}>
-                      {!conv?.environment.expertEmployeeId && !conv?.environment.localExpert && <WorkspaceIcon name="check" size={16} />}{' '}
-                      不指定专家
-                    </button>
-                    {experts.map((a) => (
-                      <button key={a.id} type="button" onClick={() => chooseExpert(a.id)}>
-                        {conv?.environment.expertEmployeeId === a.id && (
-                          <WorkspaceIcon name="check" size={16} />
-                        )}
-                        {a.role}
-                      </button>
-                    ))}
-                    {localExperts.map(i => (
-                      <button key={'local-' + i.name} type="button" onClick={() => chooseExpert('', i.name)}>
-                        {conv?.environment.localExpert === i.name && <WorkspaceIcon name="check" size={16} />}
-                        {i.name} · 本机
-                      </button>
-                    ))}
-                    {!experts.length && !localExperts.length && <small>
-                      {checkingExperts ? '正在核对专家授权…'
-                        : state.work.error ? '暂时无法核对授权，请刷新项目'
-                        : project?.taskId ? '当前任务没有可用专家'
-                        : project ? '当前账号在此项目中没有可用专家' : '请在项目对话中选择专家'}
-                    </small>}
+                    {expertOptions}
                   </div>
                 )}
               </div>
-              {state.ontologyAvailable && conv && <button type="button" className="ontology-mode"
-                aria-pressed={!conv.ontologyOptOut} disabled={running} title={conv.ontologyOptOut ? '切换到本体查询与变更预览' : '切换到常规文件工具'}
-                onClick={() => void window.api.saveSettings({ conversationId: id, ontologyOptOut: !conv.ontologyOptOut })
-                  .then(state.hydrate).catch(e => editDraft(id, { error: String(e) }))}>
-                {conv.ontologyOptOut ? '文件工具' : '项目本体'}
-              </button>}
               {!expanded && permissions}
             </div>
             <div className="composer-right">
@@ -389,7 +349,9 @@ export function ChatComposer({ expanded = false }: { expanded?: boolean }) {
                   </svg>
                 </span>
               )}
-              {needsModel
+              {installed
+                ? <InstalledModelPicker key={id + ':' + conv.environment.cwd} chatId={id} override={conv.installedModelOverride} expanded={expanded} />
+                : needsModel
                 ? <button type="button" className="model-btn" onClick={() => state.setSettingsOpen(true, 'models')}>配置模型</button>
                 : <ModelPicker expanded={expanded} />}
               {running && canSend && (

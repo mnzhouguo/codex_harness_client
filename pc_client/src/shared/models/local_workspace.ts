@@ -1,8 +1,8 @@
-import type { OntologyMode } from './project'
 export const directoryNames = {
   root: '项目根目录',
   work: '项目工作目录',
   documents: '本机资料',
+  room: '对话的文件存储目录',
   outputs: '交付成果',
   templates: '文档模板',
   ai: 'AI 能力',
@@ -21,7 +21,6 @@ export type LocalItem = {
   revision: string
 }
 export type LocalWorkspace = {
-  ontologyMode?: OntologyMode
   paths: LocalPaths
   overrides: PathInput
   suggestedRoot: string
@@ -31,8 +30,8 @@ export type LocalWorkspace = {
   cloudExpert?: string
 }
 export type LocalAction =
+  | { op: 'roomDirectory'; path?: string }
   | { op: 'configure'; paths: PathInput }
-  | { op: 'ontology'; mode: OntologyMode }
   | { op: 'reset' }
   | { op: 'default'; expert?: string; cloudExpert?: string }
   | { op: 'save'; kind: LocalKind; name: string; content: string; enabled: boolean; revision?: string }
@@ -52,6 +51,7 @@ export function directoryDefaults(root: string, overrides: PathInput): LocalPath
     root,
     work: overrides.work || child(root, 'workspace'),
     documents: overrides.documents || child(root, 'documents'),
+    room: overrides.room || child(root, 'chat-files'),
     outputs: overrides.outputs || child(root, 'outputs'),
     templates: overrides.templates || child(root, 'templates'),
     ai,

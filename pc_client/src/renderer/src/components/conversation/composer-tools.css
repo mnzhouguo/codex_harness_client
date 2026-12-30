@@ -1,0 +1,135 @@
+.composer-plus { anchor-name: --composer-plus; }
+.attach-wrap > .composer-plus[aria-expanded=true] { background: #f0f0f0; border-color: transparent; }
+.composer-tools, .tool-flyout {
+  position: fixed;
+  margin: 0;
+  overflow: visible;
+  box-sizing: border-box;
+  padding: 8px;
+  border: 1px solid #dedede;
+  border-radius: 16px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 6px 24px #0000000d, 0 2px 5px #00000008;
+  font-size: 14px;
+  line-height: 20px;
+}
+.composer-tools {
+  position-anchor: --composer-plus;
+  inset: auto;
+  bottom: calc(anchor(top) + 8px);
+  left: anchor(left);
+  position-try-fallbacks: flip-block;
+  width: 200px;
+}
+.composer-tools button, .connector-footer a {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  min-height: 34px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 9px;
+  gap: 9px;
+  overflow-wrap: anywhere;
+}
+.composer-tools svg { flex: none; }
+.composer-tools > button > svg:first-child { color: #505050; }
+.composer-tools > button > svg:last-child:not(:first-child) { margin-left: auto; color: #888; }
+.composer-tools hr { height: 1px; border: 0; background: #eee; margin: 7px 0; }
+.composer-tools button:enabled:is(:hover, :focus-visible), .composer-tools > button[aria-expanded=true],
+.connector-footer a:is(:hover, :focus-visible), .connector-row:has(button:enabled):hover { background: #f1f1f1; }
+.composer-tools button:disabled { opacity: .55; cursor: default; }
+.tool-flyout {
+  width: 240px;
+  display: flex;
+  flex-direction: column;
+  max-height: min(392px, 100dvh - 16px);
+  z-index: 1;
+}
+.tool-options { overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; min-height: 0; }
+.tool-options > small, .tool-empty, .tool-hint {
+  display: block;
+  padding: 6px 8px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+.tool-empty { padding-block: 18px; text-align: center; }
+.connector-search {
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: 32px;
+  gap: 4px;
+  padding: 0 8px;
+  margin-bottom: 7px;
+  border-radius: 9px;
+  background: #f7f7f7;
+  color: #858585;
+}
+.connector-search:focus-within { box-shadow: inset 0 0 0 1px #dedede; }
+.connector-search input {
+  background: transparent;
+  color: var(--ink);
+  border: 0;
+  padding: 0;
+  min-width: 0;
+  flex: 1;
+  outline: 0;
+  font-size: 13px;
+}
+.connector-search input::placeholder { color: #aaa; }
+.composer-tools .connector-search button {
+  justify-content: center;
+  padding: 0;
+  min-height: 22px;
+  width: 22px;
+}
+.connector-row { position: relative; border-radius: 9px; }
+.connector-option { gap: 8px; }
+.connector-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  height: 17px;
+  width: 17px;
+  background: #0c9c86;
+  font-size: 11px;
+  font-weight: 600;
+  color: white;
+  border-radius: 5px;
+}
+.connector-name { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.connector-name small { display: block; overflow: hidden; text-overflow: ellipsis; }
+.connector-option small { color: var(--ink-muted); font-size: 12px; }
+.connector-connect { display: flex; align-items: center; gap: 3px; }
+.connector-switch { flex: none; width: 26px; height: 16px; padding: 2px; background: #e6e6e6; border-radius: 20px; }
+.connector-switch::before {
+  display: block;
+  content: '';
+  width: 12px;
+  height: 12px;
+  background: #fff;
+  border-radius: 50%;
+  box-shadow: 0 1px 2px #0001;
+  transition: transform .14s ease;
+}
+[aria-checked=true] .connector-switch { background: #0abf9c; }
+[aria-checked=true] .connector-switch::before { transform: translateX(10px); }
+.connector-row:has(.connector-reset) .connector-name { padding-right: 20px; }
+.connector-row .connector-reset {
+  position: absolute;
+  right: 38px;
+  top: 6px;
+  width: 22px;
+  padding: 0;
+  min-height: 22px;
+  color: var(--ink-muted);
+}
+.connector-spinner { animation: connector-spin .8s linear infinite; color: #0abf9c; }
+@keyframes connector-spin { to { transform: rotate(360deg); } }
+.connector-footer { border-top: 1px solid #eee; padding-top: 5px; margin-top: 7px; }
+.connector-footer a { text-decoration: none; }

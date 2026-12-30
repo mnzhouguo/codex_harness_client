@@ -1,14 +1,11 @@
 import { validDestination, type Asset } from '@shared/models/project_asset'
 import { ask, notify } from '../AppDialog'
-import { useLayoutEffect, useRef, useState, type DragEvent, type MouseEvent } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type DragEvent, type MouseEvent } from 'react'
 import {
-  ChevronDown,
-  ChevronRight,
   FilePlus2,
   Folder,
   FolderOpen,
   FolderPlus,
-  Files,
   RefreshCw,
   Search,
   Upload,
@@ -21,10 +18,11 @@ import { AssetDocument, assetName, assetSize, discardAssetDrafts, hasAssetDraft 
 import type { Project } from '@shared/models/project'
 import { projectDate } from './ProjectDetails'
 import { accept, CreateAssetDialog, type AssetCreation } from './CreateAssetDialog'
-import './assets.css'
+import { AssetTree, indexAssets } from './AssetTree'
 
 type Menu = { item?: Asset; x: number; y: number }
 type Props = {
+  initialId?: string
   assets: Asset[]
   project: string
   title: string
@@ -32,9 +30,13 @@ type Props = {
   status?: string
   conflict?: Project['assetConflict']
 }
-export function ProjectAssets({ assets, project, title, owner, status, conflict }: Props) {
+export function ProjectAssets({ initialId, assets, project, title, owner, status, conflict }: Props) {
   const scope = useAppStore((s) => [s.cloudBaseUrl, s.cloudWorkspaceId, s.work.me, project].join('/'))
-  const [selected, select] = useState(() => assets.find((a) => a.kind === 'file')?.id ?? '')
+  const [selected, select] = useState(() => initialId ?? assets.find((a) => a.kind === 'file')?.id ?? '')
+  const treePanel = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (initialId) treePanel.current?.querySelector('[aria-current=true]')?.scrollIntoView?.({ block: 'nearest' })
+  }, [initialId])
   const [editing, setEditing] = useState(false)
   const [opened, expand] = useState<Set<string>>(
     () => new Set(assets.filter((a) => a.kind === 'folder').map((a) => a.id)),
@@ -59,24 +61,8 @@ export function ProjectAssets({ assets, project, title, owner, status, conflict 
     el.style.left = Math.max(4, Math.min(menu.x, innerWidth - el.offsetWidth - 4)) + 'px'
     el.style.top = Math.max(4, Math.min(menu.y, innerHeight - el.offsetHeight - 4)) + 'px'
   }, [menu])
-  const names = new Set<string>()
-  const duplicates = new Set<string>()
-  const children = new Map<string, Asset[]>()
-  for (const a of assets) {
-    if (names.has(a.name)) duplicates.add(a.name)
-    names.add(a.name)
-    const dir = a.parent || ''
-    if (!children.has(dir)) children.set(dir, [])
-    children.get(dir)!.push(a)
-  }
-  for (const items of children.values()) {
-    items.sort(
-      (a, b) =>
-        (a.sortIndex ?? Infinity) - (b.sortIndex ?? Infinity) ||
-        Number(b.kind === 'folder') - Number(a.kind === 'folder') ||
-        a.name.localeCompare(b.name, 'zh-CN', { numeric: true }),
-    )
-  }
+  const index = useMemo(() => indexAssets(assets), [assets])
+  const { children } = index
   const contents = children.get(parent) ?? []
   function choose(a: Asset, reveal = false) {
     const next = new Set(opened)
@@ -226,61 +212,32 @@ export function ProjectAssets({ assets, project, title, owner, status, conflict 
   function open(action: AssetCreation['action'], files: File[] = [], destination = parent) {
     setDialog({ action, parent: destination, files })
   }
-  function row(a: Asset, depth: number) {
-    const dir = a.kind === 'folder'
-    const expanded = opened.has(a.id)
-    const Icon = expanded ? FolderOpen : Folder
-    const Toggle = expanded ? ChevronDown : ChevronRight
-    const name = assetName(a)
-    return (
-      <li key={a.id}>
-        <button
-          type="button"
-          className="asset-item"
-          style={{ paddingLeft: 10 + Math.min(depth, 7) * 14 }}
-          aria-current={selected === a.id ? 'true' : undefined}
-          aria-expanded={dir && !term ? expanded : undefined}
-          onClick={() => choose(a)}
-          onContextMenu={(e) => context(e, a)}
-          onKeyDown={(e) => {
-            if (e.key === 'Delete' && !e.repeat) void remove(a)
-          }}
-          draggable={owner && !busy && !term}
-          onDragStart={(e) => {
-            drag.current = a
-            e.dataTransfer.effectAllowed = 'move'
-            e.dataTransfer.setData('application/x-project-asset', a.id)
-          }}
-          {...dropTarget(a)}
-          onDragEnd={() => {
-            drag.current = null
-            setDrop(undefined)
-          }}
-          title={name + ' · ' + projectDate(a.updatedAt)}
-        >
-          {dir ? (
-            <>
-              <Toggle size={13} />
-              <Icon className="asset-folder" size={18} />
-            </>
-          ) : (
-            <>
-              <span className="asset-indent" />
-              <FileTypeIcon path={name} size={19} />
-            </>
-          )}
-          <span className="asset-label">
-            <span>{a.name}</span>
-            {duplicates.has(a.name) && <time>{projectDate(a.updatedAt)}</time>}
-          </span>
-        </button>
-        {!term && dir && expanded && tree(a.id, depth + 1)}
-      </li>
-    )
-  }
-  function tree(id: string, depth: number): React.ReactNode {
-    const items = children.get(id) ?? []
-    return items.length ? <ul>{items.map((a) => row(a, depth))}</ul> : null
+  function treeButton(a?: Asset): ButtonHTMLAttributes<HTMLButtonElement> {
+    if (!a) return {
+      ...dropTarget(),
+      onContextMenu: e => context(e),
+      'aria-current': !current || undefined,
+      onClick: () => select(''),
+    }
+    return {
+      'aria-current': selected === a.id || undefined,
+      onClick: () => choose(a),
+      onContextMenu: e => context(e, a),
+      onKeyDown: e => {
+        if (e.key === 'Delete' && !e.repeat) void remove(a)
+      },
+      draggable: owner && !busy && !term,
+      onDragStart: e => {
+        drag.current = a
+        e.dataTransfer.effectAllowed = 'move'
+        e.dataTransfer.setData('application/x-project-asset', a.id)
+      },
+      ...dropTarget(a),
+      onDragEnd: () => {
+        drag.current = null
+        setDrop(undefined)
+      },
+    }
   }
   return (
     <div className="asset-space">
@@ -347,24 +304,9 @@ export function ProjectAssets({ assets, project, title, owner, status, conflict 
             <RefreshCw size={15} />
           </button>
         </div>
-        <div className="asset-tree" aria-busy={busy}>
-          {term ? (
-            <ul>{matches.map((a) => row(a, 0))}</ul>
-          ) : (
-            <>
-              <button
-                className="asset-item root"
-                {...dropTarget()}
-                onContextMenu={(e) => context(e)}
-                aria-current={!current ? 'true' : undefined}
-                onClick={() => select('')}
-              >
-                <Files size={16} />
-                全部文件
-              </button>
-              {tree('', 0)}
-            </>
-          )}
+        <div ref={treePanel} className="asset-tree" aria-busy={busy}>
+          <AssetTree index={index} isOpen={id => opened.has(id)} buttonProps={treeButton}
+            matches={term ? matches : undefined} />
           {!matches.length && <p>{term ? '没有匹配的文件' : '还没有项目文件'}</p>}
         </div>
         {owner && menu && (
