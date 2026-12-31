@@ -95,7 +95,7 @@ export function useTableWidth(board: boolean) {
 
 export type ViewPosition = {top:number; left?:number; lanes?:number[]}
 
-export function useWorkPosition(storage:string, saved:ViewPosition, view:object, selected:string | undefined, panel:boolean, ready:boolean) {
+export function useWorkPosition(storage:string | undefined, saved:ViewPosition, view:object, selected:string | undefined, panel:boolean, ready:boolean) {
   const scroll = useRef<HTMLDivElement>(null)
   const lanes = () => Array.from(scroll.current?.querySelectorAll<HTMLElement>('.task-cards') ?? [])
   useLayoutEffect(() => {
@@ -107,7 +107,7 @@ export function useWorkPosition(storage:string, saved:ViewPosition, view:object,
   },[ready])
   useLayoutEffect(() => () => {
     const el = scroll.current
-    if (!el) return
+    if (!el || !storage) return
     const position = {top:el.scrollTop,left:el.scrollLeft,lanes:lanes().map(lane => lane.scrollTop)}
     try { sessionStorage.setItem(storage, JSON.stringify({view,selected,...position})) }
     catch { /* 存储不可用时仅保留当前页面 */ }

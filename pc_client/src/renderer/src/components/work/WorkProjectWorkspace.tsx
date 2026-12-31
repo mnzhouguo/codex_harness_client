@@ -45,11 +45,21 @@ export function WorkProjectWorkspace() {
   const {key} = useLocation()
   const entry = taskId ? 3 : room ? 0 : 1
   const [tab, setTab] = useState(entry)
-  const [linked, setLinked] = useState<RoomRef>()
+  const [linked, setLinked] = useState<{from:'room' | 'activity'; id:string}>()
   const opening = useRef(0)
-  function returnToRoom() {
+  const sourceTab = linked?.from === 'room' ? 0 : 1
+  function returnToSource() {
     setLinked(undefined)
-    setTab(0)
+    setFocusId(null)
+    setTaskPlan(undefined)
+    setTab(sourceTab)
+  }
+  function openActivityTarget(tab:2 | 3, target?:string) {
+    setLinked(target ? {from:'activity',id:target} : undefined)
+    setConfig(false)
+    setFocusId(tab === 3 && target ? target : null)
+    setTaskPlan(tab === 3 ? '' : undefined)
+    setTab(tab)
   }
   const openReference = useCallback(async (ref: RoomRef) => {
     const token = ++opening.current
@@ -78,7 +88,7 @@ export function WorkProjectWorkspace() {
       setTaskPlan('')
       setConfig(false)
       setFocusId(ref.kind === 'task' ? ref.id : null)
-      setLinked(ref)
+      setLinked({from:'room',id:ref.id})
       setTab(ref.kind === 'file' ? 4 : ref.kind === 'plan' ? 2 : 3)
     } catch {
       if (token === opening.current) notify('暂时无法获取项目内容，请检查网络后重试。', '无法打开引用')
@@ -174,7 +184,7 @@ export function WorkProjectWorkspace() {
           <Users size={15} />
           {members.length} 位成员
         </span>
-        {linked && <button className="project-btn" onClick={returnToRoom}>返回沟通</button>}
+        {linked && <button className="project-btn" onClick={returnToSource}>返回{tabs[sourceTab]}</button>}
         <button className="project-btn" disabled={!canChat} onClick={() => setLocalOpen(true)}>
           <Settings2 size={15} />项目工作空间
         </button>
@@ -191,7 +201,7 @@ export function WorkProjectWorkspace() {
         {tabs.map((label, i) => (
           <button key={label} aria-current={tab === i ? 'page' : undefined} onClick={() => {
             opening.current++
-            if (linked && i === 0) return returnToRoom()
+            if (linked && i === sourceTab) return returnToSource()
             if (linked && i === tab) return
             setLinked(undefined)
             if (i !== 3) { setFocusId(null); setTaskPlan(undefined) }
@@ -217,27 +227,23 @@ export function WorkProjectWorkspace() {
       <div className="project-body">
         <section
           key={id}
-          className={tab === 0 ? 'project-pane room-pane' : tab === 4 ? 'project-pane asset-pane' : tab === 3 || tab === 2 ? 'project-pane tasks-pane' : 'project-pane'}
+          className={tab === 0 ? 'project-pane room-pane' : tab === 4 ? 'project-pane asset-pane' : 'project-pane tasks-pane'}
           aria-label={tabs[tab]}
         >
-          {(tab === 0 || linked) && <ProjectRoom key={work.me + ':' + roomTarget} project={project} person={person}
+          {(tab === 0 || linked?.from === 'room') && <ProjectRoom key={work.me + ':' + roomTarget} project={project} person={person}
             inbox={inbox} target={roomTarget} hidden={!!linked} onOpen={openReference} />}
           {tab === 1 && (
             <ProjectActivity project={project} person={person} offline={!!work.error}
-              onPlans={() => setTab(2)}
-              onTasks={task => {
-                setTaskPlan(task ? undefined : '')
-                setTab(3)
-                setFocusId(task ?? null)
-              }} />
+              config={showConfig} hideConfig={() => setConfig(false)}
+              onPlans={plan => openActivityTarget(2,plan)} onTasks={task => openActivityTarget(3,task)} />
           )}
           {tab === 2 && (
-            <ProjectPlans initialId={linked?.id} onReturn={linked && returnToRoom} project={project} person={person} manage={manage}
+            <ProjectPlans initialId={linked?.id} onReturn={linked && returnToSource} project={project} person={person} manage={manage}
               config={showConfig} hideConfig={() => setConfig(false)}
               onTasks={(plan,task) => { setLinked(undefined); setTaskPlan(plan); setFocusId(task ?? null); setConfig(false); setTab(3) }} />
           )}
           {tab === 3 && (
-            <TaskList onReturn={linked && returnToRoom} project={project} focusId={focusId} planId={taskPlan}
+            <TaskList onReturn={linked && returnToSource} project={project} focusId={focusId} planId={taskPlan}
               config={showConfig} hideConfig={() => setConfig(false)} onPlans={() => { setTaskPlan(undefined); setFocusId(null); setTab(2) }} />
           )}
           {tab === 4 && (

@@ -84,7 +84,7 @@ function List(props: Props & { storage: string }) {
   const groups = groupsFor(shown, view, personal)
   const visible = groups.flatMap(({key, items}) => view.collapsed.includes(key) ? [] : items)
   const batch = useTaskBatch(visible,busy)
-  const {scroll,reset} = useWorkPosition(storage,saved,view,selected,panel,!!rows.length)
+  const {scroll,reset} = useWorkPosition(onReturn ? undefined : storage,saved,view,selected,panel,!!rows.length)
   const { board, group, density, columns, hidden, widths } = view
   useEffect(() => {
     try { localStorage.setItem(storage, JSON.stringify({ board, group, density, columns, hidden, widths })) }

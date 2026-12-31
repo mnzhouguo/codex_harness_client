@@ -44,14 +44,18 @@ export function TaskMenu({ label, trigger, className, active, children, disabled
       if (!el!.contains(event.target as Node) && !anchor!.contains(event.target as Node)) show(false)
     }
     const hide = () => show(false)
+    const onScroll = (event: Event) => {
+      // 筛选后列表会回到顶部，只有滚动容器包含触发按钮时才需要关闭菜单。
+      if (event.target instanceof Node && event.target.contains(anchor)) hide()
+    }
     document.addEventListener('pointerdown', outside, true)
     document.addEventListener('focusin', outside)
-    document.addEventListener('scroll', outside, true)
+    document.addEventListener('scroll', onScroll, true)
     window.addEventListener('resize', hide)
     return () => {
       document.removeEventListener('pointerdown', outside, true)
       document.removeEventListener('focusin', outside)
-      document.removeEventListener('scroll', outside, true)
+      document.removeEventListener('scroll', onScroll, true)
       window.removeEventListener('resize', hide)
     }
   }, [open])

@@ -73,7 +73,7 @@ function Plans({ project,initialId,onReturn,person,manage,onTasks,config,hideCon
   const groups = groupPlans(shown,view,today)
   const visible = groups.flatMap(g => view.collapsed.includes(g.key) ? [] : g.items)
   const batch = useTaskBatch(visible,busy)
-  const {scroll,reset} = useWorkPosition(storage,saved,view,selected,panel,!!rows.length)
+  const {scroll,reset} = useWorkPosition(onReturn ? undefined : storage,saved,view,selected,panel,!!rows.length)
   useEffect(() => {
     const timer = setInterval(() => setDay(dayString()),60000)
     return () => clearInterval(timer)

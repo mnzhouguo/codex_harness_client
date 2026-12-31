@@ -425,6 +425,11 @@ it('shows verifiable delivery details and keeps long reports expandable', () => 
   expect(screen.getByText(/通过 1 项 · 未通过 1 项 · 待补充 1 项/)).toBeTruthy()
   fireEvent.click(screen.getByText('展开全文'))
   expect(screen.getByText('收起').getAttribute('aria-expanded')).toBe('true')
+  fireEvent.click(screen.getByText('提交了验证结果'))
+  const detail = within(screen.getByRole('complementary',{name:'动态详情'}))
+  expect(detail.getByText('未通过 1 项')).toBeTruthy()
+  expect(detail.getByText('待补充 1 项')).toBeTruthy()
+  expect(detail.getByText('回归检查'.repeat(40))).toBeTruthy()
 })
 
 it('links near-term work to the exact task, then clears the selection for overall task progress', () => {
@@ -436,8 +441,9 @@ it('links near-term work to the exact task, then clears the selection for overal
   expect(screen.queryByText('已撤销')).toBeNull()
   expect(screen.queryByText('已发布')).toBeNull()
   fireEvent.click(screen.getByTitle('生成周报'))
-  expect(screen.getByText('生成周报').closest('tr')?.getAttribute('aria-current')).toBe('true')
-  fireEvent.click(screen.getByText('动态'))
+  expect(screen.getByRole('row',{name:/生成周报/}).getAttribute('aria-current')).toBe('true')
+  expect(within(screen.getByRole('complementary',{name:'任务详情'})).getByRole('heading',{name:'生成周报'})).toBeTruthy()
+  fireEvent.click(screen.getByRole('button',{name:'返回动态'}))
   fireEvent.click(screen.getByRole('button', { name: '查看任务' }))
   expect(screen.getByRole('table', { name: '任务列表' })).toBeTruthy()
   expect(document.querySelector('tr[aria-current]')).toBeNull()
@@ -987,4 +993,124 @@ it('restores plan board position after visiting the linked task list',() => {
   fireEvent.click(screen.getByRole('button',{name:/^目标计划\s*2$/}))
   expect(lane().scrollTop).toBe(132)
   expect(area().scrollLeft).toBe(85)
+})
+
+it('searches verified event content, filters by date, actor and category and separates historical exceptions', () => {
+  const now = Date.now()
+  const item = {actor:'a',created:now}
+  open('/projects/pc',[{...project,events:[
+    {...item,rev:1,op:'return',detail:{reason:'请补齐签字凭证'}},
+    {...item,rev:2,op:'verify',actor:'b',detail:{results:['fail'],report:'验证凭证失败'}},
+    {...item,rev:3,op:'finish',detail:{report:'凭证已归档'}},
+    {...item,rev:4,op:'return',created:now-12*86400000,detail:{reason:'历史凭证'}},
+    {...item,rev:5,op:'member_add',detail:{member:'b'}},
+  ]}])
+  act(()=>useAppStore.setState(s=>({work:{...s.work,people:[{id:'a',name:'林晨'},{id:'b',name:'周然'}]}})))
+  const scopes = within(screen.getByRole('group',{name:'筛选动态'}))
+  expect(scopes.getByRole('button',{name:/项目进展/}).textContent).toContain('1')
+  fireEvent.click(scopes.getByRole('button',{name:/异常记录/}))
+  expect(document.querySelectorAll('.activity-row')).toHaveLength(3)
+  const search = screen.getByLabelText('搜索动态')
+  fireEvent.change(search,{target:{value:'凭证'}})
+  fireEvent.click(screen.getByRole('button',{name:'筛选'}))
+  fireEvent.change(screen.getByLabelText('按时间范围筛选'),{target:{value:'近 7 天'}})
+  fireEvent.change(screen.getByLabelText('按操作人筛选'),{target:{value:'a'}})
+  expect(document.querySelectorAll('.activity-row')).toHaveLength(1)
+  expect(screen.getByText('请补齐签字凭证')).toBeTruthy()
+  fireEvent.change(screen.getByLabelText('按动态类型筛选'),{target:{value:'delivery'}})
+  fireEvent.click(screen.getByRole('button',{name:'完成'}))
+  expect(screen.getByText('凭证已归档')).toBeTruthy()
+  fireEvent.change(search,{target:{value:'无匹配'}})
+  fireEvent.click(screen.getByRole('button',{name:'清除筛选'}))
+  expect(document.querySelectorAll('.activity-row')).toHaveLength(5)
+  fireEvent.change(search,{target:{value:'周然'}})
+  expect(document.querySelectorAll('.activity-row')).toHaveLength(2)
+})
+
+it('shows each merged member change and restores grouped activity, layout and scroll after visiting a plan', () => {
+  const now = Date.now()
+  const data = {...project,plans:[{...project.plans![0],rev:1,updated:now}],events:[
+    {actor:'a',op:'member_add',created:now,rev:1,detail:{member:'b'}},
+    {actor:'a',op:'member_add',created:now,rev:2,detail:{member:'c'}},
+  ]}
+  open('/projects/pc',[data])
+  act(()=>useAppStore.setState(s=>({work:{...s.work,people:[{id:'b',name:'王青'},{id:'c',name:'周然'}]}})))
+  fireEvent.click(screen.getByText('添加了成员'))
+  const detail = within(screen.getByRole('complementary',{name:'动态详情'}))
+  expect(detail.getByText('合并记录 · 2 次')).toBeTruthy()
+  expect(detail.getByText('王青')).toBeTruthy()
+  expect(detail.getByText('周然')).toBeTruthy()
+  fireEvent.click(detail.getByTitle('下一条'))
+  expect(detail.getByRole('heading',{name:'更新目标计划'})).toBeTruthy()
+  fireEvent.click(detail.getByLabelText('关闭'))
+  fireEvent.click(screen.getByRole('button',{name:'视图'}))
+  fireEvent.change(screen.getByLabelText('动态分组'),{target:{value:'kind'}})
+  fireEvent.click(screen.getByRole('button',{name:'紧凑'}))
+  fireEvent.click(screen.getByRole('button',{name:'完成'}))
+  fireEvent.click(screen.getByRole('button',{name:'切换到列表'}))
+  fireEvent.change(screen.getByLabelText('搜索动态'),{target:{value:'导出'}})
+  fireEvent.scroll(document.querySelector('.activity-feed')!,{target:{scrollTop:164}})
+  fireEvent.click(screen.getByRole('button',{name:'查看目标计划 · 导出周报'}))
+  const plan = screen.getByRole('complementary',{name:'目标计划详情'})
+  expect(within(plan).getByRole('heading',{name:'导出周报'})).toBeTruthy()
+  fireEvent.click(within(plan).getByLabelText('关闭'))
+  expect((screen.getByLabelText('搜索动态') as HTMLInputElement).value).toBe('导出')
+  expect(screen.getByRole('button',{name:'切换到时间线'})).toBeTruthy()
+  expect(document.querySelector('.activity-feed')?.getAttribute('data-density')).toBe('紧凑')
+  expect(document.querySelector('.activity-feed')?.scrollTop).toBe(164)
+  expect(document.querySelector('.activity-group h3')?.textContent).toContain('目标计划')
+  expect(window.api.workRequest).not.toHaveBeenCalled()
+})
+
+it('paginates in both time directions, collapses groups and keeps activity settings separate per project', () => {
+  const events = Array.from({length:24},(_,rev)=>({
+    actor:'a',rev,op:'finish',created:Date.now() - rev*86400000,detail:{report:'执行报告 '+rev},
+  }))
+  open('/projects/pc',[{...project,events}])
+  const first = () => document.querySelector('.activity-row')?.textContent
+  expect(first()).toContain('执行报告 0')
+  expect(document.querySelectorAll('.activity-row')).toHaveLength(20)
+  fireEvent.click(document.querySelector('.activity-group h3 button')!)
+  expect(first()).toContain('执行报告 1')
+  fireEvent.click(screen.getByText('查看更早动态'))
+  expect(screen.getByText('执行报告 23')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button',{name:'排序'}))
+  fireEvent.click(screen.getByRole('button',{name:'最早在前'}))
+  expect(first()).toContain('执行报告 23')
+  fireEvent.click(screen.getByRole('button',{name:'视图'}))
+  fireEvent.change(screen.getByLabelText('动态分组'),{target:{value:'kind'}})
+  fireEvent.scroll(document.querySelector('.activity-feed')!)
+  fireEvent.click(screen.getByRole('button',{name:'完成'}))
+  expect(document.querySelector('.activity-group h3 small')?.textContent).toBe('20 / 24 条')
+  fireEvent.click(screen.getByText('查看更多动态'))
+  expect(document.querySelector('.activity-group h3 small')?.textContent).toBe('24 条')
+  expect(document.querySelectorAll('.activity-row')).toHaveLength(24)
+  fireEvent.click(screen.getByRole('button',{name:'切换到列表'}))
+  cleanup()
+  open('/projects/other',[{...project,id:'other',events:[]}])
+  expect(screen.getByText('还没有项目动态')).toBeTruthy()
+  expect(screen.getByRole('button',{name:'切换到列表'})).toBeTruthy()
+})
+
+it('keeps all pending tasks accessible, filters without affecting events, and removes actions for archived projects', () => {
+  const data = {...project,tasks:[
+    {id:'unplanned',title:'未排期任务',status:'doing',assignee:'a'},
+    {id:'late',title:'逾期任务',status:'todo',due:'2000-01-01',assignee:'b'},
+    {id:'review',title:'检查交付',status:'review',due:'2039-01-01',assignee:'a'},
+    {id:'done',title:'已交付',status:'done',assignee:'a'},
+    {id:'cancel',title:'取消项',status:'cancelled',assignee:'a'},
+  ]}
+  open('/projects/pc',[data])
+  expect(screen.getByRole('button',{name:'查看任务'}).textContent).toContain('已完成 1 / 4')
+  const list = () => Array.from(document.querySelectorAll('.activity-task'),b=>b.getAttribute('title'))
+  expect(list()).toEqual(['逾期任务','检查交付','未排期任务'])
+  fireEvent.click(screen.getByLabelText('我负责的'))
+  expect(list()).toEqual(['检查交付','未排期任务'])
+  fireEvent.click(screen.getByRole('button',{name:/^待验收/}))
+  expect(list()).toEqual(['检查交付'])
+  expect(screen.getByText('创建项目')).toBeTruthy()
+  act(()=>useAppStore.setState(s=>({work:{...s.work,error:'离线',projects:[{...data,phase:'archived'}]}})))
+  expect(screen.getByText(/暂时无法获取最新动态/)).toBeTruthy()
+  expect(screen.queryByRole('region',{name:'待办任务'})).toBeNull()
+  expect(screen.getByText('创建项目')).toBeTruthy()
 })
