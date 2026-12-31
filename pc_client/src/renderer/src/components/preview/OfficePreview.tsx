@@ -6,10 +6,24 @@ import '@extend-ai/react-pptx/styles.css'
 import { DocumentOutline, type OutlineItem } from './DocumentOutline'
 
 function Workbook({ file, name }: { file: ArrayBuffer; name: string }) {
+  const {target,locate,storage} = useContext(ReadingContext)
+  const restored = useRef(false)
   const controller = useXlsxViewerController({ file, fileName: name, readOnly: true, locale: 'zh-CN' })
   const sheets = controller.sheets.flatMap((sheet, index) =>
     sheet.visibility && sheet.visibility !== 'visible' ? [] : [{ label: sheet.name, index }],
   )
+  useEffect(()=>{
+    if (!storage || !sheets.length) return
+    if (!restored.current) {
+      restored.current = true
+      const index = Number(/^sheet=(\d+)$/.exec(target?.anchor ?? '')?.[1])
+      if (index!==controller.activeSheetIndex && sheets.some(s=>s.index===index)) {
+        controller.setActiveSheetIndex(index)
+        return
+      }
+    }
+    locate({anchor:'sheet='+controller.activeSheetIndex})
+  },[storage,sheets.length,controller.activeSheetIndex,target,locate])
   return (
     <DocumentOutline
       title="工作表目录"
@@ -48,7 +62,7 @@ function slideTitles(presentation: ParsedPresentation) {
   })
 }
 function Presentation({ file }: { file: ArrayBuffer }) {
-  const { target, locate } = useContext(ReadingContext)
+  const { target, locate, storage } = useContext(ReadingContext)
   const viewer = useRef<PptxViewerController>(null)
   const [items, setItems] = useState<OutlineItem[]>([])
   const first = Number(/^slide=(\d+)$/i.exec(target?.anchor ?? '')?.[1]) || 1
@@ -69,7 +83,7 @@ function Presentation({ file }: { file: ArrayBuffer }) {
       <div className="office-preview pptx-preview">
         <ReactPptxViewer
           ref={viewer}
-          mode={target ? 'slide' : undefined}
+          mode={target && !storage ? 'slide' : undefined}
           initialSlide={first - 1}
           source={file}
           height="100%"

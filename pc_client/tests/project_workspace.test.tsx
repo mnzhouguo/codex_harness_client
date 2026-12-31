@@ -858,6 +858,9 @@ it('opens a linked task and only offers a task conversation for its assignee', a
 it('distinguishes assets with the same name by their update time', async () => {
   open('/projects/pc')
   fireEvent.click(screen.getByRole('button', { name: /资产/ }))
+  expect(window.api.workRequest).not.toHaveBeenCalledWith(expect.objectContaining({op:'asset_read'}))
+  const files = within(screen.getByRole('table',{name:'资产列表'}))
+  fireEvent.click(files.getAllByRole('button',{name:'纪要'})[0])
   const body = await screen.findByRole('textbox', { name: 'Markdown 正文' }, { timeout: 5000 })
   expect(body.getAttribute('contenteditable')).toBe('false')
   expect(screen.queryByRole('toolbar', { name: '文档格式' })).toBeNull()

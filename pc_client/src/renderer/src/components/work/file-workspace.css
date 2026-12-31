@@ -1,0 +1,204 @@
+/* 仅用户选择全屏或专注时才收起项目及应用导航。 */
+.shell:has(.asset-space[data-expanded=true]) .chrome,
+.shell:has(.asset-space[data-expanded=true][data-rail=false]) .sidenav,
+.project-workspace:has(.asset-space[data-expanded=true]) > :is(.projects-header,.project-tabs),
+.project-body:has(.asset-space[data-expanded=true]) > .project-config,
+.asset-space :is(.asset-nav,.asset-main,.asset-footer,.file-toc-panel)[hidden] { display: none; }
+.shell:has(.asset-space[data-expanded=true]) .shell-body { height: 100%; }
+.shell:has(.asset-space[data-rail=true]) .sidenav {
+  width: 52px;
+  padding: 7px 0;
+  align-items: center;
+  border-color: #eceef1;
+  > :not(.nav-row,.sidenav-bottom), .sidenav-bottom > :not(button) { display: none; }
+  .nav-row {
+    width: 36px;
+    height: 36px;
+    position: relative;
+    justify-content: center;
+    margin: 0 0 5px;
+    padding: 0;
+    gap: 0;
+    font-size: 0;
+    border-radius: 8px;
+  }
+  .nav-row > svg { width: 18px; height: 18px; }
+  .project-alert { position: absolute; top: 2px; right: 2px; font-size: 10px; }
+  .sidenav-bottom { margin: auto 0 0; padding: 0; height: 44px; }
+  .sidenav-bottom button { margin: 0; }
+}
+.asset-space[data-rail=true] .tasks-toolbar { -webkit-app-region: drag; }
+.asset-space[data-rail=true] .tasks-toolbar > * { -webkit-app-region: no-drag; }
+.asset-space[data-rail=true] .tasks-toolbar:has(.chrome-win) { margin-right: -20px; }
+.asset-space[data-expanded=true] > .tasks-list[data-reading=true] { padding: 0; }
+.asset-space[data-expanded=false] .file-workspace { --head: 43px; }
+.asset-space[data-expanded=false] .file-workspace .file-side { top: 0; padding-left: 0; }
+.asset-space[data-expanded=false] .file-workspace[data-tree=true] .file-head { margin-left: var(--side); }
+.asset-space[data-expanded=false] .file-workspace .file-head { padding-inline: 4px 0; }
+.asset-work.file-workspace {
+  --head: 48px;
+  --side: min(var(--file-side), 38cqi);
+  --toc: min(var(--file-toc), 38cqi);
+  gap: 0;
+  overflow: hidden;
+}
+.file-workspace[data-tree=true][data-outline=true][data-focus=false] {
+  --limit: max(180px, min(30cqi, (100cqi - 500px) / 2));
+  --side: min(var(--file-side), var(--limit));
+  --toc: min(var(--file-toc), var(--limit));
+}
+.file-workspace[data-outline=true][data-focus=false] .asset-document > :is(.asset-canvas,.asset-alert) { margin-right: var(--toc); }
+.file-workspace[data-tree=true][data-focus=false] .asset-document > :is(.asset-canvas,.asset-alert) { margin-left: var(--side); }
+.file-workspace .file-head {
+  min-height: var(--head);
+  height: var(--head);
+  padding: 0 10px 0 12px;
+  gap: 4px;
+  font-size: 13px;
+}
+.asset-space[data-expanded=true] .file-head { -webkit-app-region: drag; }
+.file-workspace .file-head button { -webkit-app-region: no-drag; }
+.file-head button, .file-location, .file-folders, .file-state, .file-toc-panel header, .file-steps {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.file-head button:not(.project-btn,.chrome-win button) {
+  height: 30px;
+  justify-content: center;
+  border-radius: 6px;
+  padding: 0 7px;
+  color: #474e5c;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.file-head > button:not(.project-btn):hover:not(:disabled), .file-steps button:hover:not(:disabled),
+.file-toc-panel button:hover, .file-head [aria-pressed=true], .file-head [aria-expanded=true] { background: #f1f3f7; }
+.file-workspace :is(.file-head,.file-side,.file-toc-panel) button:focus-visible { outline: 2px solid #5984cc; outline-offset: 1px; }
+.file-head button:disabled { opacity: .35; }
+.file-head .chrome-win { margin-right: -10px; margin-left: 6px; border-left: 1px solid var(--task-line); }
+.file-head .chrome-win button { height: var(--head); }
+.file-workspace .file-head .project-btn { height: 30px; padding: 0 10px; }
+.file-workspace .file-head .icon-only { width: 30px; padding: 0; border: none; color: #474e5c; }
+.file-head > :not(.file-location), .file-head svg { flex: none; }
+.file-head .file-steps { gap: 0; }
+.file-head .file-steps button { padding: 0 4px; }
+.file-location {
+  flex: 1;
+  min-width: 0;
+  padding: 0 10px;
+  line-height: 21px;
+  border-left: 1px solid var(--task-line);
+}
+.file-folders { min-width: 0; max-width: 53%; gap: 2px; color: #979faa; }
+.file-head .file-folders button:not(.project-btn) { min-width: 0; justify-content: flex-start; padding: 0 1px; color: var(--task-muted); }
+.file-head .file-folders button:hover { color: var(--task-blue); }
+.file-folders button, .file-location strong, .file-folders span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.file-location strong { font-size: 14px; font-weight: 600; }
+.file-state { color: var(--task-muted); font-size: 12px; margin-right: 7px; }
+.file-state svg { color: #24855e; }
+.file-state[data-dirty=true] { color: #9f630d; }
+.file-workspace .file-side, .file-toc-panel {
+  display: flex;
+  flex-direction: column;
+  position: absolute;
+  top: var(--head);
+  bottom: 0;
+  background: white;
+  z-index: 4;
+}
+.file-workspace .file-side { left: 0; width: var(--side); padding: 0 8px; }
+.file-workspace .file-side header, .file-toc-panel header {
+  flex: none;
+  height: 43px;
+  padding: 0;
+  margin: 0 0 7px;
+  gap: 4px;
+  border-bottom: 1px solid var(--task-line);
+  color: #474e5c;
+  font-weight: 600;
+}
+.file-workspace .file-side .task-find { min-width: 0; flex: 1; font-weight: 400; }
+.file-workspace .file-side .task-find button { width: 18px; height: 20px; }
+.file-workspace .file-head .file-toc[aria-pressed=true] { background: #edf3ff; color: var(--task-blue); }
+.file-toc-panel { right: 0; width: var(--toc); border-left: 1px solid var(--task-line); }
+.file-toc-panel header { margin: 0; padding: 0 8px 0 14px; gap: 7px; }
+.file-toc-panel header button { display: grid; place-items: center; margin-left: auto; width: 28px; height: 28px; border-radius: 6px; }
+.file-outline .outline-items button[aria-current] { background: #edf3ff; color: var(--task-blue); }
+.file-outline { flex: 1; min-height: 0; }
+.file-outline:empty::before { content: '暂无大纲'; display: block; padding: 16px; color: var(--task-muted); }
+.file-outline .document-outline { position: static; width: 100%; height: 100%; border: none; }
+.file-outline .outline-items { flex: 1; }
+.file-grip { position: absolute; inset: 0 -1px 0 auto; width: 7px; cursor: ew-resize; touch-action: none; }
+.file-toc-panel .file-grip { left: -1px; right: auto; transform: scaleX(-1); }
+.file-grip:is(:hover,:focus-visible,:active)::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 0 5px;
+  background: #82a5e2;
+}
+.file-workspace .markdown-tools {
+  min-height: 43px;
+  padding: 6px 12px;
+  border-color: var(--task-line);
+  overflow-x: auto;
+  flex-wrap: nowrap;
+  scrollbar-width: thin;
+}
+.file-workspace .markdown-tools > * { flex: none; }
+.file-workspace .asset-body .ProseMirror {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: calc(var(--file-page) + 64px);
+  margin: 0 auto;
+  padding: 28px 32px 80px;
+}
+.file-workspace[data-width="通栏"] .asset-body .ProseMirror { max-width: none; }
+.file-workspace .asset-body .ProseMirror :is(table,pre) { max-width: 100%; }
+.file-workspace[data-focus=true] { --head: 42px; }
+@container task-area (max-width: 780px) {
+  .file-workspace .file-head .file-back:not(.project-btn) { font-size: 0; gap: 0; }
+  .file-head .file-state { white-space: nowrap; }
+  .file-workspace .markdown-tools button, .file-workspace .markdown-tools select { padding-inline: 4px; }
+}
+.file-workspace[data-focus=true] .file-side { box-shadow: 8px 0 20px #1a29451a; }
+.file-workspace[data-focus=true] .file-toc-panel { box-shadow: -8px 0 20px #1a29451a; }
+.file-workspace[data-focus=true] .file-steps { display: none; }
+.file-workspace[data-focus=true] .file-location { border: 0; }
+.file-edge { position: absolute; top: var(--head); bottom: 0; left: 0; width: 8px; z-index: 3; }
+.file-edge:hover { background: #6287cb38; }
+@container task-area (max-width: 1100px) {
+  .file-head .file-folders { max-width: 39%; }
+  .file-head :is(.file-focus,.file-toc) span { display: none; }
+  .file-head .file-steps { display: none; }
+}
+@container task-area (max-width: 920px) {
+  .file-head .file-folders, .file-head .asset-star { display: none; }
+  .file-workspace .file-head { gap: 1px; padding-left: 5px; }
+  .file-workspace .file-head .chrome-win button { width: 32px; }
+  .file-workspace .asset-body .ProseMirror { padding-inline: 20px; }
+  .file-workspace .markdown-tools { gap: 1px; padding-inline: 6px; }
+}
+@container (max-width: 490px) {
+  .file-workspace .markdown-tools { padding-inline: 3px; gap: 0; }
+  .file-workspace .markdown-tools :is(button,select) { padding-inline: 2px; }
+}
+/* 窗口较窄时让项目配置浮在资产区上方，保留原有文档宽度。 */
+@media (max-width: 1240px) {
+  .project-body:has(.asset-space) { position: relative; }
+  .project-body:has(.asset-space) > .project-config {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 6;
+    background: var(--paper);
+    box-shadow: -8px 0 20px #1a29451a;
+  }
+}
+@container task-area (max-width: 700px) {
+  .asset-space[data-expanded=false] .file-workspace .file-side { top: var(--head); }
+  .asset-space[data-expanded=false] .file-workspace[data-tree=true] .file-head { margin-left: 0; }
+}

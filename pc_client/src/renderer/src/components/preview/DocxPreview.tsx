@@ -1,3 +1,4 @@
+import { useScrollMemory } from './ReadingMemory'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import type { WordIndex } from './docxParts'
 import './docx.css'
@@ -33,17 +34,18 @@ const WordPages = memo(function WordPages({
   position,
   move,
 }: Navigation & { document: ParsedDocxDocument }) {
-  const { target, locate } = useContext(ReadingContext)
+  const { target, locate, storage } = useContext(ReadingContext)
   const editor = useDocxEditor({ document })
   const root = useRef<HTMLDivElement>(null)
   const [pages, setPages] = useState(0)
+  useScrollMemory(root,pages>0,parts ? 'part-'+position.part : 'word')
   const outline = parts?.outline.length ? parts.outline : undefined
   const [selected, select] = useState(() =>
     outline ? (position.heading ?? outline.findIndex((h) => h.part === position.part)) : 0,
   )
   const headings = useMemo(
     () =>
-      document.model.nodes.flatMap((node) => {
+      document.model.nodes.flatMap((node, block) => {
         if (node.type !== 'paragraph' || !node.blockId) return []
         const style = node.style
         const level = style?.headingLevel ?? (/^(title|标题)$/i.test(style?.styleId ?? '') ? 0 : undefined)
@@ -52,7 +54,7 @@ const WordPages = memo(function WordPages({
           .map((c) => (c.type === 'text' ? c.text : ''))
           .join('')
           .trim()
-        return label ? [{ label, id: node.blockId, depth: level }] : []
+        return label ? [{ label, block, id: node.blockId, depth: level }] : []
       }),
     [document],
   )
@@ -63,7 +65,7 @@ const WordPages = memo(function WordPages({
     return () => cancelAnimationFrame(pending.current)
   }, [])
   useEffect(() => {
-    if (!target?.anchor) return
+    if (storage || !target?.anchor) return
     const index = (outline ?? headings).findIndex((h) => h.label === target.anchor)
     if (index >= 0) jump(index)
     else if (!parts && pages && /^page=\d+$/.test(target.anchor)) {
@@ -71,6 +73,24 @@ const WordPages = memo(function WordPages({
       if (page >= 0 && page < pages) jump(page, true)
     }
   }, [target, pages])
+  function trackHeading() {
+    const el = root.current
+    if (!storage || !el) return
+    const top = el.getBoundingClientRect().top + 48
+    const byPage = !outline && !headings.length
+    const selector = byPage ? '[data-docx-page-index]' : '[data-docx-source-id]'
+    // 只检查已渲染的虚拟页，按视口顶部的正文块定位当前章节。
+    const node = Array.from(el.querySelectorAll<HTMLElement>(selector)).find(n => n.getBoundingClientRect().bottom > top)
+    if (!node) return
+    if (byPage) return select(Number(node.dataset.docxPageIndex))
+    const block = document.model.nodes.findIndex(n => n.blockId === node.dataset.docxSourceId)
+    if (block < 0) return
+    const entries = outline ?? headings
+    for (let i = entries.length - 1; i >= 0; i--) {
+      if (outline && outline[i].part !== position.part) continue
+      if (entries[i].block <= block) return select(i)
+    }
+  }
   function jump(i: number, byPage = false) {
     const el = root.current!
     cancelAnimationFrame(pending.current)
@@ -81,7 +101,7 @@ const WordPages = memo(function WordPages({
       ? (headings.find((h) => h.id === blockId && h.label === item.label) ??
         headings.find((h) => h.label === item.label))
       : headings[i]
-    locate({ anchor: heading?.label ?? item?.label ?? 'page=' + (i + 1) })
+    if (!storage) locate({ anchor: heading?.label ?? item?.label ?? 'page=' + (i + 1) })
     if (item && !heading) {
       el.scrollTop = 0
       select(i)
@@ -117,7 +137,7 @@ const WordPages = memo(function WordPages({
       }
       onSelect={jump}
     >
-      <div ref={root} className="office-preview docx-preview">
+      <div ref={root} className="office-preview docx-preview" onScroll={trackHeading}>
         <DocxEditorViewer
           onPageCountChange={setPages}
           editor={editor}
@@ -178,6 +198,7 @@ function WordReader({ data, name, parts, position, move }: FileProps & Navigatio
 }
 
 export default function DocxPreview({ data, name }: FileProps) {
+  const {storage,target,locate} = useContext(ReadingContext)
   const [parts, setParts] = useState<WordIndex | null>()
   const [position, move] = useState<Position>({ part: 0 })
   const [loaded, setLoaded] = useState<{ part: number; bytes: Uint8Array }>()
@@ -215,7 +236,11 @@ export default function DocxPreview({ data, name }: FileProps) {
       if (worker.current !== indexer) return
       if (!result) fallback()
       else if (result.bytes) setLoaded(result)
-      else setParts(result)
+      else {
+        const saved = Number(/^part=(\d+)$/.exec(target?.anchor ?? '')?.[1])
+        if (storage && saved>0 && saved<result.count) move({part:saved})
+        setParts(result)
+      }
     }
     queueMicrotask(() => {
       if (worker.current === indexer) indexer.postMessage(data)
@@ -223,8 +248,10 @@ export default function DocxPreview({ data, name }: FileProps) {
     return stop
   }, [data])
   useEffect(() => {
-    if (parts) worker.current?.postMessage(part)
-  }, [parts, part])
+    if (!parts) return
+    worker.current?.postMessage(part)
+    if (storage) locate({anchor:'part='+part})
+  }, [parts, part, storage, locate])
 
   const bytes = full || parts === null ? data : loaded?.part === part ? loaded.bytes : undefined
 

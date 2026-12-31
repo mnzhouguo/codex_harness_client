@@ -4,6 +4,7 @@ import { AppDialog } from '../AppDialog'
 import { FileTypeIcon } from '../preview/FileTypeIcon'
 import { assetSize } from './AssetDocument'
 import { readDataUrl } from './assetFiles'
+import { trail } from './assetView'
 
 export const accept = '.md,.markdown,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.pdf'
 
@@ -25,6 +26,8 @@ export function CreateAssetDialog({
   created: (id: string) => void
 }) {
   const { action, parent } = dialog
+  const path = trail(new Map(assets.map(a=>[a.id,a])),parent)
+  const destination = parent ? (path.at(-1)?.id===parent ? path.map(a=>a.name).join(' / ') : '文件夹已移除') : '全部文件'
   const [uploads, setUploads] = useState(dialog.files ?? [])
   const [issue, fail] = useState('')
   const [busy, setBusy] = useState(false)
@@ -78,10 +81,7 @@ export function CreateAssetDialog({
   return (
     <AppDialog title={heading} className="asset-dialog" busy={busy} onClose={close}>
       <form className="ui-form" onSubmit={submit}>
-        <small>
-          保存到　{title} /{' '}
-          {parent ? (assets.find((a) => a.id === parent)?.name ?? '文件夹已移除') : '全部文件'}
-        </small>
+        <small>保存到　{title} / {destination}</small>
         {action === 'upload' ? (
           <>
             <ul>

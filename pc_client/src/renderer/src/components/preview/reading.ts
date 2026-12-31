@@ -3,6 +3,7 @@ import { extensionOf, previewKind } from '@shared/filePreviewKind'
 
 export type Position = { anchor?: string; excerpt?: string }
 export const ReadingContext = createContext<{
+  storage?: string
   target?: { anchor?: string }
   locate: (next: Position) => void
 }>({ locate: () => {} })

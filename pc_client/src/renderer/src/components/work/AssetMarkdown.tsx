@@ -1,3 +1,4 @@
+import { useScrollMemory } from '../preview/ReadingMemory'
 import { useEffect, useRef, useState } from 'react'
 import {
   Editor,
@@ -103,6 +104,7 @@ export default function AssetMarkdown({
 }) {
   const host = useRef<HTMLDivElement>(null)
   const [editor, setEditor] = useState<Editor>()
+  useScrollMemory(host,!!editor)
   const [error, setError] = useState(false)
   const [level, setLevel] = useState(0)
   const [headings, setHeadings] = useState<Heading[]>([])
@@ -253,6 +255,19 @@ export default function AssetMarkdown({
   function focus() {
     editor?.ctx.get(editorViewCtx).focus()
   }
+  function trackHeading() {
+    if (!editor || !host.current || !headings.length) return
+    const view = editor.ctx.get(editorViewCtx)
+    const top = host.current.getBoundingClientRect().top + 48
+    let start = 0, end = headings.length
+    while (start < end) {
+      const mid = (start + end) >> 1
+      const node = view.nodeDOM(headings[mid].pos)
+      if (node instanceof HTMLElement && node.getBoundingClientRect().top <= top) start = mid + 1
+      else end = mid
+    }
+    setCurrent(start - 1)
+  }
   function jump(index: number) {
     if (!editor) return
     const view = editor.ctx.get(editorViewCtx)
@@ -346,6 +361,7 @@ export default function AssetMarkdown({
         <div
           className="asset-body md-body"
           ref={host}
+          onScroll={trackHeading}
           onClick={(e) => {
             if (e.target === host.current) focus()
           }}

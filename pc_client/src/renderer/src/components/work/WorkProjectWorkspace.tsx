@@ -250,6 +250,7 @@ export function WorkProjectWorkspace() {
             <ProjectAssets
               key={id}
               initialId={linked?.id}
+              onReturn={linked && returnToSource}
               assets={assets}
               project={project.id}
               title={title}

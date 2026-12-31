@@ -269,7 +269,7 @@ export function AppSideNav({ filter, viewedId }: { filter: string; viewedId?: st
       </div>
       <button
         type="button"
-        aria-label="新建对话"
+        aria-label="新建对话" title="新建对话"
         className={
           'nav-row ' + (home && !chats.some((c) => c.id === activeId && hasUserMessage(c)) ? 'selected' : '')
         }
@@ -291,15 +291,15 @@ export function AppSideNav({ filter, viewedId }: { filter: string; viewedId?: st
         项目
         <ProjectAlert />
       </Link>
-      <NavLink to="/tasks" className="nav-row">
+      <NavLink to="/tasks" title="我的任务" className="nav-row">
         <ClipboardList size={16} />
         我的任务
       </NavLink>
-      <NavLink to="/library" className="nav-row">
+      <NavLink to="/library" title="资料库" className="nav-row">
         <BookOpen size={16} />
         资料库
       </NavLink>
-      <NavLink to="/brainstorm" className="nav-row">
+      <NavLink to="/brainstorm" title="头脑风暴" className="nav-row">
         <Lightbulb size={16} />
         头脑风暴
       </NavLink>

@@ -1,28 +1,26 @@
-import { validDestination, type Asset } from '@shared/models/project_asset'
-import { ask, notify } from '../AppDialog'
-import { useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type DragEvent, type MouseEvent } from 'react'
-import {
-  FilePlus2,
-  Folder,
-  FolderOpen,
-  FolderPlus,
-  RefreshCw,
-  Search,
-  Upload,
-  Trash2,
-  X,
-} from 'lucide-react'
-import { useAppStore } from '../../stores/app_store'
-import { FileTypeIcon } from '../preview/FileTypeIcon'
-import { AssetDocument, assetName, assetSize, discardAssetDrafts, hasAssetDraft } from './AssetDocument'
+﻿import { validDestination, type Asset } from '@shared/models/project_asset'
 import type { Project } from '@shared/models/project'
-import { projectDate } from './ProjectDetails'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react'
+import { ArrowUp, ChevronRight, ChevronsDownUp, ChevronsUpDown, CloudCheck,
+  FolderTree, Keyboard, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Upload, X } from 'lucide-react'
+import { AppDialog, ask, notify } from '../AppDialog'
+import { useAppStore } from '../../stores/app_store'
+import { assetName, discardAssetDrafts, hasAssetDraft } from './AssetDocument'
 import { accept, CreateAssetDialog, type AssetCreation } from './CreateAssetDialog'
 import { AssetTree, indexAssets } from './AssetTree'
+import { AssetToolbar } from './AssetToolbar'
+import { FileWorkspace, PanelGrip } from './FileWorkspace'
+import { useFileLayout, widths } from './fileLayout'
+import { AssetEntries } from './AssetEntries'
+import { AssetActions, MoveAsset, moveAsset, useAssetDrag, type AssetMenu } from './AssetOperations'
+import { assetFilters, assetRows, loadAssets, trail, type AssetView } from './assetView'
+import { useWorkPosition } from './WorkViewTools'
+import { dayString } from './taskListModel'
+import './asset-browser.css'
 
-type Menu = { item?: Asset; x: number; y: number }
 type Props = {
   initialId?: string
+  onReturn?: () => void
   assets: Asset[]
   project: string
   title: string
@@ -30,69 +28,176 @@ type Props = {
   status?: string
   conflict?: Project['assetConflict']
 }
-export function ProjectAssets({ initialId, assets, project, title, owner, status, conflict }: Props) {
-  const scope = useAppStore((s) => [s.cloudBaseUrl, s.cloudWorkspaceId, s.work.me, project].join('/'))
-  const [selected, select] = useState(() => initialId ?? assets.find((a) => a.kind === 'file')?.id ?? '')
+
+export function ProjectAssets(props:Props) {
+  const scope = useAppStore(s=>[s.cloudBaseUrl,s.cloudWorkspaceId,s.work.me,props.project].join('/'))
+  return <Browser key={scope} scope={scope} {...props}/>
+}
+
+function Browser({initialId,onReturn,assets,project,title,owner,status,conflict,scope}:Props & {scope:string}) {
+  const storage = 'asset-view-v1:'+scope
+  const index = useMemo(()=>new Map(assets.map(a=>[a.id,a])),[assets])
+  const tree = useMemo(()=>indexAssets(assets),[assets])
+  const {children} = tree
+  const [saved] = useState(()=>loadAssets(storage,index.get(initialId ?? '')))
+  const [view,setView] = useState(saved.view)
+  const [selected,select] = useState(initialId ?? saved.selected)
+  const [preview,show] = useState(!!initialId)
+  const [editing,setEditing] = useState(false)
+  const [favorites,setFavorites] = useState(saved.favorites)
+  const [dialog,setDialog] = useState<AssetCreation>()
+  const [moving,setMoving] = useState<string>()
+  const [busy,setBusy] = useState(false)
+  const [menu,setMenu] = useState<AssetMenu>()
+  const [today,setDay] = useState(dayString)
+  const [dropping,setDropping] = useState(false)
+  const [help,setHelp] = useState(false)
+  const work = useRef<HTMLDivElement>(null)
+  const [narrow,compact] = useState(false)
+  const [overlay,toggle] = useState(false)
   const treePanel = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    if (initialId) treePanel.current?.querySelector('[aria-current=true]')?.scrollIntoView?.({ block: 'nearest' })
-  }, [initialId])
-  const [editing, setEditing] = useState(false)
-  const [opened, expand] = useState<Set<string>>(
-    () => new Set(assets.filter((a) => a.kind === 'folder').map((a) => a.id)),
-  )
-  const [query, search] = useState('')
-  const [dialog, setDialog] = useState<AssetCreation>()
-  const [busy, setBusy] = useState(false)
   const picker = useRef<HTMLInputElement>(null)
-  const current = assets.find((a) => a.id === selected)
-  const parent = current?.kind === 'folder' ? current.id : (current?.parent ?? '')
-  const folder = assets.find((a) => a.id === parent)
-  const term = query.trim().toLowerCase()
-  const matches = assets.filter((a) => a.name.toLowerCase().includes(term))
-  const [menu, setMenu] = useState<Menu>()
-  const panel = useRef<HTMLDivElement>(null)
-  const drag = useRef<Asset | null>(null)
-  const [drop, setDrop] = useState<{ id: string; position: 'before' | 'inside' | 'after' }>()
-  useLayoutEffect(() => {
-    const el = panel.current
-    if (!el || !menu) return
-    el.showPopover()
-    el.style.left = Math.max(4, Math.min(menu.x, innerWidth - el.offsetWidth - 4)) + 'px'
-    el.style.top = Math.max(4, Math.min(menu.y, innerHeight - el.offsetHeight - 4)) + 'px'
-  }, [menu])
-  const index = useMemo(() => indexAssets(assets), [assets])
-  const { children } = index
-  const contents = children.get(parent) ?? []
-  function choose(a: Asset, reveal = false) {
-    const next = new Set(opened)
-    if (a.kind === 'folder') {
-      if (next.has(a.id) && !term && !reveal) next.delete(a.id)
-      else next.add(a.id)
+  const uploadDir = useRef('')
+  const dir = index.get(view.dir)?.kind==='folder' ? view.dir : ''
+  const data = useMemo(()=>assetRows(assets,children.get(dir) ?? [],view,favorites,today),
+    [assets,children,dir,view,favorites,today])
+  const {rows,global,filtered,starred} = data
+  const current = preview && index.get(selected)?.kind==='file' ? index.get(selected) : undefined
+  const parent = current ? current.parent ?? '' : global ? '' : dir
+  const crumbs = trail(index,parent)
+  const {scroll,reset} = useWorkPosition(initialId ? undefined : storage,saved,view,selected,false,!!assets.length)
+  const files = (rows.some(a=>a.id===current?.id) ? rows : children.get(parent) ?? []).filter(a=>a.kind==='file')
+  const folders = assets.filter(a=>a.kind==='folder')
+  const folded = folders.length>0 && folders.every(a=>view.collapsed.includes(a.id))
+  const {cards,density} = view
+  const reading = !!current
+  const panels = useFileLayout(scope,reading,close,!!menu,view.tree,()=>setView(old=>({...old,tree:!old.tree})))
+  const {layout,immersive,visible,showOutline,dismiss,wide,full} = panels
+  const expanded = wide || full || immersive
+  const rail = wide && !full && !immersive
+  const showTree = current ? visible : narrow ? overlay : view.tree
+  const [treeQuery,searchTree] = useState('')
+  const term = current && treeQuery.trim().toLowerCase()
+  const matches = term ? assets.filter(a=>assetName(a).toLowerCase().includes(term)) : undefined
+  useLayoutEffect(()=>{
+    const el = work.current
+    if (reading || !el || !window.ResizeObserver) return
+    const resize = () => {
+      if (el.clientWidth) compact(el.clientWidth<=660)
+      if (el.clientWidth>660) toggle(false)
     }
+    resize()
+    const observer = new ResizeObserver(resize)
+    observer.observe(el)
+    return ()=>observer.disconnect()
+  },[reading])
+  const drag = useAssetDrag(assets,owner && !busy && !term && !global && view.sort==='default',move)
+  const writable = owner && !busy
+  const movingItem = moving ? index.get(moving) : undefined
+  useEffect(()=>{
+    const timer = setInterval(()=>setDay(dayString()),60000)
+    return ()=>clearInterval(timer)
+  },[])
+  useEffect(()=>{
+    try { localStorage.setItem(storage,JSON.stringify({tree:view.tree,cards,density,favorites})) }
+    catch { /* 仅保留当前窗口设置 */ }
+  },[storage,view.tree,cards,density,favorites])
+  useLayoutEffect(()=>{
+    if (current && showTree) treePanel.current?.querySelector('[aria-current]')?.scrollIntoView?.({block:'nearest'})
+    if (!current) searchTree('')
+  },[current?.id,showTree])
+  useLayoutEffect(()=>{
+    if (!current) treePanel.current?.querySelector('[aria-current]')?.scrollIntoView?.({block:'nearest'})
+  },[dir])
+  useEffect(()=>{
+    if (assets.length && view.dir && !dir) setView(old=>({...old,dir:''}))
+  },[assets.length,dir,view.dir])
+
+  function favorite(id:string) {
+    setFavorites(old=>old.includes(id) ? old.filter(key=>key!==id) : [...old,id])
+  }
+  function change(patch:Partial<AssetView>) {
+    if (!reading && narrow && patch.tree!==undefined) {
+      toggle(patch.tree)
+      patch = {...patch,tree:view.tree}
+    }
+    if (Object.keys(patch).some(k=>k in assetFilters || ['dir','range','sort'].includes(k))) {
+      toggle(false)
+      reset()
+      select('')
+      show(false)
+    } else if ('cards' in patch) show(false)
+    setView(old=>({...old,...patch}))
+  }
+  function reveal(id:string) {
+    const path = new Set(trail(index,id).map(a=>a.id))
+    setView(old=>({...old,collapsed:old.collapsed.filter(k=>!path.has(k))}))
+  }
+  function enter(id:string,focus='') {
+    change({...assetFilters,range:'全部资产',dir:id})
+    reveal(id)
+    select(focus)
+    if (focus) requestAnimationFrame(()=>scroll.current?.querySelector('[aria-current]')?.scrollIntoView?.({block:'nearest'}))
+  }
+  function choose(item:Asset,fromTree=false) {
+    if (item.id===current?.id) return
+    setEditing(false)
+    if (item.kind==='folder') {
+      enter(item.id)
+      if (fromTree && !narrow && !view.collapsed.includes(item.id)) change({collapsed:[...view.collapsed,item.id]})
+      return
+    }
+    if (fromTree && !current && !view.tree) setView(old=>({...old,tree:true}))
+    if (!term) reveal(item.parent ?? '')
+    select(item.id)
+    show(true)
+  }
+  function chooseInTree(item?:Asset) {
+    if (!item) return enter('')
+    if (!current || item.kind==='file') return choose(item,true)
     if (term) {
-      search('')
-      let ancestor = a.parent
-      while (ancestor) {
-        next.add(ancestor)
-        ancestor = assets.find((item) => item.id === ancestor)?.parent
-      }
+      searchTree('')
+      reveal(item.id)
+      return
     }
-    expand(next)
-    select(a.id)
-    if (selected !== a.id) setEditing(false)
+    const ids = view.collapsed
+    change({collapsed:ids.includes(item.id) ? ids.filter(id=>id!==item.id) : [...ids,item.id]})
   }
-  function context(e: MouseEvent<HTMLButtonElement>, item?: Asset) {
-    if (!owner || busy) return
+  function close() {
+    if (onReturn) return onReturn()
+    toggle(false)
+    show(false)
+    requestAnimationFrame(()=>scroll.current?.querySelector<HTMLButtonElement>('[aria-current] .asset-open')?.focus({preventScroll:true}))
+  }
+  function context(e:MouseEvent,item?:Asset) {
+    if (busy || (!owner && !item)) return
     e.preventDefault()
-    e.currentTarget.focus()
-    setMenu({ item, x: e.clientX, y: e.clientY })
+    const box = e.currentTarget.getBoundingClientRect()
+    setMenu({item,x:e.type==='click' ? box.right-166 : e.clientX,y:e.type==='click' ? box.bottom+3 : e.clientY})
   }
-  function createHere(action: 'file' | 'folder') {
-    if (menu?.item) choose(menu.item, true)
-    else select('')
-    setMenu(undefined)
-    open(action, [], menu?.item?.id ?? '')
+  function actions(item?:Asset) {
+    return {
+      ...drag(item),
+      onContextMenu:(e:MouseEvent)=>context(e,item),
+      onKeyDown:(e:React.KeyboardEvent)=>{
+        if (e.key==='Delete' && !e.repeat && item) void remove(item)
+      },
+    }
+  }
+  function create(action:AssetCreation['action'],destination=parent) {
+    if (!writable) return
+    if (action==='upload') {
+      uploadDir.current = destination
+      picker.current?.click()
+    } else setDialog({action,parent:destination})
+  }
+  async function move(item:Asset,destination:string,beside?:Asset,after?:boolean) {
+    if (!writable || !validDestination(assets,item.id,destination)) return false
+    setBusy(true)
+    const ok = await moveAsset(project,item,children.get(destination) ?? [],destination,beside,after)
+    if (ok) reveal(destination)
+    setBusy(false)
+    return ok
   }
   async function remove(item: Asset) {
     setMenu(undefined)
@@ -123,7 +228,9 @@ export function ProjectAssets({ initialId, assets, project, title, owner, status
       const versions = Object.fromEntries(targets.map((a) => [a.id, a.version]))
       await window.api.workRequest({ op: 'asset_delete', project, id: item.id, versions, confirm: true })
       discardAssetDrafts(scope, ids)
-      select((active) => (ids.includes(active) ? (item.parent ?? '') : active))
+      setFavorites(old=>old.filter(id=>!ids.includes(id)))
+      if (ids.includes(dir) || (current && ids.includes(current.id))) enter(item.parent ?? '')
+      else if (ids.includes(selected)) select('')
     } catch (e) {
       notify(String(e), '删除失败')
     } finally {
@@ -150,7 +257,7 @@ export function ProjectAssets({ initialId, assets, project, title, owner, status
         confirm: true,
         last: conflict.last,
       })) as { backup: string }
-      select('')
+      enter('')
       if (backup) notify('本机修改已备份到 ' + backup, '已恢复同步')
     } catch (e) {
       notify(String(e), '未能恢复同步')
@@ -159,247 +266,165 @@ export function ProjectAssets({ initialId, assets, project, title, owner, status
     }
   }
 
-  function dropTarget(target?: Asset) {
-    const id = target?.id ?? ''
-    return {
-      'data-drop': drop?.id === id ? drop.position : undefined,
-      onDragOver(e: DragEvent<HTMLButtonElement>) {
-        const from = drag.current
-        if (!from || !owner || busy || term || from.id === id) return
-        const rect = e.currentTarget.getBoundingClientRect()
-        const y = rect.height ? (e.clientY - rect.top) / rect.height : 0.5
-        const inside = !target || (target.kind === 'folder' && y >= 0.25 && y <= 0.75)
-        const parent = inside ? id : (target?.parent ?? '')
-        if (!validDestination(assets, from.id, parent)) {
-          if (drop) setDrop(undefined)
-          return
-        }
-        e.preventDefault()
-        e.dataTransfer.dropEffect = 'move'
-        const position = inside ? 'inside' : y < 0.5 ? 'before' : 'after'
-        if (drop?.id !== id || drop.position !== position) setDrop({ id, position })
-      },
-      onDragLeave(e: DragEvent<HTMLButtonElement>) {
-        if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget))
-          setDrop(undefined)
-      },
-      onDrop(e: DragEvent<HTMLButtonElement>) {
-        const from = drag.current
-        if (!from || !owner || busy || term || drop?.id !== id) return
-        e.preventDefault()
-        drag.current = null
-        setDrop(undefined)
-        const parent = drop.position === 'inside' ? id : (target?.parent ?? '')
-        const siblings = children.get(parent) ?? []
-        const ids = siblings.map((a) => a.id).filter((key) => key !== from.id)
-        if (drop.position === 'inside') ids.push(from.id)
-        else ids.splice(ids.indexOf(id) + Number(drop.position === 'after'), 0, from.id)
-        const source = from.parent ?? ''
-        if (parent === source && ids.every((key, i) => siblings[i]?.id === key)) return
-        const action =
-          parent === source ? { op: 'asset_reorder' } : { op: 'asset_move', id: from.id, from: source }
-        setBusy(true)
-        void window.api
-          .workRequest({ ...action, project, parent, ids })
-          .then(() => {
-            if (parent) expand((old) => new Set(old).add(parent))
-          })
-          .catch((error) => notify(String(error), '移动失败'))
-          .finally(() => setBusy(false))
-      },
+  useEffect(()=>{
+    if (current) return
+    function shortcuts(e:KeyboardEvent) {
+      if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || menu ||
+          document.querySelector('.dialog-mask,.task-pop,[role=dialog]')) return
+      const target = e.target as HTMLElement
+      if (e.key==='Escape' && overlay) {
+        toggle(false)
+        return
+      }
+      if (target.closest?.('input,select,textarea,[contenteditable=true],.studio-menu,.asset-document')) return
+      if (e.key==='?') setHelp(true)
+      else if (e.key==='/') {
+        const field = scroll.current?.closest('.tasks-list')?.querySelector<HTMLInputElement>('.task-find input')
+        field?.focus()
+        field?.select()
+      } else if (e.key.toLowerCase()==='v') change({cards:!cards})
+      else if (e.key==='Backspace' && dir && !global) enter(index.get(dir)?.parent ?? '',dir)
+      else if (['ArrowDown','ArrowUp','j','k'].includes(e.key) && rows.length && !target.closest?.('.asset-nav')) {
+        const delta = ['j','ArrowDown'].includes(e.key) ? 1 : -1
+        const start = rows.findIndex(a=>a.id===selected)
+        const next = start<0 ? delta>0 ? 0 : rows.length-1 : Math.max(0,Math.min(rows.length-1,start+delta))
+        select(rows[next].id)
+        requestAnimationFrame(()=>{
+          const button = scroll.current?.querySelector<HTMLButtonElement>('[aria-current] .asset-open')
+          button?.focus({preventScroll:true})
+          button?.scrollIntoView?.({block:'nearest'})
+        })
+      } else return
+      e.preventDefault()
     }
-  }
-  function open(action: AssetCreation['action'], files: File[] = [], destination = parent) {
-    setDialog({ action, parent: destination, files })
-  }
-  function treeButton(a?: Asset): ButtonHTMLAttributes<HTMLButtonElement> {
-    if (!a) return {
-      ...dropTarget(),
-      onContextMenu: e => context(e),
-      'aria-current': !current || undefined,
-      onClick: () => select(''),
-    }
-    return {
-      'aria-current': selected === a.id || undefined,
-      onClick: () => choose(a),
-      onContextMenu: e => context(e, a),
-      onKeyDown: e => {
-        if (e.key === 'Delete' && !e.repeat) void remove(a)
-      },
-      draggable: owner && !busy && !term,
-      onDragStart: e => {
-        drag.current = a
-        e.dataTransfer.effectAllowed = 'move'
-        e.dataTransfer.setData('application/x-project-asset', a.id)
-      },
-      ...dropTarget(a),
-      onDragEnd: () => {
-        drag.current = null
-        setDrop(undefined)
-      },
-    }
-  }
-  return (
-    <div className="asset-space">
-      <aside className="asset-nav" aria-label="项目文件">
-        {owner && (
-          <div className="asset-tools">
-            <button className="project-btn primary" onClick={() => open('file')}>
-              <FilePlus2 size={16} />
-              新建文档
-            </button>
-            <button
-              className="project-btn"
-              title="新建文件夹"
-              aria-label="新建文件夹"
-              onClick={() => open('folder')}
-            >
-              <FolderPlus size={17} />
-            </button>
-            <button
-              className="project-btn"
-              title="上传文件"
-              aria-label="上传文件"
-              onClick={() => picker.current?.click()}
-            >
-              <Upload size={16} />
-            </button>
-            <input
-              type="file"
-              hidden
-              multiple
-              accept={accept}
-              ref={picker}
-              onChange={(e) => {
-                const files = Array.from(e.target.files ?? [])
-                e.target.value = ''
-                if (files.length) open('upload', files)
-              }}
-            />
+    window.addEventListener('keydown',shortcuts)
+    return ()=>window.removeEventListener('keydown',shortcuts)
+  })
+
+  return <section className="asset-space tasks-surface" aria-label="项目资产" data-expanded={expanded} data-rail={rail}
+    onDragOver={e=>{
+      if (!e.dataTransfer.types?.includes('Files')) return
+      if ((e.target as Element).closest('.asset-writing')) return setDropping(false)
+      e.preventDefault()
+      e.dataTransfer.dropEffect = writable ? 'copy' : 'none'
+      if (writable) setDropping(true)
+    }}
+    onDragLeave={e=>{if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setDropping(false)}}
+    onDropCapture={e=>{
+      if (!e.dataTransfer.files?.length) return
+      setDropping(false)
+      const files = Array.from(e.dataTransfer.files)
+      if ((e.target as Element).closest('.asset-writing') && files.every(f=>f.type.startsWith('image/'))) return
+      e.preventDefault()
+      e.stopPropagation()
+      if (writable) setDialog({action:'upload',parent,files})
+    }}>
+    <div className="tasks-list" data-reading={reading}>
+      {(!current || !expanded) && <AssetToolbar view={narrow?{...view,tree:showTree}:view} data={data} owner={owner} busy={busy}
+        expanded={expanded} windowControls={rail} toggleExpanded={full?panels.fullscreen:panels.toggleWide} change={change}
+        create={action=>create(action)} upload={()=>create('upload')}/>}
+      {owner && <input type="file" hidden multiple accept={accept} ref={picker} onChange={e=>{
+        const files = Array.from(e.target.files ?? [])
+        e.target.value = ''
+        if (files.length) setDialog({action:'upload',parent:uploadDir.current,files})
+      }}/>}
+      {!current && conflict && <div className="tasks-notice" role="alert">
+        {status || '同步冲突'} · {conflict.count} 项待处理
+        {owner && <button disabled={busy} onClick={resolveConflict}>处理冲突</button>}
+      </div>}
+      <div className={current?'asset-work file-workspace':'asset-work'} ref={work} data-tree={showTree}
+        role={current?'region':undefined} aria-label={current?'文件工作区':undefined}
+        data-focus={immersive} data-outline={showOutline} data-width={layout.page}
+        style={{'--file-side':layout.width+'px','--file-toc':layout.outlineWidth+'px','--file-page':widths[layout.page]+'px'} as CSSProperties}
+        onPointerMove={e=>{
+          if (immersive && visible && !menu && !e.buttons && (e.target as Element).closest('.asset-canvas')) dismiss()
+        }}>
+        {current && immersive && !visible && <div className="file-edge" onMouseEnter={panels.reveal} onMouseLeave={dismiss}/>}
+        <aside className={current?'asset-nav file-side':'asset-nav'} aria-label="项目文件" hidden={!showTree}
+          onMouseLeave={()=>{if (immersive && !menu) dismiss()}}>
+          <header>
+            {current ? <label className="task-find"><Search size={14}/><input aria-label="查找项目文件" placeholder="在目录中查找"
+              value={treeQuery} onChange={e=>searchTree(e.target.value)}/>
+              {treeQuery && <button aria-label="清除文件搜索" onClick={()=>searchTree('')}><X size={14}/></button>}
+            </label> : <><FolderTree size={15}/>文件目录</>}
+            {!!folders.length && !term && <button title={folded?'展开全部目录':'折叠全部目录'}
+              onClick={()=>change({collapsed:folded?[]:folders.map(a=>a.id)})}>
+              {folded?<ChevronsUpDown size={15}/>:<ChevronsDownUp size={15}/>}
+            </button>}
+          </header>
+          <div ref={treePanel} className="asset-tree" aria-busy={busy}>
+            <AssetTree index={tree} matches={matches} isOpen={id=>!view.collapsed.includes(id)} buttonProps={item=>({
+              ...actions(item),
+              'aria-current':(current ? item?.id===current.id : !global && dir===(item?.id ?? '')) || undefined,
+              onClick:()=>chooseInTree(item),
+            })}/>
+            {matches?.length===0 && <p>没有匹配的文件</p>}
           </div>
-        )}
-        <div className="asset-search-row">
-          <div className="project-search">
-            <Search size={15} />
-            <input
-              placeholder="搜索文件和文件夹"
-              aria-label="搜索文件和文件夹"
-              value={query}
-              onChange={(e) => search(e.target.value)}
-            />
-            {query && (
-              <button aria-label="清除搜索" onClick={() => search('')}>
-                <X size={14} />
-              </button>
-            )}
-          </div>
-          <button
-            className="project-btn icon-only"
-            title="刷新文件"
-            aria-label="刷新文件"
-            onClick={() =>
-              void window.api.workRequest({ op: 'asset_refresh', project }).catch((e) => notify(String(e)))
-            }
-          >
-            <RefreshCw size={15} />
-          </button>
-        </div>
-        <div ref={treePanel} className="asset-tree" aria-busy={busy}>
-          <AssetTree index={index} isOpen={id => opened.has(id)} buttonProps={treeButton}
-            matches={term ? matches : undefined} />
-          {!matches.length && <p>{term ? '没有匹配的文件' : '还没有项目文件'}</p>}
-        </div>
-        {owner && menu && (
-          <div
-            ref={panel}
-            className="asset-menu"
-            popover="auto"
-            aria-label="文件操作"
-            onToggle={(e) => {
-              if (e.newState === 'closed') setMenu(undefined)
-            }}
-          >
-            {menu.item?.kind !== 'file' && (
-              <>
-                <button onClick={() => createHere('file')}>
-                  <FilePlus2 size={15} />
-                  新建文件
-                </button>
-                <button onClick={() => createHere('folder')}>
-                  <FolderPlus size={15} />
-                  新建文件夹
-                </button>
-                {menu.item && <hr />}
-              </>
-            )}
-            {menu.item && (
-              <button className="remove" onClick={() => void remove(menu.item!)}>
-                <Trash2 size={15} />
-                {menu.item.kind === 'folder' ? '删除文件夹' : '删除文件'}
-              </button>
-            )}
-          </div>
-        )}
-        <footer>
-          {owner ? '可编辑' : '只读'}
-          {status && ' · ' + status}
-          {conflict && owner && (
-            <button className="project-btn" disabled={busy} onClick={resolveConflict}>
-              处理冲突
+          {current && <PanelGrip panels={panels}/>}
+        </aside>
+        {current && <FileWorkspace scope={scope} project={project} title={title} owner={owner} status={status}
+          asset={current} panels={panels} files={files} crumbs={crumbs} editing={editing}
+          linked={!!onReturn} starred={starred.has(current.id)}
+          favorite={favorite} openMenu={context} select={choose} enter={enter} close={close}/>}
+        <div className="asset-main" hidden={reading}>
+          <nav className="asset-path" aria-label="资产路径">
+            <button title={showTree?'收起文件目录':'显示文件目录'} onClick={()=>change({tree:!showTree})}>
+              {showTree?<PanelLeftClose size={16}/>:<PanelLeftOpen size={16}/>}
             </button>
-          )}
-        </footer>
-      </aside>
-      {current?.kind === 'file' ? (
-        <AssetDocument
-          key={scope + '/' + current.id}
-          asset={current}
-          scope={scope}
-          project={project}
-          owner={owner}
-          initialEdit={editing}
-        />
-      ) : (
-        <div className="asset-folder-view">
-          <h2>
-            <FolderOpen size={20} />
-            {folder?.name || '全部文件'}
-          </h2>
-          {contents.length ? (
-            contents.map((a) => (
-              <button className="asset-list-row" key={a.id} onClick={() => choose(a)}>
-                {a.kind === 'folder' ? (
-                  <Folder className="asset-folder" size={20} />
-                ) : (
-                  <FileTypeIcon path={assetName(a)} size={21} />
-                )}
-                <span>{a.name}</span>
-                <small>{a.kind === 'file' && a.size ? assetSize(a.size) : '—'}</small>
-                <time>{projectDate(a.updatedAt)}</time>
-              </button>
-            ))
-          ) : (
-            <div className="project-empty">
-              <FolderOpen size={32} />
-              <strong>文件夹为空</strong>
-              {owner && <p>新建 Markdown 文档，或上传 PDF、Word、Excel、PPT 文件。</p>}
+            {dir && !global && <button title="上一级" onClick={()=>enter(index.get(dir)?.parent ?? '',dir)}>
+              <ArrowUp size={15}/>
+            </button>}
+            <div className="asset-crumbs">
+              <button onClick={()=>enter('')}>全部文件</button>
+              {crumbs.map(a=><button key={a.id} title={a.name} onClick={()=>enter(a.id)}>
+                <ChevronRight size={13}/><span>{a.name}</span>
+              </button>)}
+              {global && <strong><ChevronRight size={13}/>
+                {filtered ? '筛选结果' : view.range==='最近更新' ? '近 7 天更新' : '我的收藏'}
+              </strong>}
             </div>
-          )}
+            <small>{rows.length} 项</small>
+            <button aria-label="刷新文件" title="刷新文件" disabled={busy} onClick={()=>
+              void window.api.workRequest({op:'asset_refresh',project}).catch(e=>notify(String(e)))}>
+              <RefreshCw size={14}/>
+            </button>
+          </nav>
+          <div ref={scroll} className="tasks-scroll asset-results" data-density={density}>
+            <AssetEntries view={view} data={data} index={index} scope={scope} childrenById={children}
+              selected={selected} owner={owner} choose={choose} change={change} actions={actions}
+              favorite={favorite} menu={context}/>
+          </div>
         </div>
-      )}
-      {owner && dialog && (
-        <CreateAssetDialog
-          dialog={dialog} title={title} project={project} assets={assets}
-          close={() => setDialog(undefined)}
-          created={(id) => {
-            expand(new Set([...opened, dialog.parent, id]))
-            search('')
-            select(id)
-            setEditing(dialog.action === 'file')
-            setDialog(undefined)
-          }}
-        />
-      )}
+      </div>
+      <footer className="tasks-foot asset-footer" hidden={reading}>
+        <span>{owner?'可编辑':'只读'}</span>
+        {!conflict && status && <span role="status" title={status}>
+          {status==='已同步' && <CloudCheck size={14}/>}<span>{status}</span>
+        </span>}
+        <button className="task-keys" title="资产快捷键 (?)" aria-label="资产快捷键" onClick={()=>setHelp(true)}><Keyboard size={16}/></button>
+        <span className="tasks-progress">{assets.length-folders.length} 个文件 · {folders.length} 个文件夹</span>
+      </footer>
     </div>
-  )
+    {help && <AppDialog title="资产快捷键" className="task-key-help" onClose={()=>setHelp(false)}>
+      <dl>{[
+        ['搜索资产','/'],['切换列表与卡片','V'],['上一项 / 下一项','↑ ↓ · K J'],['打开所选项','Enter'],
+        ['返回上一级','Backspace'],['系统全屏','F11'],['退出全屏或关闭预览','Esc'],
+        ...(owner ? [['保存文档','Ctrl + S'],['删除所选项','Delete']] : []),
+        ['查看快捷键','?'],
+      ].map(([name,key])=><div key={name}><dt>{name}</dt><dd><kbd>{key}</kbd></dd></div>)}</dl>
+    </AppDialog>}
+    {dropping && writable && <div className="asset-dropping"><Upload size={24}/>松开后确认上传到「{index.get(parent)?.name ?? '全部文件'}」</div>}
+    {menu && <AssetActions menu={menu} owner={owner} starred={starred.has(menu.item?.id ?? '')}
+      close={()=>setMenu(undefined)} remove={remove} create={create} move={a=>setMoving(a.id)}
+      favorite={favorite} locate={a=>enter(a.parent ?? '',a.id)}/>}
+    {owner && movingItem && <MoveAsset item={movingItem} assets={assets} index={index} move={move}
+      busy={busy} close={()=>setMoving(undefined)}/>}
+    {owner && dialog && <CreateAssetDialog dialog={dialog} title={title} project={project} assets={assets}
+      close={()=>setDialog(undefined)} created={id=>{
+        enter(dialog.action==='folder'?id:dialog.parent,id)
+        show(dialog.action!=='folder')
+        setEditing(dialog.action==='file')
+        setDialog(undefined)
+      }}/>}
+  </section>
 }

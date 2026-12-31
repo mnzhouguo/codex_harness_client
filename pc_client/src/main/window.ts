@@ -57,9 +57,9 @@ export function createMainWindow(startupError?: string): BrowserWindow {
   })
 
   session.defaultSession.setPermissionCheckHandler((wc, permission) =>
-    permission === 'media' || (permission === 'notifications' && wc === win.webContents))
+    permission === 'media' || (['notifications','fullscreen'].includes(permission) && wc === win.webContents))
   session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
-    callback(permission === 'media' || (permission === 'notifications' && wc === win.webContents && details.isMainFrame))
+    callback(permission === 'media' || (['notifications','fullscreen'].includes(permission) && wc === win.webContents && details.isMainFrame))
   })
 
   win.once('ready-to-show', () => win.show())

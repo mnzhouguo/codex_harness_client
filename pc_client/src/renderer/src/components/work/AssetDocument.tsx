@@ -1,6 +1,6 @@
 import type { Asset } from '@shared/models/project_asset'
 import { ask } from '../AppDialog'
-import { useEffect, useState, lazy, Suspense } from 'react'
+import { useEffect, useState, lazy, Suspense, type ReactNode } from 'react'
 import { Download, Save, FileQuestion, RefreshCw } from 'lucide-react'
 import { base64ToBytes, previewKind } from '@shared/filePreviewKind'
 import { DocumentPreview } from '../preview/DocumentPreview'
@@ -61,12 +61,14 @@ export function AssetDocument({
   owner,
   initialEdit,
   scope,
+  renderHeader,
 }: {
   asset: Asset
   project: string | null
   owner: boolean
   initialEdit: boolean
   scope: string
+  renderHeader?: (controls: ReactNode, state: string) => ReactNode
 }) {
   const name = assetName(asset)
   const md = previewKind(name) === 'markdown'
@@ -183,35 +185,43 @@ export function AssetDocument({
         ? '文件已更新。请下载保留草稿后重新加载。'
         : '文件已更新，请重新加载。'
       : error
+  const controls = (
+    <>
+      {md && owner && file && (
+        <button
+          className="project-btn primary"
+          title={project === null ? '保存到本机 (Ctrl+S)' : '保存到本机，后台同步 (Ctrl+S)'}
+          onClick={save}
+          disabled={!dirty || busy || !!conflict || !!newer}
+        >
+          <Save size={15} />
+          {busy ? '保存中…' : '保存'}
+        </button>
+      )}
+      {file && (
+        <button className="project-btn icon-only" title="下载文件" aria-label="下载文件" onClick={download}>
+          <Download size={17} />
+        </button>
+      )}
+    </>
+  )
+  const state = dirty ? '未保存' : !md || !owner ? '只读' : file ? '已保存' : ''
   return (
     <div className="asset-document">
-      <header>
-        <FileTypeIcon path={name} size={25} />
-        <div className="asset-title">
-          <strong title={name}>{name}</strong>
-          <small>
-            {projectDate(asset.updatedAt)}
-            {file && ' · ' + assetSize(file.bytes.length)}
-            {dirty ? ' · 未保存' : !md || !owner ? ' · 只读' : ''}
-          </small>
-        </div>
-        {md && owner && file && (
-          <button
-            className="project-btn primary"
-            title={project === null ? '保存到本机 (Ctrl+S)' : '保存到本机，后台同步 (Ctrl+S)'}
-            onClick={save}
-            disabled={!dirty || busy || !!conflict || !!newer}
-          >
-            <Save size={15} />
-            {busy ? '保存中…' : '保存'}
-          </button>
-        )}
-        {file && (
-          <button className="project-btn icon-only" title="下载文件" aria-label="下载文件" onClick={download}>
-            <Download size={17} />
-          </button>
-        )}
-      </header>
+      {renderHeader ? renderHeader(controls, state) : (
+        <header>
+          <FileTypeIcon path={name} size={25} />
+          <div className="asset-title">
+            <strong title={name}>{name}</strong>
+            <small>
+              {projectDate(asset.updatedAt)}
+              {file && ' · ' + assetSize(file.bytes.length)}
+              {dirty ? ' · 未保存' : !md || !owner ? ' · 只读' : ''}
+            </small>
+          </div>
+          {controls}
+        </header>
+      )}
       {issue && (
         <div role="alert" className="asset-alert">
           <FileQuestion size={18} />

@@ -100,6 +100,22 @@ export async function startTestTeam(space = 1) {
       return reply({ skills: body.skills.map((id: string) => ({ id, ...skills[id] })) })
     }
     if (body.op === 'logout') return reply({ ok: true })
+    if (body.op === 'asset_sync') {
+      const assets = projects.find(p=>p.id===body.project)?.assets
+      const change = body.change
+      if (!assets) return reply({error:'找不到项目资产'},404)
+      if (change.op==='asset_create') {
+        assets.push({id:change.id,name:change.name,kind:change.kind,parent:change.parent,
+          updatedAt:Date.now(),version:1,size:Buffer.from(change.data ?? '','base64').length})
+      } else if (change.op==='asset_save') {
+        const file = assets.find(a=>a.id===change.id)
+        if (!file || file.version!==change.version) return reply({error:'版本不一致'},409)
+        file.size = Buffer.byteLength(change.text)
+        file.version = change.version+1
+        file.updatedAt = Date.now()
+      } else return reply({error:'未支持的资产操作'},400)
+      return reply({seq:body.seq,mutation:body.mutation})
+    }
     if (body.op === 'save_plan' || body.op === 'delete_plan') {
       const plans = projects.find(p => p.id === body.project)?.plans
       if (!plans) return reply({ error: '找不到项目' }, 404)
