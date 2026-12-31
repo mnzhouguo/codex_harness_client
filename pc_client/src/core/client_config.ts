@@ -1,13 +1,13 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type Template from '../../client.config.json'
+import type Template from '../../client.config.example.json'
 
 // Packaged asset workers can run without Electron's process.resourcesPath.
 const root = typeof __dirname !== 'undefined' && /[\\/]app\.asar[\\/]/.test(__dirname)
   ? process.resourcesPath || join(__dirname, '../../..')
   : process.env.PC_CLIENT_CONFIG_DIR || process.cwd()
 const path = join(root, 'client.config.json')
-export const config: typeof Template = JSON.parse(readFileSync(path, 'utf8'))
+export const config: typeof Template & { meeting?: { baseUrl: string } } = JSON.parse(readFileSync(path, 'utf8'))
 try { config.team.baseUrl = serviceUrl(config.team.baseUrl, 'team') }
 catch { throw Error('请检查 client.config.json 的 team.baseUrl，请填写有效的 HTTP 或 HTTPS 服务地址') }
 if (typeof config.policy.allowWebSearch !== 'boolean' || new Set(Object.values(config.storage)).size !== 3)

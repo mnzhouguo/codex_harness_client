@@ -9,6 +9,7 @@
     "electron": "45.x"
   },
   "scripts": {
+    "postinstall": "node -e \"require('node:fs').cpSync('client.config.example.json', 'client.config.json', { force: false })\"",
     "dev": "electron-vite dev",
     "dev:browser": "vite --open",
     "test:browser": "node --experimental-strip-types scripts/work-browser.mjs",

@@ -54,7 +54,7 @@ npm run dev
 - **审批方式** 在输入框下方选择「请求批准」「帮我批准」或「完全访问权限」。确认开启后，按钮显示「完全访问」，仅对当前对话生效。
 - **工作目录** 分别管理个人默认目录和项目工作空间。首条消息发送前，点「＋ → 连接器」，搜索并选择所属项目的连接器。进入项目后可多选、关闭或恢复默认，文件审批独立生效。目标计划和任务表单通过 MCP 发现动作，连接不可用时停止。
 - **高级设置** 管理自动加载、联网搜索及自编译内核的路径和专用 CODEX_HOME。Windows x64 开发和打包优先使用同级仓库 codex_harness 的编译产物，找不到时自动使用 [预编译内核](runtime/engine/codex.exe)（Debug，已移除调试符号），无需自行编译。本机模式自动检测已安装的 Codex，找不到时请将 codex.exe 加入 PATH 并重启客户端。
-- **开发与部署** [client.config.json](pc_client/client.config.json) 管理团队地址、协议、超时、同步、容量、状态文件名和组织策略。安装版位于 resources 下，修改后重启。policy.allowWebSearch 可禁止联网搜索。模型、独立 MCP 连接、密钥和使用偏好只在客户端设置。
+- **开发与部署** `npm ci` 从[示例配置](pc_client/client.config.example.json)生成本机 `client.config.json`，保留已有文件。禁用安装脚本时请手动复制。该文件由 Git 忽略，打包时仍会复制到安装版的 resources 目录。修改后重启。模型、独立 MCP 连接、密钥和使用偏好只在客户端设置。
 - **浏览器开发** 用 `npm run dev:browser`，模型与语音密钥仅在当前服务进程有效。可用 PC_CLIENT_STORE_ROOT 隔离测试数据。
 
 ## 测试
