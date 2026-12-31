@@ -226,8 +226,7 @@ button:disabled {
 .menu-pop button:hover,
 .chat-head-actions button:hover,
 .chrome-btn:hover,
-.model-menu button:hover,
-.attach-menu button:hover {
+.model-menu button:hover {
   background: var(--accent-soft);
   color: var(--accent);
 }
@@ -287,9 +286,7 @@ button:disabled {
 .composer .model-btn:hover {
   color: var(--accent);
 }
-.composer .attach-menu,
-.composer .model-menu,
-.composer-dock .attach-menu {
+.composer .model-menu {
   top: auto;
   bottom: calc(100% + 7px);
   max-height: min(245px, 36vh);
@@ -297,20 +294,10 @@ button:disabled {
   padding: 4px;
   border-radius: 12px;
 }
-.composer .attach-menu button,
 .model-menu button {
   border-radius: 7px;
   min-height: 34px;
 }
-.composer .expert-menu {
-  min-width: 180px;
-}
-.expert-menu small {
-  display: block;
-  padding: 8px;
-  color: var(--ink-faint);
-}
-
 .runtime-info h3 {
   font-size: 17px;
   font-weight: 650;

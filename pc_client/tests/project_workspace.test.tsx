@@ -970,7 +970,7 @@ it('summarizes linked work once per task and separates pending AI decisions, run
       {...row,id:'c',title:'取消项',status:'cancelled'},{...row,id:'d',title:'完成项',status:'done'}]}])
   const conversations = ['x','y','c'].map(id=>({id,environment:{project:{projectId:'pc',taskId:id}},messages:[]}))
   const state = useAppStore.getState()
-  act(()=>useAppStore.setState({conversations:conversations as typeof state.conversations,
+  act(()=>useAppStore.setState({conversations:conversations as unknown as typeof state.conversations,
     runStates:{x:'待回答',y:'执行中',c:'待审批'}}))
   fireEvent.click(screen.getByRole('button',{name:'查看目标计划'}))
   const card = screen.getByTitle('导出周报').closest('article')!

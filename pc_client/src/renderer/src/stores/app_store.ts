@@ -3,8 +3,23 @@ import { create } from 'zustand'
 import type { Conversation } from '@shared/models/conversation'
 import type { AppSnapshot } from '@shared/app_snapshot'
 
-type Draft = { quotes?: string[]; answers?:Record<string,string>; text: string; files: string[]; error: string }
-export const blankDraft: Draft = { quotes: [], text: '', files: [], error: '' }
+type Draft = { skillRefs?: string[]; quotes?: string[]; answers?:Record<string,string>; text: string; files: string[]; error: string }
+export const blankDraft: Draft = { skillRefs: [], quotes: [], text: '', files: [], error: '' }
+
+export function hasDraft(draft?: Draft) {
+  return !!(draft?.text.trim() || draft?.files.length || draft?.quotes?.length || draft?.skillRefs?.length)
+}
+
+// 队列只保存发送文本，退回编辑时将每条消息开头的技能还原为标签。
+export function restoreQueuedDraft(draft: Draft | undefined, queued: string, prepend = false) {
+  const refs = new Set(draft?.skillRefs)
+  const body = queued.replace(/^(?:\/(?:本地技能|技能)「[^」\n]+」 ?)+/gm, prefix => {
+    for (const ref of prefix.matchAll(/\/(?:本地技能|技能)「[^」\n]+」/g)) refs.add(ref[0])
+    return ''
+  })
+  const parts = prepend ? [body, draft?.text] : [draft?.text, body]
+  return { text: parts.filter(Boolean).join('\n'), skillRefs: [...refs] }
+}
 
 type SettingsTab = 'directories' | 'cloud' | 'models' | 'voice' | 'runtime'
 
@@ -89,9 +104,8 @@ export async function openNewConversation(projectId?: string, taskId?: string) {
   const { conversations, drafts, runStates, hydrate } = useAppStore.getState()
   // 未发送的草稿没有历史入口，回到同一项目或任务时继续编辑。
   const pending = conversations.find(({ id, messages, environment: { project } }) => {
-    const draft = drafts[id]
     return !messages.length && !runStates[id] && project?.projectId === projectId && project?.taskId === taskId &&
-      (draft?.text.trim() || draft?.files.length || draft?.quotes?.length)
+      hasDraft(drafts[id])
   })
   hydrate(pending
     ? await window.api.selectConversation(pending.id)

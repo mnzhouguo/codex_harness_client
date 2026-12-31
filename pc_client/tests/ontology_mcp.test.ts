@@ -1,7 +1,6 @@
 import { desktopConnection } from './live/support/desktop_settings'
 import { testProviders } from './fixtures/providers'
 import { config } from '../src/core/client_config'
-import { projectKey } from '../src/main/workspace/local_project'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -65,7 +64,6 @@ it.skipIf(process.env.ONTOLOGY_MCP_LIVE !== '1')(
       store.settings.codexHomePath = root
       store.settings.update({ provider: { ...testProviders()[0], id: '', apiKey: 'test-only' }, ontology: bridge })
       store.settings.cloudWorkspaceId = space
-      store.workspace.local.update(projectKey(store.settings.cloudBaseUrl, space, state.me, project.id), {op:'ontology',mode:'bridge'})
       store.projects.work = state
       store.projects.currentWork = async () => state
       const chat = store.chats.createConversation(project.id)

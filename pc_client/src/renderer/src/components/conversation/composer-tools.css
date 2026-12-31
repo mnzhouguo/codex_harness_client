@@ -1,7 +1,7 @@
 .composer { anchor-name: --composer-panel; }
 .composer-plus { anchor-name: --composer-plus; }
 .attach-wrap > .composer-plus[aria-expanded=true] { background: #f0f0f0; border-color: transparent; }
-.composer-tools, .tool-flyout {
+.tool-menu, .tool-flyout {
   position: fixed;
   margin: 0;
   overflow: visible;
@@ -27,7 +27,7 @@
   top: calc(anchor(--composer-panel bottom) + 8px);
   bottom: auto;
 }
-.composer-tools button, .connector-footer a {
+.tool-menu button, .tool-footer a {
   display: flex;
   align-items: center;
   text-align: left;
@@ -40,13 +40,13 @@
   gap: 9px;
   overflow-wrap: anywhere;
 }
-.composer-tools svg { flex: none; }
+.tool-menu svg { flex: none; }
 .composer-tools > button > svg:first-child { color: #505050; }
 .composer-tools > button > svg:last-child:not(:first-child) { margin-left: auto; color: #888; }
 .composer-tools hr { height: 1px; border: 0; background: #eee; margin: 7px 0; }
-.composer-tools button:enabled:is(:hover, :focus-visible), .composer-tools > button[aria-expanded=true],
-.connector-footer a:is(:hover, :focus-visible), .connector-row:has(button:enabled):hover { background: #f1f1f1; }
-.composer-tools button:disabled { opacity: .55; cursor: default; }
+.tool-menu button:enabled:is(:hover, :focus-visible), .composer-tools > button[aria-expanded=true],
+.tool-footer a:is(:hover, :focus-visible), .connector-row:has(button:enabled):hover { background: #f1f1f1; }
+.tool-menu button:disabled { opacity: .55; cursor: default; }
 .tool-flyout {
   width: 240px;
   display: flex;
@@ -63,7 +63,7 @@
   color: var(--ink-muted);
 }
 .tool-empty { padding-block: 18px; text-align: center; }
-.connector-search {
+.tool-search {
   display: flex;
   align-items: center;
   flex: none;
@@ -75,8 +75,8 @@
   background: #f7f7f7;
   color: #858585;
 }
-.connector-search:focus-within { box-shadow: inset 0 0 0 1px #dedede; }
-.connector-search input {
+.tool-search:focus-within { box-shadow: inset 0 0 0 1px #dedede; }
+.tool-search input {
   background: transparent;
   color: var(--ink);
   border: 0;
@@ -86,8 +86,8 @@
   outline: 0;
   font-size: 13px;
 }
-.connector-search input::placeholder { color: #aaa; }
-.composer-tools .connector-search button {
+.tool-search input::placeholder { color: #aaa; }
+.tool-menu .tool-search button {
   justify-content: center;
   padding: 0;
   min-height: 22px;
@@ -136,5 +136,46 @@
 }
 .connector-spinner { animation: connector-spin .8s linear infinite; color: #0abf9c; }
 @keyframes connector-spin { to { transform: rotate(360deg); } }
-.connector-footer { border-top: 1px solid #eee; padding-top: 5px; margin-top: 7px; }
-.connector-footer a { text-decoration: none; }
+.tool-footer { flex: none; border-top: 1px solid #eee; padding-top: 5px; margin-top: 7px; }
+.tool-footer a { text-decoration: none; }
+.tool-flyout:has(.tool-list) { width: 320px; }
+.tool-menu .tool-option { align-items: flex-start; gap: 8px; padding-block: 7px; }
+.tool-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  border-radius: 5px;
+  font-size: 10px;
+  line-height: 1;
+  font-weight: 600;
+}
+.tool-copy { min-width: 0; }
+.tool-copy > * { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tool-copy small { margin-top: 2px; font-size: 12px; line-height: 17px; color: #808080; }
+.tool-footer button svg { color: #555; }
+.tool-menu .tool-option[aria-pressed] .tool-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  margin-top: 0;
+}
+.tool-option > svg { margin: 3px 0 0 auto; }
+.tool-menu button[aria-pressed=true] { font-weight: 500; }
+.tool-copy small { font-weight: 400; }
+.expert-count { margin-left: auto; color: var(--ink-muted); font-size: 12px; font-weight: 400; }
+.expert-chip { anchor-name: --expert-chip; }
+.expert-menu:popover-open {
+  display: flex;
+  flex-direction: column;
+  position-anchor: --expert-chip;
+  position-area: top span-right;
+  position-try-fallbacks: flip-block;
+  position-try-order: most-height;
+  inset: auto;
+  margin: 6px 0;
+  width: 320px;
+  max-height: min(392px, 100% - 12px);
+}

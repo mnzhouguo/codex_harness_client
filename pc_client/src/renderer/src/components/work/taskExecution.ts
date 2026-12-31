@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import type { Conversation } from '@shared/models/conversation'
 import type { Project, Task } from '@shared/models/project'
-import { useAppStore } from '../../stores/app_store'
+import { hasDraft, useAppStore } from '../../stores/app_store'
 
 export const taskKey = (project: string, task: string) => JSON.stringify([project, task])
 export const aiStates = ['待审批', '待回答', '执行中', '下轮已排队', '等待工作目录', '执行失败', '已停止', '已有回复', '有草稿', '有记录', '未发起']
@@ -45,8 +45,7 @@ export function useExecutions() {
     for (const chat of conversations) {
       const ref = chat.environment.project
       if (!ref?.taskId) continue
-      const draft = drafts[chat.id]
-      const next = execution(chat, states[chat.id], !!(draft?.text.trim() || draft?.files.length || draft?.quotes?.length))
+      const next = execution(chat, states[chat.id], hasDraft(drafts[chat.id]))
       if (!next) continue
       const key = taskKey(ref.projectId,ref.taskId)
       const old = result.get(key)

@@ -64,7 +64,7 @@ export function WorkspacePage({ openDelivery = false }: { openDelivery?: boolean
     const close = (e: KeyboardEvent) => {
       if (
         e.key === 'Escape' &&
-        !document.querySelector('.dialog-mask,.file-menu,.chat-pop,.model-menu,.attach-menu,.prompt-panel')
+        !document.querySelector('.dialog-mask,.file-menu,.chat-pop,.model-menu,.tool-menu:popover-open,.prompt-panel')
       )
         setDeliveryVisible(false)
     }

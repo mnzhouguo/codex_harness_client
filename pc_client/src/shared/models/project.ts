@@ -102,7 +102,14 @@ export type WorkSnapshot = {
   roomSignal?: number
   roomConnected?: boolean
   skillProtocol?: number
-  agents?: { id: string; role: string; skillIds?: string[]; connectorIds?: string[] }[]
+  agents?: {
+    id: string
+    role: string
+    responsibility?: string
+    skills?: string[]
+    skillIds?: string[]
+    connectorIds?: string[]
+  }[]
   catalog?: {
     skills: Record<string, { name: string; description: string; ready?: boolean; owner?: string; revision?: number }>
     connectors: Record<string, {

@@ -6,6 +6,16 @@ const note = (id: string) => createTimelineItem({ id, kind: 'assistantText', pha
 const cmd = (id: string) => createTimelineItem({ id, kind: 'command', title: id })
 
 describe('conversation_surface', () => {
+  it('物理删除回执只有逐表核验成功后才标记完成', () => {
+    const receipt = '12345678-1234-1234-1234-123456789012'
+    for (const verified of [false,true]) {
+      const blocks = projectConversationSurface([
+        createTimelineItem({ id:'a',kind:'userText',text:'确认物理删除 '+receipt }),
+        createTimelineItem({ id:'b',kind:'status',text:'本体写回回执 '+JSON.stringify({receipt,verified}) }),
+      ])
+      expect(blocks[1]).toMatchObject({kind:'receipt',confirmed:verified})
+    }
+  })
   it('formats elapsed time without empty units', () => {
     expect([0, 7, 60, 132, 3600, 3661].map(durationLabel)).toEqual([
       '用时不到 1秒', '用时 7秒', '用时 1分钟', '用时 2分钟 12秒', '用时 1小时', '用时 1小时 1分钟 1秒',

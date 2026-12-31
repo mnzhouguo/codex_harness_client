@@ -141,7 +141,9 @@ describe('AppServerSession', () => {
     }, null)
     expect(h.writes[0]).toMatchObject({ params: {
       developerInstructions: expect.stringContaining('专家工作指令'),
-      sandbox: 'workspace-write', dynamicTools: [{ name: 'mcp_test' }, { name: 'use_project_skill' }],
+      sandbox: 'workspace-write', dynamicTools: [
+        { type: 'namespace', name: 'harmony_project', tools: [{ type: 'function', name: 'mcp_test' }] },
+        { type: 'function', name: 'use_project_skill' }],
     } })
     h.push({ id: 1, result: { thread: { id: 'A' } } })
     await binding
@@ -155,6 +157,28 @@ describe('AppServerSession', () => {
     expect(h.messages.map(m => m.text)).toEqual(['已加载技能 · 上线评审'])
     h.push(h.done())
     await pending
+  })
+
+  it('routes project calls only through the bound namespace on start and resume', async () => {
+    for (const thread of [null, 'A']) {
+      const h = harness(false, true)
+      const call = vi.fn().mockResolvedValue({ actions: {} })
+      h.session.connectors = { key: 'v2', names: ['本体'], tools: [{ name: 'mcp_test', description: '', inputSchema: {} }], call }
+      const binding = h.session.bindThread({ cwd: 'root', providerId: 'test', model: 'test',
+        knowledgeBaseLabel: '', expertSkillRoots: [] }, thread)
+      h.push({ id: 1, result: { thread: { id: 'A' } } })
+      await binding
+      const pending = h.start()
+      h.push({ ...h.reply, id: 2 })
+      for (const [i, namespace] of [null, 'other', 'harmony_project'].entries()) {
+        h.push({ method: 'item/tool/call', id: 20+i, params: { threadId: 'A', turnId: 't',
+          namespace, tool: 'mcp_test', arguments: {} } })
+        await vi.waitFor(() => expect(h.writes.at(-1)).toMatchObject({ id: 20+i, result: { success: i===2 } }))
+      }
+      expect(call).toHaveBeenCalledTimes(1)
+      h.push(h.done())
+      await pending
+    }
   })
 
   it.each([

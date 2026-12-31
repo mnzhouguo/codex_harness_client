@@ -6,6 +6,7 @@ import { summarizeActivity, type SurfaceBlock, type UserBlock } from '@core/conv
 import type { TimelineItem } from '@shared/models/message'
 import { notify } from '../AppDialog'
 import { readQuotes } from '../preview/reading'
+import { SkillText } from './SkillTag'
 import './turn-navigator.css'
 
 type Props = {
@@ -140,7 +141,7 @@ export function TurnNavigator({ conversationId, prompts, blocks, listRef }: Prop
       {prompt && content && (
         <div className="turn-preview">
           <button type="button" className="turn-excerpt" onClick={() => jump(prompt.item)}>
-            <strong>{readQuotes(prompt.label).body.trim() || prompt.item.paths[0]?.split(/[\\/]/).pop() || '附件'}</strong>
+            <strong><SkillText text={readQuotes(prompt.label).body.trim() || prompt.item.paths[0]?.split(/[\\/]/).pop() || '附件'} /></strong>
             <div>
               <ReactMarkdown remarkPlugins={[remarkGfm]} allowedElements={['p', 'ul', 'ol', 'li', 'br', 'table', 'thead', 'tbody', 'tr', 'td', 'th']} unwrapDisallowed skipHtml>
                 {content.text}

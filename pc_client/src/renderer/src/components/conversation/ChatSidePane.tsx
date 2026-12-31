@@ -18,10 +18,12 @@ import { activeConversation, useAppStore } from '../../stores/app_store'
 import { ConversationTurnList } from './ConversationTurnList'
 import { ChatComposer } from './ChatComposer'
 import { NewTaskLanding } from './NewTaskLanding'
+import { skillNames } from './SkillTag'
 
 export function ChatSidePane() {
   const state = useAppStore()
   const conv = activeConversation(state)
+  const title = skillNames(conv?.title || '新建对话')
   const [panel, show] = useState('')
   const env = conv?.environment
   const ctx = env?.project
@@ -116,7 +118,7 @@ export function ChatSidePane() {
               {ctx.taskTitle && ctx.taskTitle !== conv?.title ? ' / ' + ctx.taskTitle : ''}
             </Link>
           )}
-          {(!empty || ctx) && <strong title={conv?.title}>{conv?.title || '新建对话'}</strong>}
+          {(!empty || ctx) && <strong title={title}>{title}</strong>}
         </div>
         <div className="chat-head-actions">
           {prompts.length > 1 && (
@@ -189,7 +191,7 @@ export function ChatSidePane() {
               }}
             >
               <span>{item.bookmarked ? <Bookmark size={13} fill="currentColor" aria-label="已加书签" /> : index + 1}</span>
-              <span>{readQuotes(label).body.trim() || item.paths[0]?.split(/[\\/]/).pop() || '附件'}</span>
+              <span>{skillNames(readQuotes(label).body.trim()) || item.paths[0]?.split(/[\\/]/).pop() || '附件'}</span>
             </button>
           ))}
         </aside>

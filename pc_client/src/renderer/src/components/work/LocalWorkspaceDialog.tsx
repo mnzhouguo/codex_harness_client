@@ -23,12 +23,28 @@ const tips = {
 type Item = WorkspaceDetails['items'][number]
 type Draft = Omit<Item, 'revision'> & { revision?: string }
 
-export function LocalWorkspaceDialog({ id, onClose }: { id: string; onClose: () => void }) {
+async function readSkill(file: File): Promise<Draft> {
+  if (!/\.md$/i.test(file.name) || file.size > 32768) throw Error('请选择不超过 32 KB 的 Markdown 文件')
+  const content = await file.text()
+  if (!content.trim()) throw Error('技能文件内容为空')
+  const header = content.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1]
+  const name = header?.match(/^name:[ \t]*(.+)$/m)?.[1].trim().replace(/^["']|["']$/g, '')
+  const filename = /^skill\.md$/i.test(file.name) ? '' : file.name.slice(0, -3)
+  return { kind: 'skills', name: name || filename, content, enabled: true }
+}
+
+export function LocalWorkspaceDialog({ id, onClose, initialSection = 'paths', skillFile }: {
+  id: string
+  onClose: () => void
+  initialSection?: 'paths' | 'skills'
+  skillFile?: File
+}) {
   const work = useAppStore(s => s.work)
   const project = work.projects?.find(p => p.id === id)
   const agents = work.agents?.filter(a => project?.experts?.some(e => e.id === a.id)) ?? []
   const [data, setData] = useState<WorkspaceDetails>()
-  const [section, setSection] = useState<LocalKind | 'paths'>('paths')
+  const [section, setSection] = useState<LocalKind | 'paths'>(initialSection)
+  const [pendingSkill, setPendingSkill] = useState<Draft>()
   const [paths, setPaths] = useState<PathInput>({})
   const [draft, edit] = useState<Draft>()
   const [busy, setBusy] = useState(false)
@@ -44,6 +60,19 @@ export function LocalWorkspaceDialog({ id, onClose }: { id: string; onClose: () 
       setData(next)
       setPaths(next.overrides)
       edit(undefined)
+      const imported = !action && skillFile ? await readSkill(skillFile) : pendingSkill
+      if (imported) {
+        if (!next.configured) {
+          setPendingSkill(imported)
+          setSection('paths')
+          inform('请先保存存储目录，再确认导入技能')
+          return
+        }
+        setSection('skills')
+        edit(imported)
+        setPendingSkill(undefined)
+        return
+      }
       if (action) inform(action.op === 'reset' ? '已解除关联，文件仍保留在原位置' :
         action.op === 'delete' ? '已删除文件' : '已保存到本机')
     } catch (e) {

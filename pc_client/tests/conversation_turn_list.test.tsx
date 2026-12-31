@@ -17,6 +17,39 @@ describe('ConversationTurnList', () => {
     vi.unstubAllGlobals()
   })
 
+  it('renders stored skill references in place without changing quotes, assistant text or message data', async () => {
+    const text = '引用文件「指南.md」\n\n先 /技能「兼容性测试清单」 再 /本地技能「会议纪要」\nces'
+    const prompt = { ...ask('skills'), text }
+    const { container } = render(<ConversationTurnList running={false} messages={[
+      prompt, { ...answer, text: '写法示例 /技能「说明」' }, ask('/技能「只选技能」'),
+    ]} />)
+    const bubble = container.querySelector('.user-text')!
+    expect(screen.getByText('指南.md')).toBeTruthy()
+    expect(bubble.textContent).toBe('先 兼容性测试清单 再 会议纪要\nces')
+    expect(bubble.querySelectorAll('.skill-tag')).toHaveLength(2)
+    expect(bubble.querySelector('button')).toBeNull()
+    expect(container.querySelectorAll('.user-text .skill-tag')).toHaveLength(3)
+    expect(screen.getByText('写法示例 /技能「说明」')).toBeTruthy()
+    await userEvent.hover(screen.getByRole('button', { name: '跳转到用户消息 1' }))
+    expect(container.querySelectorAll('.turn-excerpt .skill-tag')).toHaveLength(2)
+    expect(prompt.text).toBe(text)
+  })
+
+  it('edits the text separately and sends only retained skills without changing the original', async () => {
+    const send = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('api', { send })
+    const user = userEvent.setup()
+    const text = '/技能「测试」 /本地技能「测试」 ces'
+    const { container } = render(<ConversationTurnList conversationId="c" running={false}
+      messages={[{ ...ask('u'), text }, answer]} />)
+    await user.click(screen.getByRole('button', { name: '编辑消息' }))
+    expect((screen.getByLabelText('编辑消息') as HTMLTextAreaElement).value).toBe('ces')
+    await user.click(screen.getByRole('button', { name: '移除技能「测试」' }))
+    await user.keyboard(' 新内容{Enter}')
+    expect(send).toHaveBeenCalledWith('c', '/本地技能「测试」 ces 新内容', [])
+    expect(container.querySelectorAll('.user-text .skill-tag')).toHaveLength(2)
+  })
+
   it('edits a prompt in place, cancels with Escape and sends a follow-up with the original attachments', async () => {
     const send = vi.fn().mockResolvedValue(undefined)
     vi.stubGlobal('api', { send })

@@ -1,4 +1,5 @@
-import { ArrowUpRight, Link2, LoaderCircle, Network, RotateCcw, Search, X } from 'lucide-react'
+import { ArrowUpRight, Link2, LoaderCircle, Network, RotateCcw } from 'lucide-react'
+import { ToolSearch } from './ToolSearch'
 import { useState } from 'react'
 import { chatConnectors } from '@shared/models/connectors'
 import type { Conversation } from '@shared/models/conversation'
@@ -35,18 +36,7 @@ export function ConnectorPicker({ chat, close }: { chat: Conversation; close: ()
   }
 
   return <>
-    <label className="connector-search">
-      <Search size={16} />
-      <input aria-label="搜索连接器" placeholder="搜索连接器" value={query}
-        onChange={e => setQuery(e.target.value)} onKeyDown={e => {
-          if (e.key === 'Escape' && query) {
-            e.preventDefault()
-            e.stopPropagation()
-            setQuery('')
-          }
-        }} />
-      {query && <button type="button" aria-label="清空搜索" onClick={() => setQuery('')}><X size={14} /></button>}
-    </label>
+    <ToolSearch label="搜索连接器" query={query} setQuery={setQuery} />
     {running && <p className="tool-hint">本轮结束后可更改</p>}
     {personal && !!matches.length && <p className="tool-hint">连接后进入对应项目对话</p>}
     <div className="tool-options">
@@ -76,7 +66,7 @@ export function ConnectorPicker({ chat, close }: { chat: Conversation; close: ()
         </div>
       })}
     </div>
-    {base && <div className="connector-footer">
+    {base && <div className="tool-footer">
       <a href={new URL('/agent/connectors', base).href} target="_blank" rel="noopener noreferrer" onClick={close}>
         <ArrowUpRight size={16} />管理连接器
       </a>

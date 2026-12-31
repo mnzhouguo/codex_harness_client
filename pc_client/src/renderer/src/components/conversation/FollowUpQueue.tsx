@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { ArrowUp, GripVertical, Pencil, X } from 'lucide-react'
 import type { RunTarget } from '@shared/models/conversation'
 import type { QueuedMessage } from '@shared/models/message'
-import { useAppStore } from '../../stores/app_store'
+import { restoreQueuedDraft, useAppStore } from '../../stores/app_store'
 
 export function FollowUpQueue({ target, messages }: { target: RunTarget; messages: QueuedMessage[] }) {
   const [moving, setMoving] = useState<{ id: string; to: number } | null>(null)
@@ -33,7 +33,7 @@ export function FollowUpQueue({ target, messages }: { target: RunTarget; message
         } catch (error) { report(error) }
       }
       const { drafts, activeId, editDraft } = useAppStore.getState()
-      editDraft(id, { text: [drafts[id]?.text, item.text].filter(Boolean).join('\n') })
+      editDraft(id, restoreQueuedDraft(drafts[id], item.text))
       if (activeId === id) document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus()
     } catch (error) { report(error) }
     finally { setPending('') }

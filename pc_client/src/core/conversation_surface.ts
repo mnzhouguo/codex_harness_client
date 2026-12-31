@@ -28,7 +28,8 @@ const verifyPrefix = '事务验证回执 '
 // 只转换紧邻真实回执的操作消息。保留原文供核对回执和搜索。
 export function promptLabel(item: TimelineItem, next?: TimelineItem): string {
   if (next?.kind !== 'status') return item.text
-  const match = /^(确认执行|验证回滚)\s+[\da-f-]{36}$/i.exec(item.text.trim())
+  const match = /^(确认执行|确认物理删除|验证回滚)\s+[\da-f-]{36}$/i.exec(item.text.trim())
+  if (match?.[1] === '确认物理删除' && next.text.startsWith(writePrefix)) return '已确认永久删除旧需求表'
   if (match?.[1] === '确认执行' && next.text.startsWith(writePrefix)) return '确认写入项目'
   if (match?.[1] === '验证回滚' && next.text.startsWith(verifyPrefix)) return '验证并回滚'
   return item.text
@@ -57,12 +58,18 @@ function receiptBlock(item: TimelineItem, previous?: SurfaceBlock): ReceiptBlock
       }
       return block
     }
-    const expected = previous?.kind === 'user' && /^确认执行\s+(\S+)$/.exec(previous.item.text.trim())?.[1]
+    const expected = previous?.kind === 'user' && /^(?:确认执行|确认物理删除)\s+(\S+)$/.exec(previous.item.text.trim())?.[1]
     const id = result.receipt
     if (typeof id !== 'string' || !id.trim() || (expected && expected !== id) ||
         result.committed === false || result.rolledBack === true) return block
+    const physical = previous?.kind === 'user' && previous.item.text.startsWith('确认物理删除 ')
+    if (physical && result.verified !== true) return block
     block.confirmed = true
     block.committedId = id
+    if (physical) {
+      block.label = '四张旧需求表已物理删除并核验'
+      return block
+    }
     block.label = '已写入项目'
     if (Array.isArray(result.changes) && result.changes.length) {
       const kinds = new Set(result.changes.map((change: { kind?: string } | null) => change?.kind))

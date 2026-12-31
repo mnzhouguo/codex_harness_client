@@ -1,15 +1,16 @@
 import { createServer } from 'node:http'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import type { Project } from '../../../src/shared/models/project'
+import type { Project, WorkSnapshot } from '../../../src/shared/models/project'
 
 // 只隔离团队账号与项目，Codex、文件读写和进程通信仍走真实实现。
 export async function startTestTeam(space = 1) {
+  const integration: { project?: string; invoke?: (input: object) => Promise<object> } = {}
   const token = randomUUID()
   const me = 'tester'
   const account = { name: '林晨', workspaceName: '测试空间', canCreate: true, admin: false }
   const projects: Project[] = []
-  const agents: { id: string; role: string; skillIds?: string[]; connectorIds?: string[] }[] = []
+  const agents: NonNullable<WorkSnapshot['agents']> = []
   const skills: Record<string, { name: string; description: string; content: string }> = {}
   const connectors: Record<string, { name: string; kind: string; ready: boolean; autoEnable: boolean; revision: number; projectContext: boolean }> = {}
   const skillRequests: string[] = []
@@ -73,6 +74,11 @@ export async function startTestTeam(space = 1) {
       const connector = connectors[body.connector]
       if (!projects.some(p => p.id === body.project && p.connectors?.includes(body.connector)) ||
         !connector || body.revision !== connector.revision) return reply({}, 403)
+      if (integration.invoke) {
+        if (body.tool) calls.push(body.tool)
+        try { return reply(await integration.invoke(body)) }
+        catch (e) { return reply({ error: (e as Error).message }, 422) }
+      }
       if (!body.tool) return reply({ tools: [{ name: 'query_objects', description: '查询项目最新发布代号 releaseCode',
         inputSchema: { type: 'object', properties: {} }, needsApproval: false }] })
       if (body.tool !== 'query_objects') return reply({}, 403)
@@ -130,7 +136,7 @@ export async function startTestTeam(space = 1) {
       return reply({ receipt: randomUUID() })
     }
     if (body.op === 'create' && Object.keys(body).sort().join() === 'goal,op,title') {
-      const id = randomUUID()
+      const id = integration.project || randomUUID()
       projects.push({
         id,
         title: body.title,
@@ -150,5 +156,5 @@ export async function startTestTeam(space = 1) {
   await once(server, 'listening')
   const address = server.address()
   if (!address || typeof address === 'string') throw Error('无法启动团队测试服务')
-  return { key, connectors, releaseCode, calls, projects, agents, skills, skillRequests, base: 'http://127.0.0.1:' + address.port, close: () => server.close() }
+  return { integration, key, connectors, releaseCode, calls, projects, agents, skills, skillRequests, base: 'http://127.0.0.1:' + address.port, close: () => server.close() }
 }

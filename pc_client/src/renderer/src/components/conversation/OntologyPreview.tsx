@@ -38,10 +38,18 @@ export function OntologyPreview({
   const blocked = !project || !available || (details.project && details.project !== project.id)
   const label = (row: Change) => details.presentation?.labels?.[row.id] || row.after?.title || row.before?.title || row.kind
   const expired = !details.expires || details.expires < Date.now()
+  const physical = details.input?.action === 'DropRetiredRequirementTables'
   async function submit(mode: string) {
     set(true)
     tell('')
     try {
+      if (physical && !(await ask({
+        title: '永久删除 oh_factory 的四张旧需求表',
+        message: rows.map(label).join('\n') +
+          '\n删除会影响所有项目，无法回滚。仅在确认其他程序、报表和定时任务均已停用这些表后继续。',
+        action: '已核实无其他使用，永久删除',
+        danger: true,
+      }))) return
       if (
         mode === '确认执行' &&
         !(await ask({
@@ -56,7 +64,7 @@ export function OntologyPreview({
       )
         return
       await window.api.send(conversationId, mode + ' ' + id, [])
-      if (mode === '确认执行') expand(undefined)
+      if (mode === '确认执行' || physical) expand(undefined)
     } catch (e) {
       tell(e instanceof Error ? e.message : '未完成，请刷新重试')
     } finally {
@@ -68,7 +76,7 @@ export function OntologyPreview({
     <section className="ontology-preview activity" data-activity-text={[id, ...rows.map(label)].join('\n')}>
       <button className="activity-l1" type="button" aria-expanded={open} onClick={() => expand(!open)}>
         <FilePenLine size={16} strokeWidth={1.5} />
-        项目变更预览 · {rows.length} 项
+        {physical ? '数据库物理删除预览' : '项目变更预览'} · {rows.length} 项
         <span>{done ? '已提交' : expired ? '需重新预览' : blocked ? '需检查授权' : '待确认'}</span>
         <ChevronRight className="activity-chevron" size={14} strokeWidth={1.6} />
       </button>
@@ -86,14 +94,16 @@ export function OntologyPreview({
             <CopyButton label="复制预览编号" text={id} />
             {!done && !blocked && (
               <>
-                {details.input && (
+                {physical && expired && <p>请重新查询表依赖并生成预览。</p>}
+                {details.input && !physical && (
                   <button disabled={busy || pending} onClick={() => submit('重新预览')}>重新预览</button>
                 )}
                 {!expired && (
                   <>
-                    <button disabled={busy || pending} onClick={() => submit('验证回滚')}>验证并回滚</button>
-                    <button className="commit" disabled={busy || pending} onClick={() => submit('确认执行')}>
-                      确认写入项目
+                    {!physical && <button disabled={busy || pending} onClick={() => submit('验证回滚')}>验证并回滚</button>}
+                    <button className={physical ? 'ui-danger' : 'commit'} disabled={busy || pending}
+                      onClick={() => submit(physical ? '确认物理删除' : '确认执行')}>
+                      {physical ? '核对并永久删除' : '确认写入项目'}
                     </button>
                   </>
                 )}

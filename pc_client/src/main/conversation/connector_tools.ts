@@ -7,6 +7,8 @@ import { chatConnectors, type ChatConnector } from '../../shared/models/connecto
 
 type Tool = { name: string; description?: string; inputSchema: Record<string, unknown>; needsApproval: boolean }
 
+export const projectToolNamespace = 'harmony_project'
+
 export async function operation(service: ProjectService, chat: Conversation, connector: ChatConnector,
   tool: string, input: Record<string, unknown>, confirmed = false, previewId?: string) {
   const { result } = await service.connectorRequest(chat, connector, tool, input, confirmed, previewId)
@@ -18,7 +20,7 @@ export async function operation(service: ProjectService, chat: Conversation, con
         id: randomUUID(),
         kind: 'status',
         text,
-        detail: JSON.stringify({ connector: connector.id, revision: connector.revision, project: chat.environment.project?.projectId, input, expires: result.expires, presentation: result.presentation }),
+        detail: JSON.stringify({ connector: connector.id, revision: connector.revision, project: chat.environment.project?.projectId, input, version: result.version, expires: result.expires, presentation: result.presentation }),
       }),
     )
   }
@@ -53,7 +55,10 @@ export async function prepareConnectors(service: ProjectService, chat: Conversat
     }
   }
   return {
-    tools, names, key: digest([active.map(c => [c.id, c.revision]), tools]),
+    // thread/resume cannot replace registered tools. Rebind flat or differently scoped sessions.
+    tools, names, key: digest([projectToolNamespace, chat.id, chat.ownerId, chat.origin, chat.workspaceId,
+      chat.environment.project?.projectId, chat.environment.project?.taskId, chat.environment.expertEmployeeId,
+      active.map(c => [c.id, c.revision]), tools]),
     async call(name: string, args: unknown, askTool: (title: string, detail: string) => Promise<boolean>) {
       const binding = bindings.get(name)
       if (!binding || !args || typeof args !== 'object' || Array.isArray(args)) throw Error('连接器或参数无效')

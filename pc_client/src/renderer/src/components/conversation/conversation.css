@@ -143,8 +143,40 @@
   box-shadow: var(--chat-shadow);
 }
 .composer:focus-within { border-color: #d8d8d8; box-shadow: 0 0 48px #0000000f, 0 1px 4px #00000005; }
+.composer-input {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 5px;
+  max-height: 32vh;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.skill-tag {
+  display: inline-flex;
+  vertical-align: middle;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  max-width: min(280px, 100%);
+  padding: 0 8px;
+  border-radius: 12px;
+  background: #f1f1f1;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+}
+.skill-tag span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.skill-tag svg { flex: none; }
+.user-text .skill-tag, .message-editor .skill-tag { background: #e6e6e6; }
+.message-editor .skill-tag { margin: 0 5px 6px 0; }
+.draft-skill:is(:hover, :focus-visible) { background: #e7e7e7; }
+.draft-skill:is(:hover, :focus-visible) svg:first-child,
+.draft-skill:not(:hover, :focus-visible) svg:nth-child(2) { display: none; }
 .composer textarea {
   display: block;
+  flex: 1 1 140px;
+  min-width: 0;
   width: 100%;
   field-sizing: content;
   min-height: 42px;
@@ -319,7 +351,7 @@
   overflow-wrap: anywhere;
 }
 .message-editor > div { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
-.message-editor button { padding: 7px 14px; border-radius: 18px; background: white; font-size: 13px; }
+.message-editor > :where(div) button { padding: 7px 14px; border-radius: 18px; background: white; font-size: 13px; }
 .message-editor .copy-action { display: flex; gap: 5px; padding: 7px; margin-right: auto; background: transparent; }
 .message-editor button:hover { background: #e6e6e6; }
 .message-editor .edit-send { background: var(--ink); color: var(--paper); }

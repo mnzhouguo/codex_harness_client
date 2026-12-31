@@ -1,4 +1,5 @@
 import { AppDialog } from '../AppDialog'
+import { skillNames } from '../conversation/SkillTag'
 import { useEffect, useRef, useState } from 'react'
 import { Search } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
@@ -17,7 +18,7 @@ export function GlobalSearch({ close }: { close: () => void }) {
       .filter((c) => !c.archived && hasUserMessage(c))
       .map((c) => ({
         tab: 1,
-        name: c.title,
+        name: skillNames(c.title),
         run: async () => {
           useAppStore.getState().hydrate((await window.api.selectConversation(c.id)))
           navigate('/')

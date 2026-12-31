@@ -26,4 +26,5 @@
 .ontology-preview footer button:enabled:hover { background: var(--canvas); }
 .ontology-preview footer .commit { background: var(--ink); border-color: var(--ink); color: var(--paper); }
 .ontology-preview footer .commit:enabled:hover { background: #353535; color: var(--paper); }
+.ontology-preview footer .ui-danger { color: #aa3025; border-color: currentColor; }
 .ontology-preview footer button:disabled { opacity: .5; cursor: default; }

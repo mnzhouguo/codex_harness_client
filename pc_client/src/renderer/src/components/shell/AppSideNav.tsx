@@ -25,13 +25,14 @@ import { hasUserMessage, openNewConversation, useAppStore } from '../../stores/a
 import { WorkspaceIcon } from '../ui/WorkspaceIcon'
 import defaultAvatar from '../../assets/default-avatar.svg'
 import type { Conversation } from '@shared/models/conversation'
+import { skillNames } from '../conversation/SkillTag'
 
 function historyTitle(chat: Conversation) {
   const project = chat.environment.project
-  if (!project || chat.title !== project.projectTitle) return chat.title
+  if (!project || chat.title !== project.projectTitle) return skillNames(chat.title)
   if (project.taskTitle && project.taskTitle !== chat.title) return project.taskTitle
   const first = chat.messages.find(m => m.kind === 'userText')
-  const text = first?.text?.trim().replace(/\s+/g, ' ')
+  const text = skillNames(first?.text ?? '').trim().replace(/\s+/g, ' ')
   return text?.slice(0, 100) || first?.paths?.[0]?.split(/[\\/]/).pop() || '未命名对话'
 }
 
@@ -54,11 +55,11 @@ function HistoryPreview({ chat, group }: { chat: Conversation; group?: string })
   const folder = cwd.replace(/[\\/]+$/, '').split(/[\\/]/).pop()
   const name = group || project?.projectTitle
   const title = historyTitle(chat)
-  const prompt = title.endsWith('…') && chat.messages.find(m => m.kind === 'userText')?.text
+  const prompt = title.endsWith('…') && skillNames(chat.messages.find(m => m.kind === 'userText')?.text ?? '')
   const heading = prompt && prompt.startsWith(title.slice(0, -1)) ? prompt.slice(0, 100) : title
   const last = lastMessage(chat.messages, m =>
     (m.kind === 'assistantText' || m.kind === 'userText') && (m.text?.trim() || m.paths?.length))
-  const excerpt = last?.text.slice(0, 600)
+  const excerpt = (last?.kind === 'userText' ? skillNames(last.text) : last?.text)?.slice(0, 600)
     .replace(/!?\[([^\]]*)\]\([^)]+\)/g, '$1')
     .replace(/^\s*(?:#{1,6}|[-*>])\s+/gm, '')
     .replace(/\*\*|__|`/g, '')

@@ -347,7 +347,7 @@ export class ConversationService {
     }
     const before = chat.messages.length
     try {
-      const command=/^(确认执行|验证回滚|重新预览)\s+([a-f0-9-]{36})$/.exec(text.trim())
+      const command=/^(确认执行|确认物理删除|验证回滚|重新预览)\s+([a-f0-9-]{36})$/.exec(text.trim())
       if(command && chat.environment.project){
         const [,mode,approval]=command
         const card=chat.messages.find(m=>m.kind==='status'&&m.text.startsWith('本体预览 '+approval+'（'))
@@ -358,6 +358,8 @@ export class ConversationService {
           c.revision === source.revision && c.projectContext && c.enabled)
         if (!connector || source.project !== chat.environment.project.projectId)
           throw Error('连接器或项目已变化，请重新生成预览')
+        const physical = source.input?.action === 'DropRetiredRequirementTables'
+        if (physical !== (mode === '确认物理删除')) throw Error('请重新核查依赖并使用对应预览卡确认')
         if(mode==='重新预览'){
           const params = source.input
           if(!params)throw Error('旧预览已过期，请在对话中重新生成方案')
@@ -365,7 +367,22 @@ export class ConversationService {
           return
         }
         const dry=mode==='验证回滚'
-        const receipt=await operation(this.projects, chat, connector, dry ? 'verify_action' : 'execute_action', { previewId: approval }, true, approval)
+        if (source.expires && source.expires <= Date.now()) throw Error('预览已过期，请重新预览')
+        let receipt: any
+        try {
+          receipt = await operation(this.projects, chat, connector, dry ? 'verify_action' : 'execute_action',
+            { previewId: approval, ...(physical && { confirmPhysicalDeletion: true }) }, true, approval)
+        } catch (error) {
+          if (dry || !source.version) throw error
+          const status: any = await operation(this.projects, chat, connector, 'get_receipt',
+            { previewId: approval }, true).catch(() => null)
+          if (status?.status !== 'committed' || status.receipt !== approval) throw error
+          receipt = status
+        }
+        if (physical && (receipt?.receipt !== approval || receipt?.verified !== true))
+          throw Error('尚无物理删除核验回执，请重新查询四张表的状态')
+        if (source.version && (dry ? !receipt?.rolledBack : receipt?.receipt !== approval))
+          throw Error('回执与当前预览不一致，请先核对项目记录')
         chat.messages.push(createTimelineItem({id:randomUUID(),kind:'userText',text}),createTimelineItem({id:randomUUID(),kind:'status',text:(dry?'事务验证回执 ':'本体写回回执 ')+JSON.stringify(receipt)}))
         if(!dry)await this.projects.refresh()
         return

@@ -6,6 +6,7 @@ import { FileTypeIcon } from '../preview/FileTypeIcon'
 import { readQuotes } from '../preview/reading'
 import { QuotedMessage } from './ReaderLink'
 import { CopyButton } from './ReplyTools'
+import { SkillTag, SkillText, skillDraft } from './SkillTag'
 
 export function UserMessage({ block, conversationId, running }: {
   block: UserBlock
@@ -15,7 +16,8 @@ export function UserMessage({ block, conversationId, running }: {
   const { item, label } = block
   const { body } = readQuotes(label)
   const prefix = label.slice(0, label.length - body.length)
-  const [edit, setEdit] = useState<string | null>(null)
+  const [edit, setEdit] = useState<ReturnType<typeof skillDraft> | null>(null)
+  const editedText = edit ? [...edit.skillRefs, edit.text].filter(Boolean).join(' ') : ''
   const [long, setLong] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const bubble = useRef<HTMLDivElement>(null)
@@ -39,14 +41,15 @@ export function UserMessage({ block, conversationId, running }: {
   }, [body, editing])
 
   function send() {
-    if (running || !conversationId || !edit?.trim()) return
+    if (running || !conversationId || !edit || !editedText.trim()) return
     setEdit(null)
-    const text = prefix + edit
+    const text = prefix + editedText
     void window.api.send(conversationId, text, item.paths).catch(error => {
       const { drafts, editDraft } = useAppStore.getState()
       const draft = drafts[conversationId]
       editDraft(conversationId, {
-        text: [draft?.text, text].filter(Boolean).join('\n'),
+        text: [draft?.text, prefix + edit.text].filter(Boolean).join('\n'),
+        skillRefs: [...new Set([...(draft?.skillRefs ?? []), ...edit.skillRefs])],
         files: [...new Set([...(draft?.files ?? []), ...item.paths])],
         error: String(error),
       })
@@ -65,7 +68,11 @@ export function UserMessage({ block, conversationId, running }: {
       {prefix && <QuotedMessage text={prefix} />}
       {editing ? (
         <div className="message-editor">
-          <textarea ref={editor} aria-label="编辑消息" value={edit} onChange={e => setEdit(e.target.value)}
+          {edit.skillRefs.map(token => <SkillTag key={token} token={token} onRemove={() => {
+            setEdit({ ...edit, skillRefs: edit.skillRefs.filter(ref => ref !== token) })
+            editor.current?.focus()
+          }} />)}
+          <textarea ref={editor} aria-label="编辑消息" value={edit.text} onChange={e => setEdit({ ...edit, text: e.target.value })}
             onKeyDown={e => {
               if (e.nativeEvent.isComposing || e.keyCode === 229) return
               if (e.key === 'Escape') setEdit(null)
@@ -75,14 +82,14 @@ export function UserMessage({ block, conversationId, running }: {
               }
             }} />
           <div>
-            <CopyButton label="复制编辑后的文本" text={edit} />
+            <CopyButton label="复制编辑后的文本" text={editedText} />
             <button onClick={() => setEdit(null)}>取消</button>
-            <button className="edit-send" disabled={running || !edit.trim() || !conversationId} onClick={send}>作为新的追问发送</button>
+            <button className="edit-send" disabled={running || !editedText.trim() || !conversationId} onClick={send}>作为新的追问发送</button>
           </div>
         </div>
       ) : body && (
         <div className="user-bubble">
-          <div ref={bubble} className="user-text" data-expanded={expanded}>{body}</div>
+          <div ref={bubble} className="user-text" data-expanded={expanded}><SkillText text={body} /></div>
           {long && <button className="show-message" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
             {expanded ? '收起' : '显示更多'}
           </button>}
@@ -91,7 +98,7 @@ export function UserMessage({ block, conversationId, running }: {
       {!editing && item.text && label === item.text && (
         <div className="answer-actions">
           <CopyButton text={body || item.text} label="复制消息" />
-          {body && !running && <button title="编辑消息" aria-label="编辑消息" onClick={() => setEdit(body)}>
+          {body && !running && <button title="编辑消息" aria-label="编辑消息" onClick={() => setEdit(skillDraft(body))}>
             <Pencil size={15} />
           </button>}
         </div>

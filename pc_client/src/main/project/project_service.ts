@@ -246,10 +246,15 @@ export class ProjectService {
         const projectId = String(body.project)
         const connection = () => {
           const project = this.work.projects?.find(p => p.id === projectId)
-          return project?.connectors?.flatMap(id => {
+          const managed = project?.connectors?.filter(id => this.work.catalog?.connectors?.[id]?.projectContext) ?? []
+          if (managed.length > 1) throw Error('项目有多个业务连接器，请先在云端明确项目授权')
+          if (!managed.length) return
+          const ready = managed.flatMap(id => {
             const item = this.work.catalog?.connectors?.[id]
             return item?.projectContext && item.ready && item.revision ? [{ id, revision: item.revision }] : []
           })[0]
+          if (!ready) throw Error('项目连接器未就绪，请检查云端配置')
+          return ready
         }
         const connector = connection()
         const valid = () => client === this.team && connection()?.id === connector?.id &&

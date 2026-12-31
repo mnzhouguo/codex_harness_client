@@ -69,14 +69,22 @@ export async function submitForm(
   }
 
   const capabilities = await call('list_actions', {})
-  const binding = capabilities.guide?.bindings?.[operation]
+  const managed = !!capabilities.guide?.model
+  const form = managed && operation.startsWith('save_')
+    ? operation.replace('save_', record.id ? 'update_' : 'create_') : operation
+  const binding = capabilities.guide?.bindings?.[form]
   if (!binding || !binding.action || !binding.kind || !Object.hasOwn(capabilities.actions ?? {}, binding.action))
     throw Error('当前本体未提供表单动作')
   const { collection, action, kind } = binding
   const remove = operation === 'delete_plan'
   if (!remove && (typeof collection !== 'string' || !/^[A-Za-z][A-Za-z0-9_]*$/.test(collection) || collection === 'action'))
     throw Error('本体表单绑定无效')
-  const input = remove ? { action, id: record.id } : { action, [collection]: [record] }
+  const versioned = managed && record.id ? { rev } : {}
+  const input = remove ? { action, id: record.id, ...versioned }
+    : { action, [collection]: [{ ...record, ...versioned }] }
+  if (managed && (!bridge.connector || !capabilities.version ||
+      !capabilities.guide.contracts?.some((c: any) => c.action === action && c.form === form && c.kind === kind)))
+    throw Error('请重新读取云端本体动作契约')
   const { previewId, changes, committed, version } = await call('preview_action', input)
   const change = Array.isArray(changes) && changes.length === 1 && changes[0]
   if (committed !== false || version !== capabilities.version || typeof previewId !== 'string' || !previewId ||
@@ -84,7 +92,20 @@ export async function submitForm(
       (record.id ? change.id !== record.id || change.before?.rev !== rev : change.before != null) ||
       (remove ? change.after !== null : change.after?.id !== change.id || change.after.plan !== record.plan))
     throw Error('云端数据已变化，请刷新后重新查看')
-  const result = await call('execute_action', { previewId })
+  if (managed && !remove && Object.entries(record).some(([key, value]) =>
+      value !== undefined && JSON.stringify(change.after[key]) !== JSON.stringify(value)))
+    throw Error('实际变更与表单不一致，请重新核对')
+  let result
+  try {
+    result = await call('execute_action', { previewId })
+  } catch (error) {
+    if (!managed || !current()) throw error
+    const receipt = await call('get_receipt', { previewId }).catch(() => null)
+    if (receipt?.status !== 'committed' || receipt.receipt !== previewId ||
+        !receipt.changes?.some((row: any) => row.kind === kind && row.id === change.id))
+      throw Error('提交结果待核对，请刷新后查看，勿重复保存。' + (error instanceof Error ? error.message : ''))
+    result = receipt
+  }
   if (result.receipt !== previewId) throw Error('无法确认云端结果，请刷新项目后核对')
   return { id: change.id }
 }
