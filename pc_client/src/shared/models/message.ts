@@ -47,3 +47,7 @@ export function createTimelineItem(
     ...partial,
   }
 }
+
+export function lastMessage(items: TimelineItem[], match: (item: TimelineItem) => unknown) {
+  for (let i = items.length - 1; i >= 0; i--) if (match(items[i])) return items[i]
+}

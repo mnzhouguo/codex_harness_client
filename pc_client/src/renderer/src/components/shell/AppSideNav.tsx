@@ -1,3 +1,4 @@
+import { lastMessage } from '@shared/models/message'
 import { ProjectAlert } from '../work/ProjectAlert'
 import { useProjectPreferences } from '../work/projectPreferences'
 import {
@@ -55,7 +56,7 @@ function HistoryPreview({ chat, group }: { chat: Conversation; group?: string })
   const title = historyTitle(chat)
   const prompt = title.endsWith('…') && chat.messages.find(m => m.kind === 'userText')?.text
   const heading = prompt && prompt.startsWith(title.slice(0, -1)) ? prompt.slice(0, 100) : title
-  const last = chat.messages.findLast(m =>
+  const last = lastMessage(chat.messages, m =>
     (m.kind === 'assistantText' || m.kind === 'userText') && (m.text?.trim() || m.paths?.length))
   const excerpt = last?.text.slice(0, 600)
     .replace(/!?\[([^\]]*)\]\([^)]+\)/g, '$1')

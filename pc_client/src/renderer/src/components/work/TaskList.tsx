@@ -1,4 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useWorkPosition, type ViewPosition } from './WorkViewTools'
+import { taskBrief, useExecutions } from './taskExecution'
+import { useEffect, useRef, useState } from 'react'
 import { ListChecks, RefreshCw, Search, X } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { canManageProject, type Project, type Task } from '@shared/models/project'
@@ -13,9 +15,10 @@ import { TaskQuickCreate } from './TaskQuickCreate'
 import { TaskViews } from './TaskViews'
 import { TaskShortcuts } from './TaskShortcuts'
 import { TaskToolbar } from './TaskToolbar'
-import { dayString, groupsFor, initialView, inRange, matches, planKey, readLayout, resetFilters, saveTask, taskError, taskKey, taskRows, type TaskRow, type View } from './taskListModel'
+import { dayString, defaultLayout, groupLabels, groupsFor, initialView, inRange, matches, planKey, readLayout, resetFilters, saveTask, taskError, taskKey, taskRows, type TaskRow, type View } from './taskListModel'
 import './task-list.css'
 import './task-views.css'
+import './work-signals.css'
 
 type Props = {
   project?: Project
@@ -27,7 +30,7 @@ type Props = {
   hideConfig?: () => void
 }
 
-type Saved = { view: View; top: number; selected?: string }
+type Saved = ViewPosition & {view:View; selected?:string}
 function previous(key: string, { project, focusId, planId }: Props): Saved {
   let saved: Saved = { view: initialView, top: 0 }
   try {
@@ -35,7 +38,7 @@ function previous(key: string, { project, focusId, planId }: Props): Saved {
     const state = cached && JSON.parse(cached)
     if (state?.view?.filters && Array.isArray(state.view.collapsed)) saved = state
   } catch { /* 存储不可用时使用默认视图 */ }
-  const layout = readLayout(key)
+  const layout = readLayout(key, defaultLayout, groupLabels)
   saved.view = { ...initialView, ...saved.view, ...layout }
   if (project && (planId !== undefined || focusId)) {
     const filters = planId ? { plan: planKey(project, planId) } : {}
@@ -58,7 +61,7 @@ function List(props: Props & { storage: string }) {
   const [saved] = useState(() => previous(storage, props))
   const [view, setView] = useState(saved.view)
   const [selected, select] = useState(saved.selected)
-  const [panel, show] = useState(!!onReturn && !!focusId)
+  const [panel, show] = useState(!!focusId && (!!onReturn || props.planId !== undefined))
   const [editor, edit] = useState<{ projectId: string; task?: Task }>()
   const [busy, saving] = useState(false)
   const [error, fail] = useState('')
@@ -66,11 +69,10 @@ function List(props: Props & { storage: string }) {
   const [notice, report] = useState('')
   const [loading, load] = useState(!project)
   const [today, setDay] = useState(dayString)
-  const scroll = useRef<HTMLDivElement>(null)
-  const offset = useRef(saved.top)
   const personal = !project
   const manage = project && canManageProject(project, work.me) && !work.error
-  const { rows, person } = taskRows(work, today, project)
+  const executions = useExecutions()
+  const { rows, person } = taskRows(work, today, project, executions)
   const current = rows.find(r => r.key === selected)
   const formProject = editor && work.projects?.find(p => p.id === editor.projectId)
   const plan = project?.plans?.find(p => planKey(project, p.id) === view.filters.plan)
@@ -82,6 +84,7 @@ function List(props: Props & { storage: string }) {
   const groups = groupsFor(shown, view, personal)
   const visible = groups.flatMap(({key, items}) => view.collapsed.includes(key) ? [] : items)
   const batch = useTaskBatch(visible,busy)
+  const {scroll,reset} = useWorkPosition(storage,saved,view,selected,panel,!!rows.length)
   const { board, group, density, columns, hidden, widths } = view
   useEffect(() => {
     try { localStorage.setItem(storage, JSON.stringify({ board, group, density, columns, hidden, widths })) }
@@ -100,10 +103,7 @@ function List(props: Props & { storage: string }) {
     }
     batch.clear()
     setView(old => ({ ...old, collapsed: [], ...patch }))
-    if (!patch.collapsed && scroll.current) {
-      offset.current = 0
-      scroll.current.scrollTop = 0
-    }
+    if (!patch.collapsed) reset()
   }
   function clear() {
     change(resetFilters(view,'all'))
@@ -145,15 +145,6 @@ function List(props: Props & { storage: string }) {
   useEffect(() => {
     if (config) { show(false); edit(undefined) }
   }, [config])
-  useLayoutEffect(() => {
-    if (scroll.current && rows.length) scroll.current.scrollTop = offset.current
-  }, [!!rows.length])
-  useLayoutEffect(() => () => {
-    try { sessionStorage.setItem(storage, JSON.stringify({ view, selected, top: offset.current })) } catch { /* 仅当前页面有效 */ }
-  }, [storage, view, selected])
-  useLayoutEffect(() => {
-    if (panel && selected) scroll.current?.querySelector('[aria-current]')?.scrollIntoView?.({ block: 'nearest' })
-  }, [panel, selected])
   const located = useRef('')
   useEffect(() => {
     if (!current || !focusId || focusId !== current.task.id || located.current) return
@@ -174,9 +165,13 @@ function List(props: Props & { storage: string }) {
     catch (e) { fail(taskError(e)) }
     finally { saving(false) }
   }
-  function chat(row: TaskRow) {
+  function chat(row: TaskRow, prepare = false) {
     if (row.chat) void run(async () => {
       await openNewConversation(row.project.id, row.task.id)
+      if (prepare) {
+        const { activeId, drafts, editDraft } = useAppStore.getState()
+        if (activeId && !drafts[activeId]?.text.trim()) editDraft(activeId, {text:taskBrief(row.project,row.task)})
+      }
       readTask(row.project.id, row.task.id)
       navigate('/')
     })
@@ -237,7 +232,7 @@ function List(props: Props & { storage: string }) {
           {error ? <button aria-label="关闭提示" onClick={() => fail('')}><X size={14}/></button> :
             manage && noPlan && <button onClick={onPlans}>前往目标计划</button>}
         </div>}
-      <div className="tasks-scroll" ref={scroll} onScroll={e => {offset.current = e.currentTarget.scrollTop}}
+      <div className="tasks-scroll" ref={scroll}
         aria-busy={loading} data-density={view.density}>
         {!!shown.length ? <TaskViews {...tools} busy={busy || !!form || quick} view={view} change={change} groups={groups}
           personal={personal} hidePlan={hidePlan} selected={selected} open={open} chat={chat} batch={batch}/> : loading ? <div className="tasks-loading" role="status">正在加载任务…</div>
@@ -273,7 +268,7 @@ function List(props: Props & { storage: string }) {
           if (taskId) select(taskKey(formProject.id, taskId))
           close()
         }}/> : current && <TaskDetails key={current.key} row={current} {...tools} personal={personal} rows={rows} visible={visible}
-          onClose={close} select={open} chat={() => chat(current)}
+          onClose={close} select={open} chat={() => chat(current)} prepare={() => chat(current,true)}
           edit={() => startEdit(current)}/>}
     </TaskPanel>}
   </section>

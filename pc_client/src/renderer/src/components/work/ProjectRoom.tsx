@@ -40,7 +40,7 @@ import {
   type RoomRef,
 } from './room'
 import {
-  adjustRefs, loadDraft, outgoingText, ReferenceDialog, ReferenceText, ReferenceTools, shiftRefs,
+  adjustRefs, loadDraft, outgoingText, ReferenceDialog, ReferenceText, ReferenceTools, shiftRefs, useRoomMembers,
   type Choice, type Resource,
 } from './RoomReferences'
 import './room.css'
@@ -83,22 +83,7 @@ export function ProjectRoom({ project, person, inbox, target, hidden, onOpen }: 
   const { people, me, roomConnected, roomSignal, roomProtocol } = useAppStore((s) => s.work)
   const tick = useInbox((s) => s.tick)
   const pending = useInbox((s) => s.pending[key] ?? empty)
-  const members = [
-    ...new Set(
-      [project.owner, ...(project.members ?? []), project.developer, project.tester].filter(
-        (id): id is string => !!id,
-      ),
-    ),
-  ]
-  const mentions = useMemo(() => {
-    const names = new Map(people?.map(p => [p.id, p.name]))
-    const counts = new Map<string, number>()
-    for (const id of members) counts.set(person(id), (counts.get(person(id)) ?? 0) + 1)
-    return new Map(members.map(id => {
-      const label = person(id)
-      return [id, counts.get(label) === 1 ? label : label + '（' + (names.get(id) || id) + '）']
-    }))
-  }, [people, project.members, project.owner, project.developer, project.tester])
+  const {members,mentions} = useRoomMembers(project,person,people)
   const mentionName = (id: string) => mentions.get(id) ?? person(id)
   const api = <T,>(op: string, data: object = {}) => request<T>(scope, project.id, op, data)
   const [items, setItems] = useState<Message[]>([])

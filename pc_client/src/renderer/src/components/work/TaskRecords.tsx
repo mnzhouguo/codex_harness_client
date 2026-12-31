@@ -1,3 +1,5 @@
+import { lastMessage } from '@shared/models/message'
+import { execution } from './taskExecution'
 import { useEffect, useState } from 'react'
 import { FileText, MessageSquare, RefreshCw } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
@@ -25,8 +27,9 @@ function date(value: string | number) {
   return new Date(value).toLocaleString('zh-CN',{month:'numeric', day:'numeric', hour:'2-digit',minute:'2-digit'})
 }
 
-export function TaskRecords({ chats, results }: { chats: Conversation[]; results: boolean }) {
+export function TaskRecords({ chats, results, discuss }: { chats: Conversation[]; results: boolean; discuss?: (text: string) => void }) {
   const navigate = useNavigate()
+  const states = useAppStore(s => s.runStates)
   const [files, show] = useState<TaskOutput[]>()
   const [error, fail] = useState('')
   const [loading, load] = useState(false)
@@ -34,7 +37,7 @@ export function TaskRecords({ chats, results }: { chats: Conversation[]; results
   const ids = new Map(chats.map(chat => [chat.id, chat]))
   const outputs = files?.filter(file => ids.has(file.conversation))
   const answers = results ? chats.flatMap(chat => {
-    const reply = [...chat.messages].reverse().find(m => m.kind === 'assistantText' && !m.running && m.text.trim() &&
+    const reply = lastMessage(chat.messages, m => m.kind === 'assistantText' && !m.running && m.text.trim() &&
       (!m.phase || m.phase === 'final_answer'))
     return reply ? [{chat,reply}] : []
   }) : []
@@ -74,10 +77,10 @@ export function TaskRecords({ chats, results }: { chats: Conversation[]; results
   return <div className="task-records">
     {error && <p role="alert">{error}</p>}
     {!results ? <>
-      <small>仅展示当前账号在本机的任务对话</small>
+      <small>点击记录继续本机当前账号的任务对话</small>
       {chats.map(chat => <button key={chat.id} disabled={loading} onClick={() => open(chat.id)}>
         <MessageSquare size={15}/><span>{label(chat)}
-          <small>{date(chat.updatedAt)} · {chat.messages.filter(m => m.kind === 'userText').length} 轮{chat.archived && ' · 已归档'}</small>
+          <small>{execution(chat,states[chat.id])?.label} · {date(chat.updatedAt)} · {chat.messages.filter(m => m.kind === 'userText').length} 轮{chat.archived && ' · 已归档'}</small>
         </span>
       </button>)}
     </> : <>
@@ -89,10 +92,12 @@ export function TaskRecords({ chats, results }: { chats: Conversation[]; results
       </button>)}
       {!outputs?.length && !error && <small>{outputs ? '暂无可打开的交付文件' : '正在核对本地文件…'}</small>}
       <header>各次对话的最新回复 {answers.length}</header>
-      {answers.map(({chat,reply}) => <button key={chat.id} disabled={loading} onClick={() => open(chat.id)}>
+      {answers.map(({chat,reply}) => <div className="task-answer-row" key={chat.id}><button disabled={loading} onClick={() => open(chat.id)}>
         <span><strong>{label(chat)}</strong><span className="task-answer">{reply.text}</span>
           <small>{date(reply.createdAt)} · 查看完整对话</small></span>
-      </button>)}
+      </button>
+        {discuss && <button className="task-share" onClick={() => discuss(reply.text)}>引用回复到讨论</button>}
+      </div>)}
       {!answers.length && <small>暂无已完成的回复</small>}
     </>}
   </div>

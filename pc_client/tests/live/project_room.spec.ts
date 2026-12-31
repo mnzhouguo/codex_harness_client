@@ -261,9 +261,8 @@ test('项目交流双端实时性与历史定位', async () => {
     await input(b).fill('稍后回复')
     for (const [kind, name] of [['计划', '交付计划'], ['任务', '接口联调']]) {
       await linked.getByRole('button', { name: '查看' + kind + ' ' + name }).click()
-      const dialog = kind === '任务' ? b.getByRole('complementary', { name: '任务详情' }) : b.getByRole('dialog')
-      if (kind === '任务') await expect(dialog.getByRole('heading', { name })).toBeVisible()
-      else await expect(dialog.locator('input[name=title]')).toHaveValue(name)
+      const dialog = b.getByRole('complementary', { name: kind === '任务' ? '任务详情' : '目标计划详情' })
+      await expect(dialog.getByRole('heading', { name })).toBeVisible()
       await dialog.getByRole('button', { name: '关闭', exact: true }).click()
       await expect(linked).toBeInViewport()
     }

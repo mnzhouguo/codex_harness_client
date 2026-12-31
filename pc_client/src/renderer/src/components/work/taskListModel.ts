@@ -1,8 +1,10 @@
+import { aiStates, taskKey, pendingDependencies, type Execution } from './taskExecution'
 import { canManageProject, taskPriority, taskStatus, taskStatuses, type Project, type Task, type WorkSnapshot } from '@shared/models/project'
 import { phaseName } from './Phase'
 import { useAppStore } from '../../stores/app_store'
 
 export type TaskRow = {
+  title: string
   key: string
   task: Task
   project: Project
@@ -12,40 +14,42 @@ export type TaskRow = {
   late: boolean
   editable: boolean
   chat: boolean
+  execution?: Execution
+  waiting: number
 }
 
-export type Criteria = 'project' | 'plan' | 'assignee' | 'status' | 'priority' | 'due' | 'dependencies'
+export type Criteria = 'project' | 'plan' | 'assignee' | 'status' | 'priority' | 'due' | 'dependencies' | 'ai'
 export const sorts = { default: '默认顺序', due: '截止日期', priority: '优先级', title: '任务名称', status: '状态' }
 export const ranges = { open: '未完成', all: '全部任务', review: '待验收', done: '已完成', cancelled: '已取消', archived: '已归档' }
-export const groupLabels = { auto: '默认分组', none: '不分组', status: '状态', plan: '目标计划', assignee: '负责人', project: '所属项目', priority: '优先级', due: '截止日期' }
+export const groupLabels = { ai: 'AI 进度', auto: '默认分组', none: '不分组', status: '状态', plan: '目标计划', assignee: '负责人', project: '所属项目', priority: '优先级', due: '截止日期' }
 export const columnLabels = { context: '目标计划', owner: '负责人', status: '状态', priority: '优先级', due: '截止日期' }
 export type Column = keyof typeof columnLabels
-export type Layout = {
+export type Layout<C extends string = Column, G extends string = keyof typeof groupLabels> = {
   board: boolean
-  group: keyof typeof groupLabels
+  group: G
   density: '紧凑' | '标准' | '摘要'
-  columns: Column[]
-  hidden: Column[]
-  widths: Partial<Record<Column, number>>
+  columns: C[]
+  hidden: C[]
+  widths: Partial<Record<C, number>>
 }
 export const defaultLayout: Layout = {
   board: false, group: 'auto', density: '标准',
   columns: Object.keys(columnLabels) as Column[], hidden: [], widths: {},
 }
 
-export function readLayout(key: string): Layout {
+export function readLayout<C extends string, G extends string>(key: string, defaults: Layout<C,G>, groups: Record<G,string>): Layout<C,G> {
   try {
     const prefs = JSON.parse(localStorage.getItem(key) ?? 'null')
-    const valid = (c: string) => Object.hasOwn(columnLabels, c)
-    if (prefs && Object.hasOwn(groupLabels, prefs.group) && typeof prefs.board === 'boolean' &&
-        ['紧凑', '标准', '摘要'].includes(prefs.density) && prefs.columns?.length === defaultLayout.columns.length &&
+    const valid = (c: string) => defaults.columns.includes(c as C)
+    if (prefs && Object.hasOwn(groups, prefs.group) && typeof prefs.board === 'boolean' &&
+        ['紧凑', '标准', '摘要'].includes(prefs.density) && prefs.columns?.length === defaults.columns.length &&
         new Set(prefs.columns).size === prefs.columns.length && prefs.columns.every(valid) &&
         prefs.hidden?.every(valid) && prefs.widths && typeof prefs.widths === 'object' &&
         Object.entries(prefs.widths).every(([key,w]) => valid(key) && typeof w === 'number' && w >= 72 && w <= 320))
       return {board:prefs.board, group:prefs.group, density:prefs.density, columns:prefs.columns,
         hidden:prefs.hidden, widths:prefs.widths}
   } catch { /* 本地偏好异常时回到默认布局 */ }
-  return defaultLayout
+  return defaults
 }
 
 export type View = Layout & {
@@ -63,12 +67,12 @@ export const initialView: View = {
   ...defaultLayout, reverse: false, collapsed: [],
 }
 
-export const taskKey = (project: string, task: string) => JSON.stringify([project, task])
+export { taskKey }
 export const dayString = () => new Date().toLocaleDateString('sv-SE')
 export const unfinished = (task: Task) => !['done', 'cancelled'].includes(task.status)
 export const planKey = (project: Project, id: string) => JSON.stringify([project.id, id])
 
-export function taskRows(work: WorkSnapshot, today: string, project?: Project) {
+export function taskRows(work: WorkSnapshot, today: string, project?: Project, executions?: Map<string, Execution>) {
   const names = new Map(work.people?.map(p => [p.id, p.fullName || p.name]))
   const person = (id: string) => names.get(id) || '未识别成员'
   const rows: TaskRow[] = []
@@ -81,7 +85,8 @@ export function taskRows(work: WorkSnapshot, today: string, project?: Project) {
       if (!project && !mine) continue
       const remaining = task.due ? (Date.parse(task.due) - now) / 86_400_000 : null
       rows.push({
-        key: taskKey(p.id, task.id), project: p, task, remaining,
+        execution: executions?.get(taskKey(p.id,task.id)), waiting: pendingDependencies(p,task).length,
+        title: task.title, key: taskKey(p.id, task.id), project: p, task, remaining,
         plan: task.rev == null ? '流程步骤' : plans.get(task.plan ?? '') || '未关联计划',
         person: task.assignee ? person(task.assignee) : '未指派',
         late: remaining != null && remaining < 0 && unfinished(task) && p.phase !== 'archived',
@@ -128,7 +133,8 @@ export function matches(row: TaskRow, { filters: f, query }: View) {
       f.assignee && f.assignee !== (task.assignee ?? '-') ||
       f.priority && !f.priority.split(',').includes(task.priority ?? '') ||
       f.due && f.due !== dateGroup(row) ||
-      f.dependencies && (f.dependencies === '有') !== !!task.dependencies?.length) return false
+      f.ai && f.ai !== (row.execution?.label ?? '未发起') ||
+      f.dependencies && (f.dependencies === '等待' ? !row.waiting : (f.dependencies === '有') !== !!task.dependencies?.length)) return false
   const term = query.trim().toLowerCase()
   return !term || [task.title, task.description, task.criteria, person, plan, project.title]
     .some(text => text?.toLowerCase().includes(term))
@@ -156,6 +162,8 @@ export function groupsFor(rows: TaskRow[], view: View, personal: boolean) {
   }
   if (group === 'status') {
     for (const [key, name] of Object.entries(taskStatus)) ensure(key, name)
+  } else if (group === 'ai') {
+    for (const state of aiStates) ensure(state,state)
   } else if (group === 'priority') {
     for (const key of priorities) ensure(key, taskPriority[key as keyof typeof taskPriority])
   } else if (group === 'due') {
@@ -163,7 +171,8 @@ export function groupsFor(rows: TaskRow[], view: View, personal: boolean) {
   }
   for (const row of rows) {
     const { task, project } = row
-    const bucket = group === 'status' ? ensure(task.status, phaseName(task.status))
+    const ai = row.execution?.label ?? '未发起'
+    const bucket = group === 'ai' ? ensure(ai,ai) : group === 'status' ? ensure(task.status, phaseName(task.status))
       : group === 'priority' ? ensure(task.priority ?? '', task.priority ? taskPriority[task.priority] : '无优先级')
       : group === 'assignee' ? ensure(task.assignee ?? '', row.person)
       : group === 'project' ? ensure(project.id, project.title)

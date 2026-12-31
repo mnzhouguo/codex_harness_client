@@ -1,0 +1,52 @@
+.plan-view .task-quick { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.plan-view .task-quick fieldset { flex:1; }
+.plan-view .task-quick [role=alert] { width:100%; }
+.plan-view .task-lane header .plan-add { margin-left:auto; color:var(--task-muted); padding:5px; border-radius:5px; }
+.plan-add:hover { background:#e7ecf4; }
+.plan-view .task-value[data-status=paused] svg { color:#986012; }
+.plan-item .task-name, .plan-description {
+  display:-webkit-box;
+  -webkit-box-orient:vertical;
+  -webkit-line-clamp:2;
+  overflow:hidden;
+  overflow-wrap:anywhere;
+}
+.plan-description { font-size:12px; white-space:pre-line; line-height:1.6; color:var(--task-muted); }
+.plan-view [data-density="摘要"] .plan-description { -webkit-line-clamp:4; }
+.plan-item .task-card-info { justify-content:space-between; gap:5px 8px; min-height:24px; }
+.plan-item .task-card-info:empty, .plan-description:empty { display:none; }
+.plan-view time { white-space:nowrap; }
+.plan-signals, .plan-tasks, .plan-related, .plan-delete { display:flex; align-items:center; gap:6px; }
+.plan-signals { margin-top:6px; font-size:12px; color:var(--task-muted); flex-wrap:wrap; }
+.plan-signals [data-attention] { color:#986012; }
+.plan-tasks { width:100%; font-size:12px; color:#535e71; white-space:nowrap; }
+.plan-tasks .activity-meter { flex:1; height:4px; margin:0; }
+.plan-tasks svg { margin-left:auto; color:#89919e; }
+.plan-tasks:hover, .plan-tasks:hover svg { color:var(--task-blue); }
+.plan-item .plan-tasks { margin-top:10px; padding-top:10px; border-top:1px solid var(--task-line); }
+.plan-list .tasks-row td:last-child { padding-right:12px; }
+.plan-list .tasks-row .task-name { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.plan-stages { display:grid; grid-template-columns:repeat(4,1fr); gap:3px; padding:4px; background:#f4f5f7; border-radius:9px; }
+.plan-editor .plan-stages label { display:flex; justify-content:center; align-items:center; cursor:pointer; height:32px; position:relative; border-radius:6px; font-weight:400; }
+.plan-stages label:has(:checked) { background:white; box-shadow:0 1px 4px #10182817; }
+.plan-stages label:has(:focus-visible) { outline:2px solid var(--task-blue); }
+.plan-stages input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
+.plan-delete { margin-right:auto; color:var(--task-red); }
+.plan-related { border-bottom:1px solid var(--task-line); }
+.plan-related .task-dep { min-width:0; height:40px; }
+.plan-related .task-value { flex:none; }
+@container task-list (max-width:520px) {
+  .plan-view .tasks-actions .task-find { width:68px; }
+  .plan-view .plan-list .activity-meter { display:none; }
+  .plan-view .plan-list .plan-tasks { justify-content:center; }
+}
+
+@container task-list (min-width:680px) and (max-width:859px) {
+  .plan-view .project-board { gap:8px; }
+  .project-board .plan-lane { flex-basis:162px; }
+  .project-board .plan-lane header { padding-inline:9px; }
+  .plan-lane .task-cards { padding-inline:5px; }
+  .plan-lane .plan-item { padding:9px; }
+  .plan-item .task-card-info { gap:4px; }
+  .plan-item .task-owner-value span { max-width:46px; }
+}

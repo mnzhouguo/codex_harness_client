@@ -50,7 +50,7 @@
 .task-records, .task-record-empty { margin-top: 18px; }
 .task-records header { font-weight: 600; margin: 18px 0 6px; }
 .task-records small { font-size: 12px; display: block; margin: 4px 0; color:var(--task-muted); }
-.task-records > button { width: 100%; text-align: left; padding: 12px 4px; border-bottom: 1px solid var(--task-line); align-items:flex-start; }
+.task-records > button, .task-answer-row > button:first-child { width: 100%; text-align: left; padding: 12px 4px; border-bottom: 1px solid var(--task-line); align-items:flex-start; }
 .task-records svg { flex:none; margin-top:2px; color:var(--task-muted); }
 .task-records button > span { min-width: 0; white-space: nowrap; overflow:hidden; text-overflow: ellipsis; }
 .task-records button small, .task-answer { overflow:hidden; text-overflow:ellipsis; }
@@ -71,7 +71,8 @@
 .task-card:is([aria-current],[data-checked=true]) { background: #f8fbff; border-color:#6994e8; }
 .task-card[data-dragging=true] { opacity:.55; }
 .task-card-name { display:grid; gap:6px; grid-template-columns: minmax(0,1fr) auto; margin-bottom:6px; }
-.task-card-name .task-name { grid-area:1/1; line-height:1.55; text-align:left; font-weight:600; font-size:14px; overflow-wrap:anywhere; }
+.task-card-name .task-title-line { grid-area:1/1; }
+.task-card-name .task-name { line-height:1.55; text-align:left; font-weight:600; font-size:14px; overflow-wrap:anywhere; }
 .task-card-name .task-check { grid-area:1/2; margin-top:4px; opacity:.4; }
 .task-card:hover .task-check, .task-card-name .task-check:is(:checked,:focus) { opacity:1; }
 .task-card-name small { grid-column:1/-1; font-size:12px; overflow:hidden; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; color:var(--task-muted); }

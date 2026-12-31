@@ -3,7 +3,7 @@ import type { Asset } from '@shared/models/project_asset'
 import { AssetTree, indexAssets } from './AssetTree'
 import { AppDialog } from '../AppDialog'
 import { FileText, ListChecks, Target, User } from 'lucide-react'
-import { planStages, type Project } from '@shared/models/project'
+import { planStages, type Project, type WorkSnapshot } from '@shared/models/project'
 import { phaseName } from './Phase'
 import type { RoomRef } from './room'
 
@@ -14,7 +14,27 @@ type Draft = { body: string; refs: RoomRef[] }
 
 export type Resource = Exclude<RoomRef['kind'], 'member' | 'all'>
 
-function choices(project: Project, kind: Resource, person: (id: string) => string): Choice[] {
+export function useRoomMembers(project: Project, person: (id:string) => string, people: WorkSnapshot['people']) {
+  const members = [
+    ...new Set(
+      [project.owner, ...(project.members ?? []), project.developer, project.tester].filter(
+        (id): id is string => !!id,
+      ),
+    ),
+  ]
+  const mentions = useMemo(() => {
+    const names = new Map(people?.map(p => [p.id, p.name]))
+    const counts = new Map<string, number>()
+    for (const id of members) counts.set(person(id), (counts.get(person(id)) ?? 0) + 1)
+    return new Map(members.map(id => {
+      const label = person(id)
+      return [id, counts.get(label) === 1 ? label : label + '（' + (names.get(id) || id) + '）']
+    }))
+  }, [people, project.members, project.owner, project.developer, project.tester])
+  return {members,mentions}
+}
+
+export function referenceChoices(project: Project, kind: Resource, person: (id: string) => string): Choice[] {
   if (kind === 'plan') {
     const progress = new Map<string, { done: number; total: number }>()
     for (const task of project.tasks ?? []) {
@@ -110,7 +130,7 @@ export function ReferenceDialog({ project, person, limit, space, onInsert, kind,
   PickerProps & { kind: Resource; onClose: () => void }) {
   const [query, search] = useState('')
   const [selected, select] = useState<string[]>([])
-  const rows = useMemo(() => choices(project, kind, person), [project, kind, person])
+  const rows = useMemo(() => referenceChoices(project, kind, person), [project, kind, person])
   const byId = new Map(rows.map(row => [row.id, row]))
   const items = selected.map(id => byId.get(id)).filter((row): row is Choice => !!row)
   const term = query.trim().toLowerCase()

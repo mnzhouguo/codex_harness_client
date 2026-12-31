@@ -135,3 +135,63 @@ test('任务看板、快捷连续创建、批量操作和任务交付文件可�
     await expect(page.getByText('采购核验已通过',{exact:false}).first()).toBeVisible()
   } finally { await live.close() }
 })
+
+test('目标计划看板、快捷创建、行内和批量修改可回读，并能从计划进入任务准备 AI 草稿',async () => {
+  const live = await launchLiveApp({})
+  const {page,team} = live
+  const button = (name: string) => page.getByRole('button', {name,exact:true})
+  const plans = page.getByRole('region',{name:'目标计划管理'})
+  const list = plans.getByRole('table',{name:'目标计划列表'})
+  try {
+    team.projects.push({id:'plans',title:'计划验收',phase:'ready',owner:'tester',members:['tester'],
+      plans:[{id:'p1',title:'一期目标',stage:'doing',rev:0}],
+      tasks:[{id:'t1',title:'报价核验',plan:'p1',assignee:'tester',status:'doing',priority:'normal',criteria:'逐条通过',rev:0,days:1}]})
+    await page.getByRole('link',{name:'项目',exact:true}).click()
+    await page.locator('.project-entry').filter({hasText:'计划验收'}).click()
+    await page.locator('.project-tabs button').filter({hasText:'目标计划'}).click()
+    const stage = plans.locator('[data-stage="review"]')
+    await plans.locator('article').filter({hasText:'一期目标'}).dragTo(stage)
+    await expect(stage).toContainText('一期目标')
+    await expect.poll(() => team.projects[0].plans?.[0].stage).toBe('review')
+    await expect(plans).toHaveAttribute('aria-busy','false')
+    await page.keyboard.press('n')
+    await page.getByLabel('目标计划名称',{exact:true}).fill('二期目标')
+    await button('创建').click()
+    await button('二期目标').click()
+    await button('编辑目标计划').click()
+    await page.getByLabel('目标计划说明').fill('按月验收')
+    await button('保存更改').click()
+    await expect(plans.locator('article')).toHaveCount(2)
+    await expect(plans.locator('article').filter({hasText:'二期目标'})).toContainText('按月验收')
+    await button('切换到列表').click()
+    await button('修改计划截止日期 · 一期目标').click()
+    await page.getByLabel('选择截止日期').fill('2031-02-01')
+    await button('确定').click()
+    await expect(list).toContainText('2031-02-01')
+    await list.getByLabel('全选可编辑目标计划').check()
+    await button('批量修改状态').click()
+    await page.locator('.task-pop').getByRole('button',{name:'已完成'}).click()
+    await button('确认修改').click()
+    await expect(list.getByText('已完成',{exact:true})).toHaveCount(2)
+    expect(team.projects[0].plans).toEqual(expect.arrayContaining([
+      expect.objectContaining({id:'p1',stage:'done',rev:3,due:'2031-02-01'}),
+      expect.objectContaining({title:'二期目标',description:'按月验收',stage:'done',rev:2}),
+    ]))
+    await page.getByLabel('搜索项目目标计划').fill('报价核验')
+    await expect(list.getByRole('row')).toHaveCount(2)
+    await button('一期目标').click()
+    const openTask = () => page.getByRole('complementary',{name:'目标计划详情'}).getByRole('button',{name:/报价核验/}).click()
+    await openTask()
+    await expect(page.getByRole('complementary',{name:'任务详情'})).toContainText('逐条通过')
+    await page.locator('.project-tabs button').filter({hasText:'目标计划'}).click()
+    await expect(page.getByLabel('搜索项目目标计划')).toHaveValue('报价核验')
+    await expect(list).toBeVisible()
+    await button('一期目标').click()
+    await openTask()
+    await button('准备 AI 指令').click()
+    await expect(page.getByLabel('对话消息')).toHaveValue(/报价核验[\s\S]*一期目标[\s\S]*逐条通过/)
+    expect(team.projects[0].tasks?.[0].status).toBe('doing')
+  } finally {
+    await live.close()
+  }
+})

@@ -22,7 +22,7 @@ import { canManageProject } from '@shared/models/project'
 import { ProjectPlans } from './ProjectPlans'
 import { TaskList } from './TaskList'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { openNewConversation, useAppStore } from '../../stores/app_store'
 import { ProjectActivity } from './ProjectActivity'
 
@@ -42,6 +42,7 @@ export function WorkProjectWorkspace() {
   const [params] = useSearchParams()
   const taskId = params.get('task')
   const room = params.get('room')
+  const {key} = useLocation()
   const entry = taskId ? 3 : room ? 0 : 1
   const [tab, setTab] = useState(entry)
   const [linked, setLinked] = useState<RoomRef>()
@@ -86,7 +87,6 @@ export function WorkProjectWorkspace() {
   const [roomTarget, setRoomTarget] = useState(Number(room))
   const newTasks = useNewTasks(id ?? '')
   const inbox = useInbox(s => s.rooms.find(r => r.project === id))
-  const [planList, setPlanList] = useState(false)
   const [taskPlan, setTaskPlan] = useState<string>()
   const [focusId, setFocusId] = useState(taskId)
   const [showConfig, setConfig] = useState(false)
@@ -101,12 +101,11 @@ export function WorkProjectWorkspace() {
     setTab(entry)
     setFocusId(taskId)
     setTaskPlan(undefined)
-    setPlanList(false)
     setConfig(false)
     setLocalOpen(false)
     setError('')
     return () => { opening.current++ }
-  }, [id, taskId, entry, room, work.me])
+  }, [id, taskId, entry, room, key, work.me])
   const startChat = async (taskId?: string) => {
     if (!id || !project) return
     try {
@@ -218,7 +217,7 @@ export function WorkProjectWorkspace() {
       <div className="project-body">
         <section
           key={id}
-          className={tab === 0 ? 'project-pane room-pane' : tab === 4 ? 'project-pane asset-pane' : tab === 3 ? 'project-pane tasks-pane' : 'project-pane'}
+          className={tab === 0 ? 'project-pane room-pane' : tab === 4 ? 'project-pane asset-pane' : tab === 3 || tab === 2 ? 'project-pane tasks-pane' : 'project-pane'}
           aria-label={tabs[tab]}
         >
           {(tab === 0 || linked) && <ProjectRoom key={work.me + ':' + roomTarget} project={project} person={person}
@@ -227,14 +226,15 @@ export function WorkProjectWorkspace() {
             <ProjectActivity project={project} person={person} offline={!!work.error}
               onPlans={() => setTab(2)}
               onTasks={task => {
-                setTaskPlan('')
+                setTaskPlan(task ? undefined : '')
                 setTab(3)
                 setFocusId(task ?? null)
               }} />
           )}
           {tab === 2 && (
-            <ProjectPlans initialId={linked?.id} onReturn={linked && returnToRoom} project={project} list={planList} setList={setPlanList} person={person} manage={manage}
-              onTasks={plan => { setTaskPlan(plan); setTab(3) }} />
+            <ProjectPlans initialId={linked?.id} onReturn={linked && returnToRoom} project={project} person={person} manage={manage}
+              config={showConfig} hideConfig={() => setConfig(false)}
+              onTasks={(plan,task) => { setLinked(undefined); setTaskPlan(plan); setFocusId(task ?? null); setConfig(false); setTab(3) }} />
           )}
           {tab === 3 && (
             <TaskList onReturn={linked && returnToRoom} project={project} focusId={focusId} planId={taskPlan}

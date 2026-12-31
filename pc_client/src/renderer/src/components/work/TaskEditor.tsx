@@ -29,7 +29,7 @@ export function useTaskFormGuard(dirty: boolean, busy: boolean, onClose: () => v
     function leave(e: MouseEvent) {
       if (!(e.target instanceof Element) || el.contains(e.target) || e.target.closest('.ui-dialog,.dialog-mask')) return
       const target = e.target.closest<HTMLElement>('a,button,tr,.task-card')
-      if (!target || !target.matches('a, .task-card, .task-card button, .task-quick-add, .task-panel button, .nav-row, .recent-list button, .project-tabs button, .project-back, .tasks-row, .tasks-row button, .tasks-list .primary, .win-close')) return
+      if (!target || !target.matches('a, .task-card, .task-card button, .task-quick-add, .plan-add, .task-panel button, .nav-row, .recent-list button, .project-tabs button, .project-back, .tasks-row, .tasks-row button, .tasks-list .primary, .win-close')) return
       if (!dirty && !busy) { onClose(); return }
       e.preventDefault()
       e.stopPropagation()

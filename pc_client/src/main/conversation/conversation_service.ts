@@ -385,6 +385,7 @@ export class ConversationService {
         createTimelineItem({
           id: randomUUID(),
           kind: 'status',
+          phase: 'failed',
           text: error instanceof Error ? error.message : '执行失败',
         }),
       )

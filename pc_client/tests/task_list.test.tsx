@@ -3,6 +3,8 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Project, Task } from '../src/shared/models/project'
+import type { Conversation } from '../src/shared/models/conversation'
+import { execution, taskBrief } from '../src/renderer/src/components/work/taskExecution'
 import { TaskList } from '../src/renderer/src/components/work/TaskList'
 import { DialogHost } from '../src/renderer/src/components/AppDialog'
 import { useAppStore } from '../src/renderer/src/stores/app_store'
@@ -24,7 +26,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
-  useAppStore.setState({ work: useAppStore.getInitialState().work, conversations: [] })
+  useAppStore.setState({ work: useAppStore.getInitialState().work, conversations: [], runStates:{}, drafts:{} })
 })
 
 it('opens unfinished work by default and keeps view, selection and scroll for this project only', () => {
@@ -247,4 +249,94 @@ it('stops after the in-flight change and leaves the remaining tasks selected', a
   expect(window.api.workRequest).toHaveBeenCalledTimes(1)
   expect(screen.getByText('已更新 1 条任务，1 条未提交')).toBeTruthy()
   expect((screen.getByLabelText('选择任务 · 待修改') as HTMLInputElement).checked).toBe(true)
+})
+
+function taskChat(id:string, projectId = 'p') {
+  return {id, title:id, environment:{project:{projectId,taskId:'t'}}, updatedAt:'2026-12-30',
+    messages:[{kind:'userText',text:'核对'}, {kind:'assistantText',text:'联调通过',createdAt:'2026-12-30'}]} as Conversation
+}
+
+it('prioritizes pending approvals over newer AI turns within the same project and filters without changing task status',async () => {
+  useAppStore.setState({conversations:[taskChat('new'),{...taskChat('pending'),updatedAt:'2026-12-01'},taskChat('other','elsewhere')],
+    runStates:{new:'执行中',pending:'待审批',other:'待回答'}})
+  window.api.selectConversation = vi.fn().mockResolvedValue(useAppStore.getState())
+  renderList(project)
+  fireEvent.click(button('筛选'))
+  fireEvent.change(screen.getByLabelText('按AI 进度筛选'),{target:{value:'待审批'}})
+  fireEvent.click(button('完成'))
+  expect(screen.queryByText('字段清单')).toBeNull()
+  expect(screen.getByText('执行中')).toBeTruthy()
+  await act(async () => {fireEvent.click(button('AI 待审批 · 前往处理'))})
+  expect(window.api.selectConversation).toHaveBeenCalledWith('pending')
+  expect(window.api.workRequest).not.toHaveBeenCalled()
+})
+
+it('keeps earlier replies separate from failed, stopped and draft turns and includes pending dependencies in the brief',() => {
+  const chat = taskChat('one')
+  expect(execution(chat)?.label).toBe('已有回复')
+  const status = (text:string,phase='') => execution({...chat,messages:[...chat.messages,{kind:'status',text,phase}]} as Conversation)
+  expect(status('服务拒绝请求','failed')).toMatchObject({label:'执行失败',note:'服务拒绝请求'})
+  expect(status('已停止')?.label).toBe('已停止')
+  expect(execution({...chat,messages:[]})).toBeUndefined()
+  expect(execution({...chat,messages:[]},undefined,true)?.label).toBe('有草稿')
+  expect(taskBrief(project,task)).not.toContain('前置任务')
+  expect(taskBrief(project,{...task,dependencies:['missing']})).toContain('前置任务')
+})
+
+it('shows task discussions and replies, keeps AI quotations private until sent and retries with the same nonce',async () => {
+  const messages = [
+    {id:1,body:'完成联调 需要确认',refs:[{kind:'task',id:'t',start:0,end:4}]},
+    {id:2,body:'回复关联消息',reply:1},
+    {id:3,body:'无关计划',refs:[{kind:'plan',id:'t',start:0,end:4}]},
+    {id:4,body:'已撤回回复',reply:1,recalled:1},
+  ].map(m => ({sender:'b',created:1,revision:1,...m}))
+  const people = [{id:'a',name:'li'}, {id:'b',name:'zhang1',fullName:'张三'}, {id:'c',name:'zhang2',fullName:'张三'}]
+  useAppStore.setState(s=>({work:{...s.work,roomProtocol:2,people},conversations:[taskChat('one')]}))
+  window.api.libraryOutputs = vi.fn().mockResolvedValue([])
+  const send = vi.fn().mockRejectedValueOnce(Error('发送失败')).mockResolvedValue({})
+  window.api.workRequest = vi.fn(async body => body.op === 'room_history'
+    ? {items:messages,firstId:1,cursor:4} : send(body))
+  const file = {kind:'file' as const,name:'清单',updatedAt:1,size:1,mime:'text/plain'}
+  renderList({...project,members:['a','b','c'],assets:[
+    {...file,id:'doc1'},{...file,id:'doc2',parent:'dir'},{...file,id:'dir',kind:'folder',name:'项目交付'},
+  ]})
+  fireEvent.click(button('完成联调'))
+  fireEvent.click(button('交付结果'))
+  fireEvent.click(await screen.findByText('引用回复到讨论'))
+  expect(await screen.findByText('回复关联消息')).toBeTruthy()
+  expect(screen.queryByText(/无关计划|已撤回回复/)).toBeNull()
+  expect(send).not.toHaveBeenCalled()
+  expect((screen.getByLabelText('讨论内容') as HTMLTextAreaElement).value).toBe('联调通过')
+  fireEvent.click(screen.getAllByTitle('回复')[0])
+  fireEvent.change(screen.getByLabelText('提醒成员'),{target:{value:'b'}})
+  expect(screen.getByRole('option',{name:'清单 · 项目交付'})).toBeTruthy()
+  fireEvent.change(screen.getByLabelText('引用项目文档'),{target:{value:'doc2'}})
+  fireEvent.click(button('任务信息'))
+  fireEvent.click(button('团队讨论'))
+  await screen.findByText('回复关联消息')
+  const input = screen.getByLabelText('讨论内容') as HTMLTextAreaElement
+  expect(input.value).toBe('联调通过')
+  fireEvent.click(button('发送到项目群'))
+  expect(await screen.findByText('发送失败')).toBeTruthy()
+  expect(input.value).toBe('联调通过')
+  await act(async () => {fireEvent.click(button('发送到项目群'))})
+  expect(send.mock.calls[0][0]).toEqual(expect.objectContaining({
+    project:'p',op:'room_send',body:'完成联调 @张三（zhang1） 清单\n联调通过',reply:2,nonce:expect.any(String),mentions:['b'],
+    refs:[{kind:'task',id:'t',start:0,end:4},{kind:'member',id:'b',start:5,end:16},{kind:'file',id:'doc2',start:17,end:19}],
+  }))
+  expect(send.mock.calls[1][0]).toEqual(send.mock.calls[0][0])
+  expect(input.value).toBe('')
+})
+
+it('requires explicit acceptance transitions with the original revision and dependencies',async () => {
+  vi.mocked(window.api.workRequest).mockResolvedValue({})
+  renderList(project)
+  fireEvent.click(button('完成联调'))
+  fireEvent.click(button('提交验收'))
+  expect(window.api.workRequest).not.toHaveBeenCalled()
+  const confirm = within(screen.getByRole('dialog')).getByRole('button',{name:'提交验收'})
+  await act(async () => {fireEvent.click(confirm)})
+  expect(window.api.workRequest).toHaveBeenCalledWith(expect.objectContaining({
+    op:'save_task',project:'p',id:'t',rev:0,status:'review',dependencies:['dep'],
+  }))
 })

@@ -60,6 +60,7 @@ function open(path: string, projects = [project], canCreate = false) {
 
 beforeEach(() => {
   sessionStorage.clear()
+  localStorage.clear()
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -72,7 +73,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
-  useAppStore.setState({ work: useAppStore.getInitialState().work })
+  useAppStore.setState({ work: useAppStore.getInitialState().work, conversations:[], runStates:{} })
 })
 
 it('combines unread messages with newly assigned tasks and clears them independently', () => {
@@ -465,9 +466,10 @@ it('uses stage tasks for progress when the project has no separate plans', () =>
   expect(screen.queryByText('目标计划进度')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '目标计划' }))
   expect(screen.getByRole('region', { name: '目标计划' }).textContent).toContain('生成周报')
-  expect(screen.getByRole('button', { name: /生成周报/ }).hasAttribute('disabled')).toBe(true)
+  expect(screen.queryByRole('button', { name: /修改计划状态/ })).toBeNull()
   expect(screen.getByRole('button', { name: '新建目标计划' })).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: /^任务/ }))
+  fireEvent.click(screen.getByRole('button', { name: '生成周报' }))
+  expect(screen.getByRole('complementary', {name:'任务详情'})).toBeTruthy()
   expect(screen.getByRole('region', { name: '项目任务' })).toBeTruthy()
   expect(screen.queryByText('周报可导出')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '项目配置' }))
@@ -523,6 +525,7 @@ it('sorts the plan list with undated plans last, preserves versions and keeps ta
   fireEvent.click(screen.getByText('截止日期'))
   expect(titles()).toEqual(['未排期', '导出周报', '汇总任务'])
   fireEvent.click(screen.getByText('导出周报'))
+  fireEvent.click(screen.getByRole('button', {name:'编辑目标计划'}))
   expect(screen.queryByText('删除目标计划')).toBeNull()
   fireEvent.change(screen.getByLabelText('目标计划名称'), { target: { value: '导出文档' } })
   await act(async () => { fireEvent.click(screen.getByText('保存更改')) })
@@ -549,7 +552,7 @@ it('shows paused and review plans together and keeps offline changes read-only i
   expect(screen.queryByText('新建目标计划')).toBeNull()
   fireEvent.click(screen.getByText('列表'))
   fireEvent.click(screen.getByText('已提测'))
-  expect(screen.getByRole('dialog', { name: '目标计划详情' })).toBeTruthy()
+  expect(screen.getByRole('complementary', { name: '目标计划详情' })).toBeTruthy()
   expect(screen.queryByText('保存更改')).toBeNull()
 })
 
@@ -625,6 +628,7 @@ it('keeps unsaved text when the version changes and stops further updates', () =
   open('/projects/pc', [editable])
   fireEvent.click(screen.getByRole('button', { name: '查看目标计划' }))
   fireEvent.click(screen.getByText(plan.title))
+  fireEvent.click(screen.getByRole('button', {name:'编辑目标计划'}))
   fireEvent.change(screen.getByLabelText('目标计划名称'), { target: { value: '本地编辑' } })
   const { work } = useAppStore.getState()
   act(() => useAppStore.setState({ work: { ...work, projects: [{ ...editable, plans: [{ ...plan, rev: 1 }] }] } }))
@@ -639,6 +643,7 @@ it('requires explicit confirmation to delete a cloud plan', async () => {
   open('/projects/pc', [{ ...project, canManage: true, plans: [{ ...project.plans![0], rev: 0 }] }])
   fireEvent.click(screen.getByRole('button', { name: '查看目标计划' }))
   fireEvent.click(screen.getByText('导出周报'))
+  fireEvent.click(screen.getByRole('button', {name:'编辑目标计划'}))
   fireEvent.click(screen.getByText('删除目标计划'))
   expect(window.api.workRequest).not.toHaveBeenCalled()
   const dialog = within(screen.getByRole('dialog', { name: '删除目标计划？' }))
@@ -651,7 +656,7 @@ it.each([{ canManage: false }, { canManage: true, phase: 'archived' }])('provide
   fireEvent.click(screen.getByRole('button', { name: '查看目标计划' }))
   expect(screen.queryByText('新建目标计划')).toBeNull()
   fireEvent.click(screen.getByText('导出周报'))
-  expect(screen.getByRole('dialog', { name: '目标计划详情' })).toBeTruthy()
+  expect(screen.getByRole('complementary', { name: '目标计划详情' })).toBeTruthy()
   expect(screen.queryByText('删除目标计划')).toBeNull()
   expect(screen.queryByText('保存更改')).toBeNull()
 })
@@ -947,4 +952,39 @@ it('keeps a page directory navigable after collapsing and reopening it', () => {
   fireEvent.click(screen.getByRole('button', { name: '展开目录' }))
   fireEvent.click(screen.getByText('第 2 页'))
   expect(jump).toHaveBeenCalledWith(1)
+})
+
+it('summarizes linked work once per task and separates pending AI decisions, running turns and cancelled work',() => {
+  const row = {plan:'1',assignee:'a',due:'2000-01-01'}
+  open('/projects/pc',[{...project,canManage:true,plans:project.plans?.map(p=>({...p,rev:3})),
+    tasks:[{...row,id:'x',title:'首条',status:'review'},{...row,id:'y',title:'下一条',status:'doing'},
+      {...row,id:'c',title:'取消项',status:'cancelled'},{...row,id:'d',title:'完成项',status:'done'}]}])
+  const conversations = ['x','y','c'].map(id=>({id,environment:{project:{projectId:'pc',taskId:id}},messages:[]}))
+  const state = useAppStore.getState()
+  act(()=>useAppStore.setState({conversations:conversations as typeof state.conversations,
+    runStates:{x:'待回答',y:'执行中',c:'待审批'}}))
+  fireEvent.click(screen.getByRole('button',{name:'查看目标计划'}))
+  const card = screen.getByTitle('导出周报').closest('article')!
+  for (const label of ['逾期 2','待验收 1','AI 待处理 1','AI 运行 1','1 / 3']) expect(card.textContent).toContain(label)
+  fireEvent.click(screen.getByRole('button',{name:'筛选'}))
+  fireEvent.change(screen.getByLabelText('按任务进度筛选'),{target:{value:'AI 待处理'}})
+  fireEvent.click(screen.getByRole('button',{name:'完成'}))
+  expect(screen.queryByTitle('汇总任务')).toBeNull()
+  fireEvent.click(screen.getByTitle('导出周报'))
+  fireEvent.click(screen.getByRole('button',{name:'团队讨论'}))
+  expect(screen.getByText('当前项目服务不支持关联讨论。')).toBeTruthy()
+  expect(window.api.workRequest).not.toHaveBeenCalled()
+})
+
+it('restores plan board position after visiting the linked task list',() => {
+  open('/projects/pc', [{...project,tasks:[{...project.tasks![0],plan:'1'}]}])
+  fireEvent.click(screen.getByRole('button',{name:'查看目标计划'}))
+  const lane = () => screen.getByTitle('导出周报').closest('.task-cards')!
+  const area = () => screen.getByTitle('导出周报').closest('.tasks-scroll')!
+  fireEvent.scroll(lane(),{target:{scrollTop:132}})
+  fireEvent.scroll(area(),{target:{scrollLeft:85}})
+  fireEvent.click(screen.getByRole('button',{name:'查看「导出周报」的任务'}))
+  fireEvent.click(screen.getByRole('button',{name:/^目标计划\s*2$/}))
+  expect(lane().scrollTop).toBe(132)
+  expect(area().scrollLeft).toBe(85)
 })

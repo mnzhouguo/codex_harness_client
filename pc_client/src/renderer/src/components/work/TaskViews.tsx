@@ -1,4 +1,6 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { ColumnGrip, useTableWidth } from './WorkViewTools'
+import { TaskSignals } from './TaskSignals'
+import { useState } from 'react'
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronRight, MessageSquarePlus } from 'lucide-react'
 import { TaskCheck, type Batch } from './TaskBatch'
 import { TaskField, TaskState, type FieldProps } from './TaskFields'
@@ -21,9 +23,9 @@ function Name({ row, summary }: { row: TaskRow; summary: boolean }) {
   const unread = useNewTasks(row.project.id)
   const { task } = row
   return <>
-    <button className="task-name" title={task.title} aria-label={task.title}>
+    <div className="task-title-line"><button className="task-name" title={task.title} aria-label={task.title}>
       {unread?.includes(task.id) && <i className="task-unread" title="新任务"/>}{task.title}
-    </button>
+    </button><TaskSignals row={row}/></div>
     {summary && <small>{task.description?.trim() || task.criteria}</small>}
   </>
 }
@@ -44,41 +46,17 @@ function Header({ column, personal, view, change }: Pick<Props, 'personal' | 'vi
   const label = column === 'context' && personal ? '所属项目' : columnLabels[column]
   const SortIcon = view.sort !== 'due' ? ArrowUpDown : view.reverse ? ArrowUp : ArrowDown
   const sort = view.sort !== 'due' ? 'none' : view.reverse ? 'descending' : 'ascending'
-  function resize(width?: number) {
-    const widths = {...view.widths}
-    if (width) widths[column] = width
-    else delete widths[column]
-    change({widths})
-  }
   return <th scope="col" className={'tl-' + column} aria-sort={column === 'due' ? sort : undefined}>
     {column === 'due' ? <button onClick={() => change({sort:'due', reverse:view.sort === 'due' && !view.reverse})}>
       {label}<SortIcon size={13}/></button> : label}
-    <span className="task-col-grip" title="拖动调宽，双击还原"
-      onPointerDown={e => e.currentTarget.setPointerCapture(e.pointerId)}
-      onPointerMove={e => {
-        if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
-        const box = e.currentTarget.parentElement!.getBoundingClientRect()
-        resize(Math.max(column === 'priority' ? 72 : 100, Math.min(320, Math.round(box.right - e.clientX))))
-      }} onDoubleClick={() => resize()}/>
+    <ColumnGrip column={column} widths={view.widths} resize={widths => change({widths})}/>
   </th>
 }
 
 export function TaskViews({ view, change, groups, personal, hidePlan, selected, open, chat, batch, ...tools }: Props) {
   const [drag, dragging] = useState<TaskRow>()
   const [over, hover] = useState('')
-  const table = useRef<HTMLTableElement>(null)
-  const [width, measure] = useState(960)
-  useLayoutEffect(() => {
-    const area = table.current?.parentElement
-    if (!area || !window.ResizeObserver) return
-    const resize = () => {
-      if (area.clientWidth > 0) measure(area.clientWidth)
-    }
-    resize()
-    const observer = new ResizeObserver(resize)
-    observer.observe(area)
-    return () => observer.disconnect()
-  }, [view.board])
+  const {table,width} = useTableWidth(view.board)
   const columns = view.columns.filter(c => !view.hidden.includes(c) &&
     !(c === 'context' && (hidePlan || (!view.board && width <= 740))) &&
     !(c === 'owner' && (personal || (!view.board && width <= 600))))

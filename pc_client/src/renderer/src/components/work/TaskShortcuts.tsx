@@ -1,25 +1,25 @@
 import { useEffect, useState, type RefObject } from 'react'
 import { Keyboard } from 'lucide-react'
 import { AppDialog } from '../AppDialog'
-import type { TaskRow } from './taskListModel'
-import type { Batch } from './TaskBatch'
+import type { Batch, Selectable } from './TaskBatch'
 
-type Props = {
+type Props<T extends Selectable> = {
+  kind?: string
   scroll: RefObject<HTMLDivElement | null>
-  visible: TaskRow[]
+  visible: T[]
   selected?: string
   panel: boolean
   disabled: boolean
-  batch: Batch
-  open: (row: TaskRow) => void
+  batch: Batch<T>
+  open: (row: T) => void
   select: (key: string) => void
-  edit: (row: TaskRow) => void
+  edit: (row: T) => void
   quick?: () => void
   create?: () => void
   switchView: () => void
 }
 
-export function TaskShortcuts({ scroll, visible, selected, panel, disabled, batch, open, select, edit, quick, create, switchView }: Props) {
+export function TaskShortcuts<T extends Selectable>({ kind = '任务', scroll, visible, selected, panel, disabled, batch, open, select, edit, quick, create, switchView }: Props<T>) {
   const [help, show] = useState(false)
   useEffect(() => {
     function handle(event: KeyboardEvent) {
@@ -62,13 +62,13 @@ export function TaskShortcuts({ scroll, visible, selected, panel, disabled, batc
     return () => window.removeEventListener('keydown', handle)
   })
   return <>
-    <button className="task-keys" aria-label="任务快捷键" title="任务快捷键 (?)" onClick={() => show(true)}><Keyboard size={16}/></button>
-    {help && <AppDialog title="任务快捷键" className="task-key-help" onClose={() => show(false)}>
+    <button className="task-keys" aria-label={kind+'快捷键'} title={kind+'快捷键 (?)'} onClick={() => show(true)}><Keyboard size={16}/></button>
+    {help && <AppDialog title={kind+'快捷键'} className="task-key-help" onClose={() => show(false)}>
       <dl>{[
-        ['搜索任务','/'], ['切换列表与看板','V'], ['上一条 / 下一条','↑ ↓ · K J'], ['打开详情','Enter'],
+        ['搜索' + kind,'/'], ['切换列表与看板','V'], ['上一条 / 下一条','↑ ↓ · K J'], ['打开详情','Enter'],
         ...(quick ? [['快捷创建','N'],['创建并继续','Ctrl + Enter']] : []),
         ...(create ? [['完整新建','C']] : []),
-        ...(batch.enabled ? [['编辑任务','E'],['选择任务','X'],['连续选择','Shift + 点击复选框'],['全选可编辑任务','Ctrl + A']] : []),
+        ...(batch.enabled ? [['编辑' + kind,'E'],['选择' + kind,'X'],['连续选择','Shift + 点击复选框'],['全选可编辑' + kind,'Ctrl + A']] : []),
         ['关闭面板或取消选择','Esc'], ['查看快捷键','?'],
       ].map(([name,key]) => <div key={name}><dt>{name}</dt><dd><kbd>{key}</kbd></dd></div>)}</dl>
     </AppDialog>}
